@@ -1,0 +1,18 @@
+# gitleaks configuration: default rules plus a few extras for this project.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "google-oauth-client-secret"
+description = "Google OAuth client secret"
+regex = '''GOCSPX-[A-Za-z0-9_-]{20,}'''
+
+[[rules]]
+id = "google-sheet-url"
+description = "A real Google Sheets link should never be committed"
+regex = '''docs\.google\.com/spreadsheets/d/[A-Za-z0-9_-]{25,}'''
+
+[[rules]]
+id = "google-oauth-client-id"
+description = "OAuth client IDs belong in the host's env vars, not the repo"
+regex = '''[0-9]{6,}-[a-z0-9]{20,}\.apps\.googleusercontent\.com'''

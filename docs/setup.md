@@ -1,0 +1,52 @@
+# Setup guide
+
+About 20 minutes in total. Nothing in these steps is committed to the repo.
+
+## 1. Google: allow the app to read your sheet (about 10 minutes)
+
+1. Open <https://console.cloud.google.com/> signed in with the Google account that owns the sheet.
+2. Create a new project with a plain name such as `dashboard`.
+3. **APIs & Services → Library**: search for **Google Sheets API** and click **Enable**.
+4. **Google Auth Platform** (or "OAuth consent screen"):
+   - **Branding**: app name `Dashboard`; support and developer email = your own email (this stays in Google).
+   - **Audience**: user type **External**, publishing status **Testing**. Under **Test users**, add your own Google address. Only test users can sign in.
+   - **Data access**: add the scope `.../auth/spreadsheets.readonly`.
+5. **Clients → Create client**: type **Web application**. Under **Authorised JavaScript origins** add:
+   - your dashboard address, e.g. `https://<your-subdomain>.<your-domain>`
+   - `http://localhost:5173` (only needed for local development)
+6. Copy the **Client ID** (ends in `.apps.googleusercontent.com`). You'll paste it into Cloudflare in step 2.
+   There is no client secret in this setup; if Google shows one, ignore it and never save it anywhere.
+
+## 2. Cloudflare Pages: host the app (about 5 minutes)
+
+1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git**.
+2. Authorise GitHub for **only** the `finance-dashboard` repository.
+3. Build settings: framework **None**, build command `npm run build`, output directory `dist`.
+4. **Environment variables** (Production and Preview): `VITE_GOOGLE_CLIENT_ID` = the client ID from step 1.6.
+5. Deploy. Then **Custom domains → Set up a domain** and add a plain subdomain of your existing domain.
+   Your other app on the main domain is not affected.
+
+## 3. Cloudflare Access: only you can load the site (about 5 minutes)
+
+1. Cloudflare **Zero Trust → Access → Applications → Add an application → Self-hosted**.
+2. Application domain: your dashboard subdomain. Add the project's `<project>.pages.dev` address as a
+   second domain too, otherwise that address would bypass the gate.
+3. Policy: **Allow**, include **Emails** = your email address. Session duration: e.g. 1 month.
+4. In the Pages project → **Settings → General → Access policy**, enable it for preview deployments.
+
+## 4. Install on each device
+
+- **Android (Chrome)**: open the address → menu ⋮ → **Install app** / **Add to Home screen**.
+- **iPad (Safari)**: open the address → Share → **Add to Home Screen**.
+- **Windows / Mac (Chrome or Edge)**: open the address → the install icon in the address bar.
+
+Open the app → **Settings** → paste your sheet's link → **Use my sheet** → sign in with Google.
+
+## Local development
+
+```sh
+npm install                 # also enables the pre-commit hook
+cp .env.example .env.local  # optional: add your client ID to try Google sign-in locally
+npm run dev                 # runs on http://localhost:5173 with sample data
+npm test
+```

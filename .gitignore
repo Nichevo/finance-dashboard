@@ -22,10 +22,11 @@ service-account*.json
 
 # --- Real data: never commit ---
 # Anything exported from the real sheet, bank statements, backups.
-data/
-private/
-exports/
-backups/
+# (Top-level folders only: src/data/ is code.)
+/data/
+/private/
+/exports/
+/backups/
 *.csv
 *.tsv
 *.xlsx
