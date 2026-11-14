@@ -1,0 +1,49 @@
+:root {
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --text: #0f172a;
+  --muted: #64748b;
+  --grid: #e2e8f0;
+  --accent: #0284c7;
+  --warn: #b45309;
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --grid: #334155;
+    --accent: #38bdf8;
+    --warn: #fbbf24;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+.app { max-width: 960px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 32px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 22px; margin: 8px 0; }
+h2 { font-size: 17px; margin: 0 0 4px; }
+h3 { font-size: 15px; margin: 16px 0 8px; }
+.card { background: var(--card); border: 1px solid var(--grid); border-radius: 12px; padding: 16px; margin: 16px 0; }
+.chart { margin: 12px -8px; }
+.muted { color: var(--muted); font-size: 14px; margin: 4px 0; }
+.warn { color: var(--warn); font-size: 14px; }
+.banner { background: var(--card); border: 1px dashed var(--grid); border-radius: 8px; padding: 8px 12px; font-size: 14px; color: var(--muted); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button.ghost { background: transparent; color: var(--accent); }
+button.danger { color: var(--warn); border-color: var(--warn); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
+.control { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.control-label { display: flex; justify-content: space-between; gap: 8px; }
+.control input { width: 100%; accent-color: var(--accent); }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; margin: 12px 0; }
+.field input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--grid); background: var(--bg); color: var(--text); }
+.scenario { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; padding: 4px 0; }
+.scenario label { flex: 1; min-width: 160px; }
+.tabs { padding-left: 18px; margin: 8px 0 0; font-size: 14px; }
+.tabs li { margin: 4px 0; }
