@@ -1,0 +1,86 @@
+# The AppConfig tab
+
+The app reads a tab called **AppConfig** in your sheet to learn where everything is.
+Keeping this map in the sheet means the code never contains your column names, and
+when the sheet changes you fix one row instead of waiting for a code change.
+
+Columns are found by **header text** plus **occurrence** (1 = first column with that
+header, 2 = second, …), not by letter. Inserting, deleting or moving columns is safe.
+Renaming a header is the one change that needs an AppConfig edit; the Home screen's
+"Sheet health" card names any column it can no longer find.
+
+Header row 1 of the tab:
+
+| Type | Key | Label | Tab | Header | Occurrence | Parent | Group | Formula | Value | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+Rows whose Type is blank or starts with `#` are ignored.
+
+## Row types
+
+### `setting`
+
+Key and Value.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `header_row:<Tab>` | Row number of that tab's header row | 1 |
+| `month_field` | Field key whose column holds month labels such as `Oct/2026` | `month` |
+| `years_marker` | Text in the month column that starts the yearly rows (4-digit labels) | `Year:` |
+| `goals_marker` | Text in the month column after the yearly rows | `Goals/Budget:` |
+| `actual_month_fields` | Comma-separated field keys of date/month columns in the bank tables. The latest month found is the last *actual* month; later months are forecast. | none |
+| `last_actual_month` | Fallback if there are no bank tables, e.g. `Oct/2026` | none |
+| `day_to_day` | Formula for day-to-day spending on Home | none |
+| `day_to_day_budget` | Monthly plan to compare day-to-day spending with | none |
+| `currency`, `locale` | Number formatting, e.g. `NZD`, `en-NZ` | `USD`, device |
+| `small_band` | Breakdown bands smaller than this are hidden | 5 |
+
+### `field`
+
+One column the app reads: Key (your own short name), Label (shown in the app), Tab,
+Header, Occurrence. For a column that breaks down a spending category, also set
+**Parent** (the category key) and **Group** (`nc` needs continuous, `no` needs one-off,
+`wc` wants continuous, `wo` wants one-off, `wp` wants premium, `wx` wants other).
+
+These field keys have a fixed meaning:
+
+| Key | Meaning |
+| --- | --- |
+| `income_total` | Total income after tax for the month/year |
+| `expenses_total` | Total spending |
+| `invest_net` | Money put into investments (negative = sold) |
+| `invest_total` | Investing plus mortgage principal |
+| `oneoff`, `oneoff_comment` | One-off spending and its note (shown on Home) |
+| `invest_growth`, `invest_addition` | Optional: used to split the investment change and to check balances |
+
+### `source`
+
+An income source in the money flow: Key, Label, Formula. Whatever is in
+`income_total` but not in a source shows as "Other income". A negative source shows
+as "Tax and income adjustments" on the way out.
+
+### `category`
+
+A spending category: Key, Label, Formula, Group (`need`, `want` or `mixed`; sets its
+colour). Put `capped` in Value to never let it exceed what is left of total spending
+after the other categories (useful for one-off costs that are also counted elsewhere).
+Spending not in any category shows as "Other spending".
+
+### `bucket`
+
+Needs/wants totals for the trends screen: Key, Label, Formula, Group (the code).
+
+### `balance`
+
+An end-of-month balance shown on Home: Key (a field key), Label, Group
+(`debt` for loans stored as negative numbers, `locked` for money you can't reach yet,
+blank otherwise).
+
+## Formulas
+
+Field keys and numbers joined by `+` and `-`, for example `shelter - principal - house_share`.
+
+## The sample
+
+`src/sample/sampleSheet.ts` builds a made-up sheet with its own AppConfig tab; it is
+the best worked example.
