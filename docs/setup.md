@@ -22,17 +22,20 @@ About 20 minutes in total. Nothing in these steps is committed to the repo.
 1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git**.
 2. Authorise GitHub for **only** the `finance-dashboard` repository.
 3. Build settings: framework **None**, build command `npm run build`, output directory `dist`.
-4. **Environment variables** (Production and Preview): `VITE_GOOGLE_CLIENT_ID` = the client ID from step 1.6.
+4. **Environment variables** (Production and Preview): `VITE_GOOGLE_CLIENT_ID` = the client ID from step 1.6,
+   `NODE_VERSION` = `22`, and `CANONICAL_HOST` = your dashboard subdomain (e.g. `dashboard.example.com`).
+   `CANONICAL_HOST` makes the project's `<project>.pages.dev` address redirect to the gated subdomain
+   (`functions/_middleware.js`), so that address can't be used to get round Cloudflare Access.
 5. Deploy. Then **Custom domains → Set up a domain** and add a plain subdomain of your existing domain.
    Your other app on the main domain is not affected.
 
 ## 3. Cloudflare Access: only you can load the site (about 5 minutes)
 
 1. Cloudflare **Zero Trust → Access → Applications → Add an application → Self-hosted**.
-2. Application domain: your dashboard subdomain. Add the project's `<project>.pages.dev` address as a
-   second domain too, otherwise that address would bypass the gate.
+2. Application domain: your dashboard subdomain. (The `<project>.pages.dev` address redirects here
+   once `CANONICAL_HOST` is set.)
 3. Policy: **Allow**, include **Emails** = your email address. Session duration: e.g. 1 month.
-4. In the Pages project → **Settings → General → Access policy**, enable it for preview deployments.
+4. In the Pages project → **Settings → General → Preview access**, click **Restrict previews** so preview builds need the login too.
 
 ## 4. Install on each device
 
