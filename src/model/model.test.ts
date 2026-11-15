@@ -201,3 +201,10 @@ describe('host sheet', async () => {
     expect(withHostSheet(base, '')).toBe(base);
   });
 });
+
+describe('Google client ID', async () => {
+  const { cleanClientId } = await import('../google/auth');
+  it('drops pasted spaces and quotes', () => {
+    expect(cleanClientId(' "123-abc.apps.googleusercontent.com"\n')).toBe('123-abc.apps.googleusercontent.com');
+  });
+});

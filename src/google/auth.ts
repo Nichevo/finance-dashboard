@@ -80,7 +80,12 @@ function loadScript(): Promise<void> {
 }
 
 export function clientId(): string {
-  return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
+  return cleanClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '');
+}
+
+/** Drops spaces, line breaks and quotes that easily come along when pasting the ID into a host setting. */
+export function cleanClientId(raw: string): string {
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
 }
 
 /** Returns a valid access token, prompting the user to sign in if needed. */
@@ -88,6 +93,9 @@ export async function getAccessToken(interactive = true): Promise<string> {
   if (hasValidToken()) return token!.value;
   const id = clientId();
   if (!id) throw new Error('Google sign-in is not configured (VITE_GOOGLE_CLIENT_ID is empty).');
+  if (!/\.apps\.googleusercontent\.com$/.test(id)) {
+    throw new Error("Google sign-in is misconfigured: VITE_GOOGLE_CLIENT_ID in Cloudflare should end in .apps.googleusercontent.com.");
+  }
   await loadScript();
   return new Promise((resolve, reject) => {
     const client = window.google!.accounts.oauth2.initTokenClient({
