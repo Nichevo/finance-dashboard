@@ -54,7 +54,8 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 ## In the app
 
 - Google access is **read-only** (`spreadsheets.readonly`); the app cannot change the sheet.
-- The Google token is kept in memory only and expires after about an hour.
+- The Google token is read-only and expires after about an hour. It is kept in localStorage until it
+  expires, so reloading the app doesn't reopen Google's popup; signing out removes it.
 - Sheet data is never written to the service-worker cache or to localStorage. The offline copy lives in
   IndexedDB on that device only, is tied to the sheet ID, and is removed by "Clear offline data" or
   "Sign out and forget this device's settings".
