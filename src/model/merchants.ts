@@ -162,26 +162,31 @@ export interface MerchantRow {
   count: number;
   total: number;
   was: number;
+  /** Totals for the windows before "was", most recent first. */
+  earlier: number[];
   description: string;
 }
 
-/** Which transactions count as "now" and which as "before". */
+/** Which transactions count as "now", "before" and, optionally, the windows before that. */
 export interface TxnWindow {
   now(t: Txn): boolean;
   was(t: Txn): boolean;
+  /** Older windows, most recent first. */
+  earlier: ((t: Txn) => boolean)[];
 }
 
-/** One year against the same months of the year before (months = 12 for a whole year). */
-export const yearWindow = (year: number, months = 12): TxnWindow => ({
-  now: (t) => t.year === year && t.month <= months,
-  was: (t) => t.year === year - 1 && t.month <= months,
-});
+/** One year against the same months of earlier years (months = 12 for whole years). */
+export const yearWindow = (year: number, months = 12, back = 3): TxnWindow => {
+  const inYear = (y: number) => (t: Txn) => t.year === y && t.month <= months;
+  return { now: inYear(year), was: inYear(year - 1), earlier: Array.from({ length: Math.max(0, back - 1) }, (_, i) => inYear(year - 2 - i)) };
+};
 
-/** An inclusive range of month indexes (year * 12 + month - 1) against the same length just before it. */
-export const rangeWindow = (from: number, to: number): TxnWindow => {
+/** An inclusive range of month indexes (year * 12 + month - 1) against runs of the same length before it. */
+export const rangeWindow = (from: number, to: number, back = 3): TxnWindow => {
   const len = to - from + 1;
   const idx = (t: Txn) => t.year * 12 + t.month - 1;
-  return { now: (t) => idx(t) >= from && idx(t) <= to, was: (t) => idx(t) >= from - len && idx(t) < from };
+  const run = (k: number) => (t: Txn) => idx(t) >= from - k * len && idx(t) <= to - k * len;
+  return { now: run(0), was: run(1), earlier: Array.from({ length: Math.max(0, back - 1) }, (_, i) => run(i + 2)) };
 };
 
 /** Merchants for a set of columns in a window, with the period before; merchants that stopped are kept. */
@@ -190,10 +195,12 @@ export function merchantTable(txns: Txn[], columns: Set<string>, win: TxnWindow)
   for (const t of txns) {
     if (!columns.has(t.column)) continue;
     const now = win.now(t);
-    if (!now && !win.was(t)) continue;
+    const was = !now && win.was(t);
+    const old = now || was ? -1 : win.earlier.findIndex((f) => f(t));
+    if (!now && !was && old < 0) continue;
     let r = map.get(t.merchant);
     if (!r) {
-      r = { merchant: t.merchant, column: t.column, count: 0, total: 0, was: 0, description: '', byCol: new Map() };
+      r = { merchant: t.merchant, column: t.column, count: 0, total: 0, was: 0, earlier: win.earlier.map(() => 0), description: '', byCol: new Map() };
       map.set(t.merchant, r);
     }
     if (now) {
@@ -201,9 +208,11 @@ export function merchantTable(txns: Txn[], columns: Set<string>, win: TxnWindow)
       r.count += 1;
       r.byCol.set(t.column, (r.byCol.get(t.column) ?? 0) + t.amount);
       if (!r.description && t.description) r.description = t.description;
-    } else {
+    } else if (was) {
       r.was += t.amount;
       if (!r.byCol.size) r.column = t.column;
+    } else {
+      r.earlier[old] += t.amount;
     }
   }
   return [...map.values()]
@@ -211,6 +220,6 @@ export function merchantTable(txns: Txn[], columns: Set<string>, win: TxnWindow)
       if (byCol.size) r.column = [...byCol.entries()].sort((a, b) => b[1] - a[1])[0][0];
       return r;
     })
-    .filter((r) => Math.abs(r.total) >= 0.5 || Math.abs(r.was) >= 0.5)
+    .filter((r) => Math.abs(r.total) >= 0.5 || Math.abs(r.was) >= 0.5 || r.earlier.some((v) => Math.abs(v) >= 0.5))
     .sort((a, b) => b.total - a.total);
 }

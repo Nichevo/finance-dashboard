@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import type { Fmt } from '../format';
 import { change } from '../format';
@@ -48,7 +48,7 @@ const mark = (y: YearInfo) => `${y.year}${y.kind === 'mixed' ? '*' : y.kind === 
 
 function NeedsWants({ rows, fmt }: { rows: NeedsWantsYear[]; fmt: Fmt }) {
   if (!rows.length) return null;
-  const last = rows[rows.length - 1];
+  const last = [...rows].reverse().find((y) => y.kind !== 'forecast') ?? rows[rows.length - 1];
   const first = rows[0];
   const share = (y: NeedsWantsYear) => (y.total ? y.needs / y.total : 0);
   return (
@@ -64,7 +64,7 @@ function NeedsWants({ rows, fmt }: { rows: NeedsWantsYear[]; fmt: Fmt }) {
         <span><i style={{ background: 'var(--want)' }} />Wants</span>
         <span><i style={{ background: 'var(--mixed)' }} />Not grouped</span>
       </div>
-      <div className="ytable" style={{ gridTemplateColumns: 'minmax(0,1fr) repeat(4, auto)' }} role="table">
+      <div className="ytable narrow" style={{ gridTemplateColumns: 'minmax(0,1fr) repeat(4, auto)' }} role="table">
         <div className="mrow mhead" role="row">
           <span role="columnheader">Year</span>
           <span role="columnheader" className="num">Needs</span>
@@ -74,7 +74,7 @@ function NeedsWants({ rows, fmt }: { rows: NeedsWantsYear[]; fmt: Fmt }) {
         </div>
         {[...rows].reverse().map((y) => (
           <div className="mrow" role="row" key={y.year}>
-            <span role="cell">{mark(y)}</span>
+            <span role="cell" className="nowrap">{mark(y)}</span>
             <span role="cell" className="num">{fmt.money(y.needs)}</span>
             <span role="cell" className="num">{fmt.money(y.wants)}</span>
             <span role="cell" className="num muted">{fmt.money(y.other)}</span>
@@ -88,40 +88,57 @@ function NeedsWants({ rows, fmt }: { rows: NeedsWantsYear[]; fmt: Fmt }) {
 }
 
 function Bars({ rows, fmt }: { rows: NeedsWantsYear[]; fmt: Fmt }) {
-  const W = 420, H = 200, padL = 44, padB = 24, padT = 8;
-  const max = Math.max(1, ...rows.map((r) => Math.max(0, r.needs) + Math.max(0, r.wants) + Math.max(0, r.other)));
-  const step = (W - padL) / rows.length;
-  const bw = Math.min(48, step * 0.7);
+  // Drawn at the real pixel width so text stays the same size on every screen.
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(360);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setW(Math.max(260, el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = 220, padL = 48, padR = 14, padB = 22, padT = 8;
+  const max = Math.max(1, ...rows.map((r) => Math.max(0, r.needs) + Math.max(0, r.wants) + Math.max(0, r.other))) * 1.05;
+  const step = (W - padL - padR) / rows.length;
+  const bw = Math.min(40, step * 0.72);
   const y = (v: number) => padT + (H - padT - padB) * (1 - v / max);
-  const ticks = [0, 0.5, 1].map((f) => f * max);
+  const ticks = [0, 0.5, 1].map((f) => (f * max) / 1.05);
+  // Short labels ('05) when space is tight, and only every n-th year when even those don't fit.
+  const short = step < 40;
+  const every = Math.max(1, Math.ceil((short ? 30 : 40) / step));
+  const showLabel = (i: number) => (rows.length - 1 - i) % every === 0;
+  const label = (r: NeedsWantsYear) => (short ? `'${String(r.year).slice(2)}` : String(r.year)) + (r.kind === 'mixed' ? '*' : '');
   return (
-    <svg className="bars" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Needs, wants and other spending per year">
-      {ticks.map((t) => (
-        <g key={t}>
-          <line x1={padL} x2={W} y1={y(t)} y2={y(t)} style={{ stroke: 'var(--grid)' }} />
-          <text x={padL - 6} y={y(t) + 4} textAnchor="end" className="axis">{fmt.short(t)}</text>
-        </g>
-      ))}
-      {rows.map((r, i) => {
-        const x = padL + step * i + (step - bw) / 2;
-        let base = 0;
-        const seg = (v: number, colour: string, key: string) => {
-          const h = Math.max(0, v);
-          const el = <rect key={key} x={x} width={bw} y={y(base + h)} height={y(base) - y(base + h)} style={{ fill: colour, opacity: r.kind === 'actual' ? 1 : 0.55 }} />;
-          base += h;
-          return el;
-        };
-        return (
-          <g key={r.year}>
-            <title>{`${r.year}: needs ${fmt.money(r.needs)}, wants ${fmt.money(r.wants)}, not grouped ${fmt.money(r.other)}`}</title>
-            {seg(r.needs, 'var(--need)', 'n')}
-            {seg(r.wants, 'var(--want)', 'w')}
-            {seg(r.other, 'var(--mixed)', 'o')}
-            <text x={x + bw / 2} y={H - 6} textAnchor="middle" className="axis">{mark(r)}</text>
+    <div ref={box} className="bars-box">
+      <svg className="bars" width={W} height={H} role="img" aria-label="Needs, wants and other spending per year">
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={padL} x2={W} y1={y(t)} y2={y(t)} style={{ stroke: 'var(--grid)' }} />
+            <text x={padL - 6} y={y(t) + 4} textAnchor="end" className="axis">{fmt.short(t)}</text>
           </g>
-        );
-      })}
-    </svg>
+        ))}
+        {rows.map((r, i) => {
+          const x = padL + step * i + (step - bw) / 2;
+          let base = 0;
+          const seg = (v: number, colour: string, key: string) => {
+            const h = Math.max(0, v);
+            const el = <rect key={key} x={x} width={bw} y={y(base + h)} height={y(base) - y(base + h)} style={{ fill: colour, opacity: r.kind === 'actual' ? 1 : 0.55 }} />;
+            base += h;
+            return el;
+          };
+          return (
+            <g key={r.year}>
+              <title>{`${r.year}: needs ${fmt.money(r.needs)}, wants ${fmt.money(r.wants)}, not grouped ${fmt.money(r.other)}`}</title>
+              {seg(r.needs, 'var(--need)', 'n')}
+              {seg(r.wants, 'var(--want)', 'w')}
+              {seg(r.other, 'var(--mixed)', 'o')}
+              {showLabel(i) && <text x={x + bw / 2} y={H - 6} textAnchor="middle" className="axis">{label(r)}</text>}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
@@ -136,8 +153,11 @@ function Drill({ ledger, txns, years, fmt }: { ledger: Ledger; txns: Txn[]; year
     if (at.id.startsWith('cat:')) return columnTrends(ledger, at.id.slice(4));
     return merchantTrends(txns, at.id.slice(4)).map((l) => ({ ...l, id: '' }));
   }, [at, ledger, txns]);
-  const cols = years.slice(-8);
-  const latest = cols[cols.length - 1]?.year;
+  // Skip years with nothing in them (e.g. a forecast year the sheet hasn't filled yet).
+  const cols = years.filter((y) => lines.some((l) => Math.abs(l.byYear[y.year] ?? 0) >= 0.5)).slice(-8);
+  // "Change" compares the latest year that isn't all forecast with the year before it.
+  const latest = ([...cols].reverse().find((y) => y.kind !== 'forecast') ?? cols[cols.length - 1])?.year;
+  const yy = (y: number) => `'${String(y).slice(2)}`;
   const sorted = [...lines]
     .filter((l) => cols.some((y) => Math.abs(l.byYear[y.year] ?? 0) >= 0.5))
     .sort((a, b) => (at?.id.startsWith('col:') ? 0 : (b.byYear[latest] ?? 0) - (a.byYear[latest] ?? 0)));
@@ -158,15 +178,15 @@ function Drill({ ledger, txns, years, fmt }: { ledger: Ledger; txns: Txn[]; year
         {!at ? 'Tap a category to see its columns.' : at.id.startsWith('cat:') ? 'Tap a column to see its merchants.' : mapped ? `Merchants from the bank tables, so only the years those cover${ledger.lastActual && ledger.lastActual.month < 12 ? ` (${ledger.lastActual.year} runs to month ${ledger.lastActual.month})` : ''}.` : 'This column has no bank categories linked, so there are no merchants.'}
       </p>
       <div className="hscroll">
-        <div className="ytable" style={{ gridTemplateColumns: `minmax(140px,1fr) repeat(${cols.length}, auto) 56px` }} role="table">
+        <div className="ytable" style={{ gridTemplateColumns: `minmax(140px,1fr) repeat(${cols.length}, auto) auto` }} role="table">
           <div className="mrow mhead" role="row">
             <span role="columnheader">{!at ? 'Category' : at.id.startsWith('cat:') ? 'Column' : 'Merchant'}</span>
             {cols.map((y) => <span key={y.year} role="columnheader" className="num">{mark(y)}</span>)}
-            <span role="columnheader" className="num">Last yr</span>
+            <span role="columnheader" className="num">{latest ? `${yy(latest)} vs ${yy(latest - 1)}` : ''}</span>
           </div>
           {[...sorted, total].map((l, i) => {
             const n = l.byYear[latest] ?? 0;
-            const prev = cols.length > 1 ? l.byYear[cols[cols.length - 2].year] ?? null : null;
+            const prev = l.byYear[latest - 1] ?? null;
             const c = change(n, prev);
             const cls = c == null || Math.abs(c) < 0.005 ? 'neutral' : c > 0 ? 'bad' : 'good';
             return (
@@ -181,7 +201,7 @@ function Drill({ ledger, txns, years, fmt }: { ledger: Ledger; txns: Txn[]; year
           })}
         </div>
       </div>
-      <p className="muted small">"Last yr" compares {latest} with the year before it.</p>
+      {latest && <p className="muted small">The last column compares {latest}{cols.find((y) => y.year === latest)?.kind === 'mixed' ? ' (actual months plus the forecast for the rest of the year)' : ''} with {latest - 1}.</p>}
     </section>
   );
 }

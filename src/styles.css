@@ -168,8 +168,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .ytable { display: grid; gap: 8px 14px; font-size: 13px; align-items: baseline; margin-top: 10px; }
 .hscroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .hscroll .ytable { min-width: max-content; }
-.bars { display: block; width: 100%; height: auto; margin-top: 8px; }
+.bars-box { width: 100%; margin-top: 8px; }
+.bars { display: block; }
 .bars .axis { font-size: 12px; fill: var(--muted); }
 .crumbs { font-size: 14px; margin: 6px 0; }
 .link-btn { background: none; border: 0; padding: 4px 0; min-height: 32px; color: var(--accent); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .link-btn:disabled { color: var(--text); cursor: default; }
+.nowrap { white-space: nowrap; }
+.ytable.narrow { max-width: 620px; }

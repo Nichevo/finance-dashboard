@@ -8,7 +8,7 @@ import { merchantTable } from '../model/merchants';
 type SortKey = 'total' | 'change' | 'name';
 
 /** Merchants for some sheet columns, with search and sort, against the period before. */
-export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sheetTotal }: {
+export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, earlierLabels = [], sheetTotal }: {
   txns: Txn[];
   columns: string[];
   win: TxnWindow;
@@ -16,6 +16,8 @@ export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sh
   fmt: Fmt;
   nowLabel: string;
   wasLabel: string;
+  /** Labels for older columns to show (wide screens); empty hides them. */
+  earlierLabels?: string[];
   /** The sheet's total for the columns that have bank categories, when the period is all actual months. */
   sheetTotal?: number;
 }) {
@@ -37,6 +39,8 @@ export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sh
   const bankSum = rows.reduce((s, r) => s + r.total, 0);
   const gap = sheetTotal != null ? sheetTotal - bankSum : null;
   const multi = columns.length > 1;
+  const older = earlierLabels.slice(0, win.earlier.length);
+  const blank = older.map((_, i) => <span key={`b${i}`} role="cell" />);
 
   return (
     <div className="merchants">
@@ -54,12 +58,13 @@ export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sh
           </div>
         </div>
       </div>
-      <div className="mtable" role="table">
+      <div className="mtable" role="table" style={older.length ? { gridTemplateColumns: `minmax(160px, 1fr) auto auto auto ${older.map(() => 'auto').join(' ')} 56px`, maxWidth: 760 + older.length * 90 } : undefined}>
         <div className="mrow mhead" role="row">
           <span role="columnheader">Merchant</span>
           <span role="columnheader" className="num wide-only">Payments</span>
           <span role="columnheader" className="num">{nowLabel}</span>
           <span role="columnheader" className="num">{wasLabel}</span>
+          {older.map((l) => <span key={l} role="columnheader" className="num">{l}</span>)}
           <span role="columnheader" className="num" />
         </div>
         {list.map((r) => {
@@ -76,6 +81,7 @@ export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sh
               <span role="cell" className="num wide-only">{r.count || ''}</span>
               <span role="cell" className="num">{fmt.money(r.total)}</span>
               <span role="cell" className="num muted">{r.was ? fmt.money(r.was) : '–'}</span>
+              {older.map((_, i) => <span key={i} role="cell" className="num muted">{r.earlier[i] ? fmt.money(r.earlier[i]) : '–'}</span>)}
               <span role="cell" className={`num ${cls}`}>{c == null ? (r.was ? '' : 'new') : fmt.pct(c, true)}</span>
             </div>
           );
@@ -85,6 +91,7 @@ export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sh
           <span role="cell" className="num wide-only" />
           <span role="cell" className="num">{fmt.money(bankSum)}</span>
           <span role="cell" className="num muted">{fmt.money(rows.reduce((s, r) => s + r.was, 0))}</span>
+          {older.map((_, i) => <span key={i} role="cell" className="num muted">{fmt.money(rows.reduce((s, r) => s + r.earlier[i], 0))}</span>)}
           <span role="cell" />
         </div>
         {gap != null && Math.abs(gap) >= 1 && (
@@ -93,6 +100,7 @@ export function Merchants({ txns, columns, win, cfg, fmt, nowLabel, wasLabel, sh
             <span role="cell" className="num wide-only" />
             <span role="cell" className="num">{fmt.money(gap)}</span>
             <span role="cell" />
+            {blank}
             <span role="cell" />
           </div>
         )}
