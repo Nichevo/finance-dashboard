@@ -2,6 +2,7 @@
  * The Home screen: headline numbers, what changed since last month, and a
  * health check of the sheet. Pure functions of the ledger.
  */
+import { headerRow } from '../config/appConfig';
 import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES, fromMonthIndex, monthIndex, monthRows, sumGetter } from '../data/ledger';
 import { evalFormula } from './formula';
@@ -82,8 +83,16 @@ export function sheetHealth(ledger: Ledger): HealthItem[] {
   if (ledger.months.length === 0) items.push({ level: 'error', text: 'No month rows found (labels like "Oct/2026").' });
   if (!ledger.lastActual) items.push({ level: 'warn', text: 'Could not tell which month is the latest actual one.' });
 
+  // Only rows the app actually uses: month and year rows on the plan tab, and
+  // the rows below the header elsewhere. Helper rows (index tables, summaries
+  // above the header) often hold harmless #DIV/0! and would only add noise.
+  const cfg = data.config;
+  const planTab = cfg.fields[cfg.settings.month_field]?.tab;
+  const planRows = new Set([...ledger.months, ...ledger.years].map((r) => r.row));
   for (const [key, cells] of Object.entries(data.columns)) {
-    const rows = cells.flatMap((c, i) => (ERROR_CELL.test((c ?? '').trim()) ? [i + 1] : []));
+    const tab = cfg.fields[key]?.tab;
+    const used = tab === planTab ? (i: number) => planRows.has(i) : (i: number) => i >= headerRow(cfg, tab ?? '');
+    const rows = cells.flatMap((c, i) => (used(i) && ERROR_CELL.test((c ?? '').trim()) ? [i + 1] : []));
     if (rows.length) {
       const where = data.found[key] ?? key;
       const label = data.config.fields[key]?.label ?? key;
