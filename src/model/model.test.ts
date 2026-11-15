@@ -156,6 +156,19 @@ describe('home', () => {
   });
 });
 
+describe('sheet health scope', () => {
+  it('ignores error cells outside month and year rows', async () => {
+    const book = sampleSheet();
+    const col = book.Plan[2].indexOf('Total Expenses');
+    book.Plan[0][col] = '#DIV/0!';
+    const helper = new Array(book.Plan[2].length).fill('');
+    helper[col] = '#DIV/0!';
+    book.Plan.push(['Index'], helper);
+    const h = homeSummary(buildLedger(await load(book)));
+    expect(h.health.filter((i) => i.level !== 'ok').map((i) => i.text)).toEqual([]);
+  });
+});
+
 describe('sankey layout', () => {
   it('stacks ribbons without overflowing a node', () => {
     const nodes = [
