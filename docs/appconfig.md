@@ -76,6 +76,35 @@ An end-of-month balance shown on Home: Key (a field key), Label, Group
 (`debt` for loans stored as negative numbers, `locked` for money you can't reach yet,
 blank otherwise).
 
+### `banktable`
+
+One bank-statement table, so Spending can list merchants inside each category.
+Its columns are ordinary `field` rows first (with Tab and Header pointing at the table).
+
+- **Key**: a short name, e.g. `card`.
+- **Formula**: roles and field keys, `month=…; amount=…; category=…` plus the text roles
+  for the style: `text=` (card), `type=; payee=; memo=` (account), `text=; merchant=` (wise).
+- **Value**: `negative` when spending is a negative amount (bank accounts); blank or
+  `positive` when spending is positive (card statements).
+- **Group**: the style, `card`, `account` or `wise`.
+
+Payments to and from people are never named: transfers whose payee doesn't look like a
+business show as "Payment to a person or account" or "Money received from others".
+
+### `bankcat`
+
+Which bank categories belong to a sheet column. Key is the column's field key; Value is a
+comma list of category names as they appear in the bank table (case doesn't matter).
+Rows whose category isn't listed are ignored.
+
+### `merchant`
+
+A naming rule for messy descriptions. Key is the name to show; Value is a pattern
+(a regular expression, case doesn't matter), e.g. `fresh ?mart`. The first match wins.
+Without a match the app tidies the description itself: it drops card prefixes,
+numbers, foreign-currency notes and place names listed in the `merchant_places` setting
+(a comma list), then keeps the first three words.
+
 ## Formulas
 
 Field keys and numbers joined by `+` and `-`, for example `shelter - principal - house_share`.

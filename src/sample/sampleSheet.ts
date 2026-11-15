@@ -16,6 +16,8 @@ function seeded(seed: number) {
   };
 }
 
+const monthIndexOf = (y: number, m: number) => y * 12 + m - 1;
+
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Formats like a spreadsheet would: "$1,234" and "-$228". */
@@ -154,17 +156,40 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   }
   plan.push([''], ['Goals/Budget:'], ['Day-to-day', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '$4,800']);
 
-  // Bank tab: two tables side by side, each with its own Month column.
-  const bank: Grid = [['Date', 'Description', 'Amount', 'Category', 'Month', '', 'Payee', 'Amount', 'Category', 'Month']];
-  for (let i = 0; i < 40; i++) {
-    const back = Math.floor(rand() * 18);
-    let y = ay, m = am - back;
-    while (m < 1) { m += 12; y--; }
-    const d = String(1 + Math.floor(rand() * 27)).padStart(2, '0');
-    const month = `01/${String(m).padStart(2, '0')}/${y}`;
-    bank.push([`${d}/${String(m).padStart(2, '0')}/${y}`, `Shop ${1 + (i % 6)}`, money(-(10 + rand() * 120)), 'Groceries', month, '', '', '', '', '']);
+  // Bank tab: a card table and an account table side by side, each with its
+  // own Month column. Card spending is positive; account spending is negative.
+  // Merchants and places are made up.
+  const bank: Grid = [['Date', 'Description', 'Amount', 'Category', 'Month', '', 'Tran Type', 'Payee', 'Memo', 'Amount', 'Category', 'Month']];
+  const CARD: [string, string, number][] = [
+    ['FRESHMART 0412 RIVERTON', 'Groceries', 95],
+    ['FRESH MART LAKESIDE', 'Groceries', 70],
+    ['GREENGROCER CO RIVERTON', 'Groceries', 35],
+    ['CORNER CAFE RIVERTON', 'Lunches', 18],
+    ['NOODLE BARLAKESIDE', 'Lunches', 22],
+    ['STREAMFLIX.COM 12.99 US DOLLAR at a Conversion Rate of 0.6012 incl fee', 'Streaming', 22],
+    ['FUELSTOP 88 LAKESIDE', 'Fuel', 75],
+    ['PAYPAL *CRAFTSUPPLY', 'Hobbies', 60],
+  ];
+  const mm = (n: number) => String(n).padStart(2, '0');
+  const firstBank = monthIndexOf(ay - 1, 1);
+  const lastBank = monthIndexOf(ay, am);
+  const rows: string[][] = [];
+  for (let i = firstBank; i <= lastBank; i++) {
+    const y = Math.floor(i / 12), m = (i % 12) + 1;
+    const month = `01/${mm(m)}/${y}`;
+    const grow = y === ay ? 1.08 : 1;
+    for (const [desc, cat, base] of CARD) {
+      const times = cat === 'Groceries' ? 3 : cat === 'Lunches' ? 2 : 1;
+      for (let k = 0; k < times; k++) {
+        const d = mm(1 + Math.floor(rand() * 27));
+        rows.push([`${d}/${mm(m)}/${y}`, desc, money(base * grow * (0.7 + rand() * 0.6)), cat, month, '']);
+      }
+    }
+    rows[rows.length - 1].push('BILLPAY', 'City Power', 'Bill payment to CITY POWER 12-3456-0012345-00', money(-(120 + rand() * 60)), 'Power', month);
+    rows[rows.length - 2].push('A/P', 'A Friend', 'Dinner', money(-40), 'Lunches', month);
   }
-  bank.push(['', '', '', '', '', '', 'Utility Co', money(-180), 'Power', `01/${String(am).padStart(2, '0')}/${ay}`]);
+  rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
+  for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
   return { Plan: plan, Bank: bank, AppConfig: sampleConfig() };
 }
@@ -226,7 +251,26 @@ export function sampleConfig(): Grid {
     f('invest_growth', 'Investment growth', 'Growth'),
     f('invest_addition', 'Money added', 'Addition'),
     ['field', 'bank_month_card', 'Card month', 'Bank', 'Month', '1', '', '', '', '', ''],
+    ['field', 'card_desc', 'Card description', 'Bank', 'Description', '', '', '', '', '', ''],
+    ['field', 'card_amount', 'Card amount', 'Bank', 'Amount', '1', '', '', '', '', ''],
+    ['field', 'card_category', 'Card category', 'Bank', 'Category', '1', '', '', '', '', ''],
     ['field', 'bank_month_account', 'Account month', 'Bank', 'Month', '2', '', '', '', '', ''],
+    ['field', 'acct_type', 'Account type', 'Bank', 'Tran Type', '', '', '', '', '', ''],
+    ['field', 'acct_payee', 'Account payee', 'Bank', 'Payee', '', '', '', '', '', ''],
+    ['field', 'acct_memo', 'Account memo', 'Bank', 'Memo', '', '', '', '', '', ''],
+    ['field', 'acct_amount', 'Account amount', 'Bank', 'Amount', '2', '', '', '', '', ''],
+    ['field', 'acct_category', 'Account category', 'Bank', 'Category', '2', '', '', '', '', ''],
+    ['banktable', 'card', 'Card', '', '', '', '', 'card', 'month=bank_month_card; amount=card_amount; category=card_category; text=card_desc', 'positive', ''],
+    ['banktable', 'account', 'Account', '', '', '', '', 'account', 'month=bank_month_account; amount=acct_amount; category=acct_category; type=acct_type; payee=acct_payee; memo=acct_memo', 'negative', ''],
+    ['bankcat', 'groceries', '', '', '', '', '', '', '', 'Groceries', ''],
+    ['bankcat', 'lunches', '', '', '', '', '', '', '', 'Lunches, Takeaways', ''],
+    ['bankcat', 'streaming', '', '', '', '', '', '', '', 'Streaming', ''],
+    ['bankcat', 'fuel', '', '', '', '', '', '', '', 'Fuel', ''],
+    ['bankcat', 'hobbies', '', '', '', '', '', '', '', 'Hobbies', ''],
+    ['bankcat', 'power', '', '', '', '', '', '', '', 'Power', ''],
+    ['merchant', 'FreshMart', '', '', '', '', '', '', '', 'fresh ?mart', ''],
+    ['merchant', 'Streamflix', '', '', '', '', '', '', '', 'streamflix', ''],
+    ['setting', 'merchant_places', '', '', '', '', '', '', '', 'Riverton, Lakeside', ''],
     ['source', 'salary', 'Salary', '', '', '', '', '', 'salary', '', ''],
     ['source', 'bonus', 'Bonus', '', '', '', '', '', 'bonus', '', ''],
     ['source', 'rental', 'Rental income', '', '', '', '', '', 'rent_in - rent_tax', '', ''],

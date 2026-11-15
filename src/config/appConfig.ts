@@ -59,6 +59,30 @@ export interface BalanceDef {
   group: string;
 }
 
+/** One bank-statement table: which fields hold its month, amount, category and text. */
+export interface BankTableDef {
+  key: string;
+  /** Role -> field key, e.g. { month: 'bank_month_card', amount: 'card_amount', category: ..., text: ... }. */
+  roles: Record<string, string>;
+  /** True when spending is a positive amount (card statements); false when it is negative (bank accounts). */
+  spendPositive: boolean;
+  /** How to pick the merchant text: "card" (text), "account" (type/payee/memo rules) or "wise" (merchant, else text). */
+  style: string;
+}
+
+/** Bank category names that belong to one sheet column. */
+export interface BankCategoryDef {
+  /** Field key of the sheet column. */
+  column: string;
+  names: string[];
+}
+
+/** A merchant naming rule: the first rule whose pattern matches wins. */
+export interface MerchantRule {
+  name: string;
+  pattern: RegExp;
+}
+
 export interface AppConfig {
   settings: Record<string, string>;
   fields: Record<string, FieldDef>;
@@ -66,6 +90,9 @@ export interface AppConfig {
   sources: SourceDef[];
   buckets: BucketDef[];
   balances: BalanceDef[];
+  bankTables: BankTableDef[];
+  bankCategories: BankCategoryDef[];
+  merchants: MerchantRule[];
   /** Rows the parser could not use, with the reason. */
   problems: string[];
 }
@@ -83,7 +110,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
 
 export function emptyConfig(): AppConfig {
-  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], problems: [] };
+  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], problems: [] };
 }
 
 export function parseConfig(grid: Grid): AppConfig {
@@ -147,6 +174,39 @@ export function parseConfig(grid: Grid): AppConfig {
       case 'balance':
         cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase() });
         break;
+      case 'banktable': {
+        const roles: Record<string, string> = {};
+        for (const part of cell(row, 'formula').split(/[;,]/)) {
+          const [r, f] = part.split('=').map((x) => x.trim());
+          if (r && f) roles[r.toLowerCase()] = f;
+        }
+        if (!roles.month || !roles.amount || !roles.category) {
+          cfg.problems.push(`${where}: bank table "${key}" needs month=, amount= and category= in Formula.`);
+          return;
+        }
+        cfg.bankTables.push({
+          key,
+          roles,
+          spendPositive: !/neg/i.test(cell(row, 'value')),
+          style: cell(row, 'group').toLowerCase() || 'card',
+        });
+        break;
+      }
+      case 'bankcat':
+        cfg.bankCategories.push({
+          column: key,
+          names: cell(row, 'value').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean),
+        });
+        break;
+      case 'merchant': {
+        const src = cell(row, 'value');
+        try {
+          cfg.merchants.push({ name: key, pattern: new RegExp(src || key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
+        } catch {
+          cfg.problems.push(`${where}: merchant pattern for "${key}" isn't a valid pattern.`);
+        }
+        break;
+      }
       default:
         cfg.problems.push(`${where}: unknown Type "${type}".`);
     }
