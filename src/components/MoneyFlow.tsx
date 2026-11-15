@@ -5,6 +5,9 @@ import type { Fmt } from '../format';
 import { change } from '../format';
 import type { Flow, FlowNode } from '../model/flow';
 import { buildFlow } from '../model/flow';
+import type { Txn, TxnWindow } from '../model/merchants';
+import { rangeWindow, yearWindow } from '../model/merchants';
+import { Merchants } from './Merchants';
 import type { ColourMode } from './Sankey';
 import { Sankey } from './Sankey';
 
@@ -16,7 +19,11 @@ interface Period {
   previous: number[] | null;
   previousShort: string;
   note: string;
+  /** Bank-table comparison for merchants, or null when the period is all forecast. */
+  bank: { win: TxnWindow; now: string; was: string; actualOnly: boolean } | null;
 }
+
+const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function periods(ledger: Ledger): Period[] {
   const last = ledger.lastActual;
@@ -35,6 +42,7 @@ function periods(ledger: Ledger): Period[] {
         previous: prev.length ? prev : null,
         previousShort: 'Year before',
         note: `${MONTH_NAMES[from.month - 1]} ${from.year} to ${MONTH_NAMES[last.month - 1]} ${last.year}, all actual months.`,
+        bank: { win: rangeWindow(end - 11, end), now: 'Last 12m', was: 'Before', actualOnly: true },
       });
     }
   }
@@ -55,6 +63,11 @@ function periods(ledger: Ledger): Period[] {
         : future
           ? `${y.year} is the sheet's forecast.`
           : '',
+      bank: future
+        ? null
+        : mixed
+          ? { win: yearWindow(y.year, last!.month), now: `${SHORT[0]}–${SHORT[last!.month - 1]} ${y.year}`, was: String(y.year - 1), actualOnly: false }
+          : { win: yearWindow(y.year), now: String(y.year), was: String(y.year - 1), actualOnly: true },
     });
   }
   return out;
@@ -63,7 +76,7 @@ function periods(ledger: Ledger): Period[] {
 const defaultPeriod = (list: Period[], ledger: Ledger) =>
   (ledger.lastActual && list.find((p) => p.id === `y${ledger.lastActual!.year}`)?.id) ?? list[0]?.id ?? '';
 
-export function MoneyFlow({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
+export function MoneyFlow({ ledger, fmt, txns }: { ledger: Ledger; fmt: Fmt; txns: Txn[] }) {
   const cfg = ledger.data.config;
   const list = useMemo(() => periods(ledger), [ledger]);
   const [periodId, setPeriodId] = useState(() => defaultPeriod(list, ledger));
@@ -90,8 +103,7 @@ export function MoneyFlow({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
   const b = before?.totals;
 
   return (
-    <div className="screen">
-      <h1>Where the money went</h1>
+    <>
       <div className="controls-row">
         <label className="select">
           <span>Period</span>
@@ -146,10 +158,10 @@ export function MoneyFlow({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
         <p className="muted small pad">Tap a category to see what's inside it.{before ? ` Changes are against ${period.previousShort}.` : ''}</p>
       </section>
 
-      {selected && <Inside node={selected} flow={flow} before={before} ledger={ledger} period={period} fmt={fmt} onClose={() => setSelected(null)} />}
+      {selected && <Inside node={selected} txns={txns} flow={flow} before={before} ledger={ledger} period={period} fmt={fmt} onClose={() => setSelected(null)} />}
 
       <YearBefore flow={flow} before={before} period={period} fmt={fmt} />
-    </div>
+    </>
   );
 }
 
@@ -178,11 +190,12 @@ function Legend({ mode }: { mode: ColourMode }) {
   );
 }
 
-function Inside({ node, flow, before, ledger, period, fmt, onClose }: {
-  node: FlowNode; flow: Flow; before: Flow | null; ledger: Ledger; period: Period; fmt: Fmt; onClose: () => void;
+function Inside({ node, txns, flow, before, ledger, period, fmt, onClose }: {
+  node: FlowNode; txns: Txn[]; flow: Flow; before: Flow | null; ledger: Ledger; period: Period; fmt: Fmt; onClose: () => void;
 }) {
   const cfg = ledger.data.config;
   const fields = Object.values(cfg.fields).filter((f) => f.parent === node.category);
+  const mapped = new Set(cfg.bankCategories.map((b) => b.column));
   const now = sumGetter(ledger, period.rows);
   const was = period.previous ? sumGetter(ledger, period.previous) : null;
   const total = flow.nodes.find((n) => n.id === node.id)?.value ?? 0;
@@ -196,7 +209,6 @@ function Inside({ node, flow, before, ledger, period, fmt, onClose }: {
         <h2>Inside {node.label.toLowerCase()}</h2>
         <button className="ghost small" onClick={onClose}>Close</button>
       </div>
-      <p className="muted small">Merchants from the bank tables come in a later update; for now this shows the sheet's columns.</p>
       <Table
         head={['Column', period.short, period.previous ? period.previousShort : '', '']}
         rows={[
@@ -206,6 +218,28 @@ function Inside({ node, flow, before, ledger, period, fmt, onClose }: {
         fmt={fmt}
       />
       {rows.length === 0 && <p className="muted small">No columns are linked to this category in AppConfig (set Parent on its field rows).</p>}
+      {fields.length > 0 && (
+        <>
+          <h3>Merchants</h3>
+          {period.bank ? (
+            <>
+              {!period.bank.actualOnly && <p className="muted small">Bank rows only go to the last actual month, so this compares those months with the same months a year earlier.</p>}
+              <Merchants
+                txns={txns}
+                columns={fields.map((f) => f.key)}
+                win={period.bank.win}
+                cfg={cfg}
+                fmt={fmt}
+                nowLabel={period.bank.now}
+                wasLabel={period.bank.was}
+                sheetTotal={period.bank.actualOnly ? fields.filter((f) => mapped.has(f.key)).reduce((s, f) => s + now(f.key), 0) : undefined}
+              />
+            </>
+          ) : (
+            <p className="muted small">{period.short} is all forecast, so there are no bank rows yet.</p>
+          )}
+        </>
+      )}
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearCache, readCache, writeCache } from './cache';
 import { Home } from './components/Home';
-import { MoneyFlow } from './components/MoneyFlow';
+import { Spending } from './components/Spending';
 import { More } from './components/More';
 import { Nav, type Tab } from './components/Nav';
 import { buildLedger } from './data/ledger';
@@ -125,7 +125,7 @@ export default function App() {
         {tab !== 'more' && !ledger && status.kind !== 'error' && <p className="muted pad">Loading…</p>}
         {tab !== 'more' && !ledger && status.kind === 'error' && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
         {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={setTab} />}
-        {ledger && fmt && tab === 'spending' && <MoneyFlow key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
+        {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
         {tab === 'future' && <Later title="Future" text="What-if and job-loss scenarios come in a later update. They'll run on this device with sliders." />}
         {tab === 'investments' && <Later title="Investments" text="Your portfolio against the market comes in a later update." />}
       </main>
