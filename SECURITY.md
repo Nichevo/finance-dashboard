@@ -16,7 +16,7 @@ anyone. **It holds code and made-up sample data only.**
 | --- | --- |
 | Financial data | The private Google Sheet. Each device reads it directly after Google sign-in. Each device keeps one offline copy of the last read in its own IndexedDB (More → Clear offline data removes it). |
 | Which columns the app reads | The `AppConfig` tab inside the sheet (see `docs/appconfig.md`). Real header names never go in this repo. |
-| Spreadsheet ID | Typed into the app's Settings screen; stored in that device's browser only. |
+| Spreadsheet ID | Cloudflare Pages environment variable `VITE_DEFAULT_SHEET` (optional, so every device opens it), or typed into More on a device and stored in that browser only. |
 | Google OAuth client ID | Cloudflare Pages environment variable `VITE_GOOGLE_CLIENT_ID` (and `.env.local` for local dev, which is git-ignored). |
 | Custom domain, Access policy | Cloudflare dashboard. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
