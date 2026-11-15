@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES, fromMonthIndex, monthIndex, monthRows, sumGetter } from '../data/ledger';
 import type { Fmt } from '../format';
 import { change } from '../format';
 import type { Flow, FlowNode } from '../model/flow';
-import { buildFlow } from '../model/flow';
+import { buildFlow, categoryValues } from '../model/flow';
 import type { Txn, TxnWindow } from '../model/merchants';
 import { rangeWindow, yearWindow } from '../model/merchants';
 import { Merchants } from './Merchants';
@@ -20,7 +20,9 @@ interface Period {
   previousShort: string;
   note: string;
   /** Bank-table comparison for merchants, or null when the period is all forecast. */
-  bank: { win: TxnWindow; now: string; was: string; actualOnly: boolean } | null;
+  bank: { win: TxnWindow; now: string; was: string; earlier: string[]; actualOnly: boolean } | null;
+  /** Periods before "previous", most recent first, for wide screens. */
+  earlier: { short: string; rows: number[] }[];
 }
 
 const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -42,7 +44,10 @@ function periods(ledger: Ledger): Period[] {
         previous: prev.length ? prev : null,
         previousShort: 'Year before',
         note: `${MONTH_NAMES[from.month - 1]} ${from.year} to ${MONTH_NAMES[last.month - 1]} ${last.year}, all actual months.`,
-        bank: { win: rangeWindow(end - 11, end), now: 'Last 12m', was: 'Before', actualOnly: true },
+        bank: { win: rangeWindow(end - 11, end), now: 'Last 12m', was: '1y before', earlier: ['2y before', '3y before'], actualOnly: true },
+        earlier: [2, 3]
+          .map((k) => ({ short: `${k}y before`, rows: monthRows(ledger, end - 12 * k - 11, end - 12 * k) }))
+          .filter((e) => e.rows.length === 12),
       });
     }
   }
@@ -66,8 +71,12 @@ function periods(ledger: Ledger): Period[] {
       bank: future
         ? null
         : mixed
-          ? { win: yearWindow(y.year, last!.month), now: `${SHORT[0]}–${SHORT[last!.month - 1]} ${y.year}`, was: String(y.year - 1), actualOnly: false }
-          : { win: yearWindow(y.year), now: String(y.year), was: String(y.year - 1), actualOnly: true },
+          ? { win: yearWindow(y.year, last!.month), now: `${SHORT[0]}–${SHORT[last!.month - 1]} ${y.year}`, was: String(y.year - 1), earlier: [String(y.year - 2), String(y.year - 3)], actualOnly: false }
+          : { win: yearWindow(y.year), now: String(y.year), was: String(y.year - 1), earlier: [String(y.year - 2), String(y.year - 3)], actualOnly: true },
+      earlier: [2, 3]
+        .map((k) => ledger.yearRow(y.year - k))
+        .filter((r): r is NonNullable<typeof r> => !!r)
+        .map((r) => ({ short: String(r.year), rows: [r.row] })),
     });
   }
   return out;
@@ -200,8 +209,12 @@ function Inside({ node, txns, flow, before, ledger, period, fmt, onClose }: {
   const was = period.previous ? sumGetter(ledger, period.previous) : null;
   const total = flow.nodes.find((n) => n.id === node.id)?.value ?? 0;
   const totalWas = before?.nodes.find((n) => n.id === node.id)?.value ?? null;
-  const rows = fields.map((f) => ({ key: f.key, label: f.label, now: now(f.key), was: was ? was(f.key) : null }))
-    .filter((r) => r.now !== 0 || (r.was ?? 0) !== 0)
+  const wide = useWide();
+  const older = wide ? period.earlier : [];
+  const olderGet = older.map((e) => sumGetter(ledger, e.rows));
+  const catTotal = (get: (k: string) => number) => categoryValues(cfg, get).find((c) => c.key === node.category)?.value ?? 0;
+  const rows = fields.map((f) => ({ key: f.key, label: f.label, now: now(f.key), was: was ? was(f.key) : null, old: olderGet.map((g) => g(f.key)) }))
+    .filter((r) => r.now !== 0 || (r.was ?? 0) !== 0 || r.old.some((v) => v !== 0))
     .sort((a, b) => b.now - a.now);
   return (
     <section className="card">
@@ -209,11 +222,11 @@ function Inside({ node, txns, flow, before, ledger, period, fmt, onClose }: {
         <h2>Inside {node.label.toLowerCase()}</h2>
         <button className="ghost small" onClick={onClose}>Close</button>
       </div>
-      <Table
-        head={['Column', period.short, period.previous ? period.previousShort : '', '']}
+      <YearsTable
+        head={['Column', period.short, period.previous ? period.previousShort : '', ...older.map((e) => e.short)]}
         rows={[
-          ...rows.map((r) => ({ name: r.label, now: r.now, was: r.was, bold: false, upIsGood: false })),
-          { name: 'Total', now: total, was: totalWas, bold: true, upIsGood: false },
+          ...rows.map((r) => ({ name: r.label, values: [r.now, r.was, ...r.old], bold: false })),
+          { name: 'Total', values: [total, totalWas, ...olderGet.map(catTotal)], bold: true },
         ]}
         fmt={fmt}
       />
@@ -223,7 +236,7 @@ function Inside({ node, txns, flow, before, ledger, period, fmt, onClose }: {
           <h3>Merchants</h3>
           {period.bank ? (
             <>
-              {!period.bank.actualOnly && <p className="muted small">Bank rows only go to the last actual month, so this compares those months with the same months a year earlier.</p>}
+              {!period.bank.actualOnly && <p className="muted small">Bank rows only go to the last actual month, so earlier years show the same months.</p>}
               <Merchants
                 txns={txns}
                 columns={fields.map((f) => f.key)}
@@ -232,6 +245,7 @@ function Inside({ node, txns, flow, before, ledger, period, fmt, onClose }: {
                 fmt={fmt}
                 nowLabel={period.bank.now}
                 wasLabel={period.bank.was}
+                earlierLabels={wide ? period.bank.earlier : []}
                 sheetTotal={period.bank.actualOnly ? fields.filter((f) => mapped.has(f.key)).reduce((s, f) => s + now(f.key), 0) : undefined}
               />
             </>
@@ -260,6 +274,46 @@ function YearBefore({ flow, before, period, fmt }: { flow: Flow; before: Flow | 
       <Table head={['Line', period.short === 'Last 12 months' ? 'Last 12m' : period.short, period.previousShort === 'Year before' ? 'Before' : period.previousShort, '']} rows={rows} fmt={fmt} />
     </section>
   );
+}
+
+/** Like Table, with more than one earlier period; the change is against the first earlier one. */
+function YearsTable({ head, rows, fmt }: {
+  head: string[];
+  rows: { name: string; values: (number | null)[]; bold: boolean }[];
+  fmt: Fmt;
+}) {
+  const n = head.length - 1;
+  return (
+    <div className="cmp" style={{ gridTemplateColumns: `minmax(0, 1fr) repeat(${n}, auto) 56px`, maxWidth: 420 + n * 90 }}>
+      {head.map((h, i) => <span key={i} className="cmp-head">{h}</span>)}
+      <span className="cmp-head" />
+      {rows.map((r) => {
+        const c = change(r.values[0] ?? 0, r.values[1]);
+        const cls = c == null || Math.abs(c) < 0.005 ? 'neutral' : c > 0 ? 'bad' : 'good';
+        return (
+          <div key={r.name} className={`cmp-row${r.bold ? ' bold' : ''}`}>
+            <span>{r.name}</span>
+            {r.values.map((v, i) => <span key={i} className={`num${i ? ' muted' : ''}`}>{v == null ? '' : fmt.money(v)}</span>)}
+            <span className={`num ${cls}`}>{c == null ? '' : fmt.pct(c, true)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** True on screens wide enough for extra year columns. */
+export function useWide(query = '(min-width: 900px)'): boolean {
+  const get = () => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches;
+  const [wide, setWide] = useState(get);
+  useEffect(() => {
+    const m = window.matchMedia?.(query);
+    if (!m) return;
+    const on = () => setWide(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [query]);
+  return wide;
 }
 
 export function Table({ head, rows, fmt }: {

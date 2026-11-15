@@ -50,6 +50,8 @@ describe('bank transactions', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].count).toBe(3);
     expect(rows[0].was).toBeGreaterThan(0);
+    expect(rows[0].earlier).toHaveLength(2);
+    expect(rows[0].earlier[0]).toBeGreaterThan(0);
   });
 });
 
