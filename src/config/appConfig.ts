@@ -1,0 +1,165 @@
+/**
+ * The app's map of the spreadsheet, read from a settings tab in the sheet
+ * itself (default name "AppConfig"). Keeping it in the sheet means:
+ *  - no column letters, labels or names from the real sheet live in this repo;
+ *  - when the sheet changes, you fix one row in the sheet, not the code.
+ *
+ * Columns are found by their header text (plus which occurrence, for repeated
+ * headers), so inserting a column in the sheet does not break anything.
+ *
+ * Tab layout (header row 1):
+ *   Type | Key | Label | Tab | Header | Occurrence | Parent | Group | Formula | Value | Notes
+ *
+ * See docs/appconfig.md for every row type.
+ */
+import type { Grid } from '../data/source';
+
+export const CONFIG_TAB = 'AppConfig';
+export const CONFIG_RANGE = `'${CONFIG_TAB}'!A1:K1000`;
+
+export interface FieldDef {
+  key: string;
+  label: string;
+  tab: string;
+  header: string;
+  occurrence: number;
+  /** For detail columns: the category this column belongs to. */
+  parent: string;
+  /** For detail columns: needs/wants group code (nc, no, wc, wo, wp, wx). */
+  group: string;
+}
+
+export interface CategoryDef {
+  key: string;
+  label: string;
+  formula: string;
+  /** Colour family: need, want or mixed. */
+  group: string;
+  /** "capped": never more than what is left of total spending after the other categories. */
+  capped: boolean;
+}
+
+export interface SourceDef {
+  key: string;
+  label: string;
+  formula: string;
+}
+
+export interface BucketDef {
+  key: string;
+  label: string;
+  formula: string;
+  group: string;
+}
+
+export interface BalanceDef {
+  key: string;
+  label: string;
+  /** "debt" for loans (stored negative in the sheet), "locked" for money you cannot reach yet. */
+  group: string;
+}
+
+export interface AppConfig {
+  settings: Record<string, string>;
+  fields: Record<string, FieldDef>;
+  categories: CategoryDef[];
+  sources: SourceDef[];
+  buckets: BucketDef[];
+  balances: BalanceDef[];
+  /** Rows the parser could not use, with the reason. */
+  problems: string[];
+}
+
+/** Setting defaults; any of these can be overridden by a "setting" row. */
+export const DEFAULT_SETTINGS: Record<string, string> = {
+  month_field: 'month',
+  years_marker: 'Year:',
+  goals_marker: 'Goals/Budget:',
+  currency: 'USD',
+  locale: '',
+  small_band: '5',
+};
+
+const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
+
+export function emptyConfig(): AppConfig {
+  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], problems: [] };
+}
+
+export function parseConfig(grid: Grid): AppConfig {
+  const cfg = emptyConfig();
+  if (grid.length === 0) {
+    cfg.problems.push(`The "${CONFIG_TAB}" tab is missing or empty.`);
+    return cfg;
+  }
+  const header = grid[0].map((h) => h.trim().toLowerCase());
+  const at = Object.fromEntries(COLS.map((c) => [c, header.indexOf(c)]));
+  const cell = (row: string[], c: (typeof COLS)[number]) => (at[c] >= 0 ? (row[at[c]] ?? '').trim() : '');
+
+  grid.slice(1).forEach((row, i) => {
+    const type = cell(row, 'type').toLowerCase();
+    const key = cell(row, 'key');
+    const where = `${CONFIG_TAB} row ${i + 2}`;
+    if (!type || type.startsWith('#')) return;
+    if (!key) {
+      cfg.problems.push(`${where}: no Key.`);
+      return;
+    }
+    const label = cell(row, 'label') || key;
+    switch (type) {
+      case 'setting':
+        cfg.settings[key] = cell(row, 'value');
+        break;
+      case 'field': {
+        const tab = cell(row, 'tab');
+        const headerText = cell(row, 'header');
+        if (!tab || !headerText) {
+          cfg.problems.push(`${where}: field "${key}" needs a Tab and a Header.`);
+          return;
+        }
+        const occ = Number(cell(row, 'occurrence') || '1');
+        cfg.fields[key] = {
+          key,
+          label,
+          tab,
+          header: headerText,
+          occurrence: Number.isInteger(occ) && occ > 0 ? occ : 1,
+          parent: cell(row, 'parent'),
+          group: cell(row, 'group').toLowerCase(),
+        };
+        break;
+      }
+      case 'category':
+        cfg.categories.push({
+          key,
+          label,
+          formula: cell(row, 'formula') || key,
+          group: cell(row, 'group').toLowerCase() || 'mixed',
+          capped: cell(row, 'value').toLowerCase() === 'capped',
+        });
+        break;
+      case 'source':
+        cfg.sources.push({ key, label, formula: cell(row, 'formula') || key });
+        break;
+      case 'bucket':
+        cfg.buckets.push({ key, label, formula: cell(row, 'formula') || key, group: cell(row, 'group').toLowerCase() });
+        break;
+      case 'balance':
+        cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase() });
+        break;
+      default:
+        cfg.problems.push(`${where}: unknown Type "${type}".`);
+    }
+  });
+  return cfg;
+}
+
+/** The header row of a tab (1-based), from a "header_row:<Tab>" setting; default 1. */
+export function headerRow(cfg: AppConfig, tab: string): number {
+  const n = Number(cfg.settings[`header_row:${tab}`] ?? '1');
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+export function listSetting(cfg: AppConfig, key: string): string[] {
+  return (cfg.settings[key] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}

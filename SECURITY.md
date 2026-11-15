@@ -14,7 +14,8 @@ anyone. **It holds code and made-up sample data only.**
 
 | Thing | Where it lives |
 | --- | --- |
-| Financial data | The private Google Sheet. Each device reads it directly after Google sign-in. Held in memory only. |
+| Financial data | The private Google Sheet. Each device reads it directly after Google sign-in. Each device keeps one offline copy of the last read in its own IndexedDB (More → Clear offline data removes it). |
+| Which columns the app reads | The `AppConfig` tab inside the sheet (see `docs/appconfig.md`). Real header names never go in this repo. |
 | Spreadsheet ID | Typed into the app's Settings screen; stored in that device's browser only. |
 | Google OAuth client ID | Cloudflare Pages environment variable `VITE_GOOGLE_CLIENT_ID` (and `.env.local` for local dev, which is git-ignored). |
 | Custom domain, Access policy | Cloudflare dashboard. |
@@ -54,7 +55,10 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 
 - Google access is **read-only** (`spreadsheets.readonly`); the app cannot change the sheet.
 - The Google token is kept in memory only and expires after about an hour.
-- Sheet data is never written to the service-worker cache or to local storage.
+- Sheet data is never written to the service-worker cache or to localStorage. The offline copy lives in
+  IndexedDB on that device only, is tied to the sheet ID, and is removed by "Clear offline data" or
+  "Sign out and forget this device's settings".
+- The app only reads the columns listed in the `AppConfig` tab, not the whole spreadsheet.
 - Response headers (`public/_headers`) set a strict Content-Security-Policy that only allows
   connections to Google sign-in and the Sheets API, and tell search engines not to index the site.
 - Cloudflare Access only lets the owner's email load the site at all.

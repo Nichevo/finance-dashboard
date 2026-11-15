@@ -1,107 +1,141 @@
-import { useCallback, useEffect, useState } from 'react';
-import { NetWorthChart } from './components/NetWorthChart';
-import { SettingsPanel } from './components/SettingsPanel';
-import type { Workbook } from './data/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { clearCache, readCache, writeCache } from './cache';
+import { Home } from './components/Home';
+import { MoneyFlow } from './components/MoneyFlow';
+import { More } from './components/More';
+import { Nav, type Tab } from './components/Nav';
+import { buildLedger } from './data/ledger';
+import type { SheetData } from './data/load';
+import { loadSheet } from './data/load';
+import { gridSource } from './data/source';
+import { makeFmt } from './format';
 import { getAccessToken, signOut } from './google/auth';
-import { fetchWorkbook } from './google/sheets';
-import { sampleWorkbook } from './sample/sampleData';
-import type { Scenario } from './model/scenario';
+import { googleSource } from './google/sheets';
+import { sampleSheet } from './sample/sampleSheet';
 import type { Settings } from './settings';
 import { clearSettings, loadSettings, saveSettings } from './settings';
 
-type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'error'; message: string };
+type Status =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'offline'; message: string }
+  | { kind: 'error'; message: string };
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const [workbook, setWorkbook] = useState<Workbook | null>(null);
+  const [data, setData] = useState<SheetData | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
-  const [showSettings, setShowSettings] = useState(false);
+  const [tab, setTab] = useState<Tab>('home');
+  const [offlineNote, setOfflineNote] = useState('');
+  const usingSample = settings.source === 'sample' || !settings.spreadsheetId;
+  const sheetId = usingSample ? '' : settings.spreadsheetId;
+  const generation = useRef(0);
 
   const update = (s: Settings) => {
     setSettings(s);
     saveSettings(s);
   };
 
-  const load = useCallback(async (interactive: boolean) => {
-    if (settings.source === 'sample' || !settings.spreadsheetId) {
-      setWorkbook(sampleWorkbook());
+  const refresh = useCallback(async (interactive: boolean) => {
+    const gen = ++generation.current;
+    if (!sheetId) {
+      setData(await loadSheet(gridSource(sampleSheet())));
       setStatus({ kind: 'idle' });
       return;
     }
     setStatus({ kind: 'loading' });
     try {
       const token = await getAccessToken(interactive);
-      setWorkbook(await fetchWorkbook(settings.spreadsheetId, token));
+      const fresh = await loadSheet(googleSource(sheetId, token));
+      if (gen !== generation.current) return;
+      setData(fresh);
       setStatus({ kind: 'idle' });
+      await writeCache(sheetId, fresh);
+      setOfflineNote(`Copy saved ${new Date(fresh.loadedAt).toLocaleString()}.`);
     } catch (e) {
-      setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+      if (gen !== generation.current) return;
+      const message = e instanceof Error ? e.message : String(e);
+      setStatus(navigator.onLine === false ? { kind: 'offline', message: 'You are offline.' } : { kind: 'error', message });
     }
-  }, [settings.source, settings.spreadsheetId]);
+  }, [sheetId]);
 
+  // On launch or when the sheet changes: show the offline copy at once, then refresh.
   useEffect(() => {
-    // Silent attempt on launch; the Refresh button can prompt for sign-in.
-    void load(false);
-  }, [load]);
+    let live = true;
+    void (async () => {
+      setData(null);
+      if (sheetId) {
+        const cached = await readCache(sheetId);
+        if (!live) return;
+        if (cached) {
+          setData(cached);
+          setOfflineNote(`Copy saved ${new Date(cached.loadedAt).toLocaleString()}.`);
+        } else setOfflineNote('No copy saved on this device yet.');
+      } else setOfflineNote('Sample data is never saved.');
+      void refresh(false);
+    })();
+    return () => { live = false; };
+  }, [sheetId, refresh]);
 
-  const saveScenario = (s: Scenario) =>
-    update({ ...settings, scenarios: [...settings.scenarios.filter((x) => x.name !== s.name), s] });
-  const deleteScenario = (name: string) =>
-    update({ ...settings, scenarios: settings.scenarios.filter((x) => x.name !== name) });
+  // Refresh when the app comes back to the foreground.
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && sheetId && void refresh(false);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refresh, sheetId]);
 
-  const forget = () => {
+  const ledger = useMemo(() => (data ? buildLedger(data) : null), [data]);
+  const fmt = useMemo(() => (data ? makeFmt(data.config) : null), [data]);
+
+  const forget = async () => {
     signOut();
     clearSettings();
+    await clearCache();
     setSettings(loadSettings());
-    setWorkbook(sampleWorkbook());
-    setShowSettings(false);
+    setTab('home');
+  };
+  const clearOffline = async () => {
+    await clearCache();
+    setOfflineNote('Offline copy cleared. A new one is saved the next time the sheet is read.');
   };
 
-  const usingSample = settings.source === 'sample' || !settings.spreadsheetId;
+  const cached = status.kind !== 'idle' && status.kind !== 'loading' && data && sheetId;
 
   return (
-    <div className="app">
-      <header className="top">
-        <h1>Dashboard</h1>
-        <div className="row">
-          {!usingSample && <button className="ghost" onClick={() => void load(true)}>Refresh</button>}
-          <button className="ghost" onClick={() => setShowSettings(!showSettings)}>{showSettings ? 'Close' : 'Settings'}</button>
+    <div className="shell">
+      <Nav tab={tab} onTab={setTab} />
+      <main className="main">
+        <div className="statusbar">
+          {usingSample && <span className="banner">Made-up sample data. Connect your sheet in More.</span>}
+          {status.kind === 'loading' && <span className="muted small">Reading the sheet…</span>}
+          {cached && <span className="muted small">Showing the copy saved on this device.</span>}
+          {status.kind === 'error' && (
+            <span className="warn small">{status.message} <button className="ghost small" onClick={() => void refresh(true)}>Sign in and retry</button></span>
+          )}
+          {!usingSample && status.kind !== 'loading' && (
+            <button className="ghost small refresh" onClick={() => void refresh(true)} aria-label="Refresh from the sheet">Refresh</button>
+          )}
         </div>
-      </header>
 
-      {usingSample && <p className="banner">Showing made-up sample data. Open Settings to connect your sheet.</p>}
-      {status.kind === 'loading' && <p className="muted">Loading from Google…</p>}
-      {status.kind === 'error' && (
-        <p className="warn">
-          {status.message} <button className="ghost" onClick={() => void load(true)}>Sign in and retry</button>
-        </p>
-      )}
+        {tab === 'more' && (
+          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} />
+        )}
+        {tab !== 'more' && !ledger && status.kind !== 'error' && <p className="muted pad">Loading…</p>}
+        {tab !== 'more' && !ledger && status.kind === 'error' && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
+        {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={setTab} />}
+        {ledger && fmt && tab === 'spending' && <MoneyFlow key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
+        {tab === 'future' && <Later title="Future" text="What-if and job-loss scenarios come in a later update. They'll run on this device with sliders." />}
+        {tab === 'investments' && <Later title="Investments" text="Your portfolio against the market comes in a later update." />}
+      </main>
+    </div>
+  );
+}
 
-      {showSettings && (
-        <SettingsPanel settings={settings} onChange={update} onForget={forget} onClose={() => setShowSettings(false)} />
-      )}
-
-      {workbook && (
-        <>
-          <NetWorthChart
-            key={`${settings.source}:${settings.spreadsheetId}`}
-            accounts={workbook['Accounts']}
-            assumptionsTab={workbook['Assumptions']}
-            saved={settings.scenarios}
-            onSave={saveScenario}
-            onDelete={deleteScenario}
-          />
-          <section className="card">
-            <h2>Tabs found</h2>
-            <ul className="tabs">
-              {Object.values(workbook).map((t) => (
-                <li key={t.name}>
-                  <strong>{t.name}</strong> <span className="muted">{t.rows.length} rows · {t.columns.join(', ')}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </>
-      )}
+function Later({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="screen">
+      <h1>{title}</h1>
+      <section className="card"><p className="muted">{text}</p></section>
     </div>
   );
 }
