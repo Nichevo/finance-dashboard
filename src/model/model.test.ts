@@ -187,3 +187,17 @@ describe('sankey layout', () => {
     expect(Math.max(...l.nodes.map((n) => n.y + n.h))).toBeLessThanOrEqual(200);
   });
 });
+
+describe('host sheet', async () => {
+  const { withHostSheet } = await import('../settings');
+  const base = { source: 'sample' as const, spreadsheetId: '', scenarios: [] };
+  const fake = 'a'.repeat(30);
+  it('opens the host sheet on a new device', () => {
+    expect(withHostSheet(base, fake)).toMatchObject({ source: 'google', spreadsheetId: fake });
+  });
+  it('keeps a sheet the device was given, and does nothing without a host sheet', () => {
+    const own = { ...base, source: 'google' as const, spreadsheetId: 'b'.repeat(30) };
+    expect(withHostSheet(own, fake)).toBe(own);
+    expect(withHostSheet(base, '')).toBe(base);
+  });
+});

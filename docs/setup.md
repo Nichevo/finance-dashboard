@@ -26,6 +26,10 @@ About 20 minutes in total. Nothing in these steps is committed to the repo.
    `NODE_VERSION` = `22`, and `CANONICAL_HOST` = your dashboard subdomain (e.g. `dashboard.example.com`).
    `CANONICAL_HOST` makes the project's `<project>.pages.dev` address redirect to the gated subdomain
    (`functions/_middleware.js`), so that address can't be used to get round Cloudflare Access.
+   Optional: `VITE_DEFAULT_SHEET` = your sheet's link (or ID). Every device then opens that sheet
+   after the Google sign-in, without pasting the link in More. Like the client ID it is built into the
+   app, which only loads behind Cloudflare Access, and the sheet itself still needs your Google sign-in.
+   Retry the latest deployment after adding it, because the value is built in.
 5. Deploy. Then **Custom domains → Set up a domain** and add a plain subdomain of your existing domain.
    Your other app on the main domain is not affected.
 
