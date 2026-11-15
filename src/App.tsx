@@ -9,7 +9,7 @@ import type { SheetData } from './data/load';
 import { loadSheet } from './data/load';
 import { gridSource } from './data/source';
 import { makeFmt } from './format';
-import { getAccessToken, signOut } from './google/auth';
+import { dropToken, getAccessToken, hasValidToken, signOut } from './google/auth';
 import { googleSource } from './google/sheets';
 import { sampleSheet } from './sample/sampleSheet';
 import type { Settings } from './settings';
@@ -54,6 +54,7 @@ export default function App() {
       setOfflineNote(`Copy saved ${new Date(fresh.loadedAt).toLocaleString()}.`);
     } catch (e) {
       if (gen !== generation.current) return;
+      if ((e as { status?: number }).status === 401) dropToken();
       const message = e instanceof Error ? e.message : String(e);
       setStatus(navigator.onLine === false ? { kind: 'offline', message: 'You are offline.' } : { kind: 'error', message });
     }
@@ -77,9 +78,10 @@ export default function App() {
     return () => { live = false; };
   }, [sheetId, refresh]);
 
-  // Refresh when the app comes back to the foreground.
+  // Refresh when the app comes back to the foreground, but only while the
+  // Google token is still valid, so switching apps never flashes a popup.
   useEffect(() => {
-    const onVisible = () => document.visibilityState === 'visible' && sheetId && void refresh(false);
+    const onVisible = () => document.visibilityState === 'visible' && sheetId && hasValidToken() && void refresh(false);
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh, sheetId]);
