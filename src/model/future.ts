@@ -42,7 +42,7 @@ export interface PlanYear {
   parts: Record<(typeof PARTS)[number], number>;
 }
 
-export const PARTS = ['food', 'travel', 'misc', 'fun', 'low_food', 'low_travel', 'partner_income', 'partner_food', 'partner_travel', 'partner_misc', 'partner_fun'] as const;
+export const PARTS = ['food', 'travel', 'misc', 'fun', 'low_food', 'low_travel', 'partner_income', 'partner_food', 'partner_travel', 'partner_misc', 'partner_fun', 'model', 'interest'] as const;
 
 export interface Plan {
   years: PlanYear[];

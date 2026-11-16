@@ -117,6 +117,15 @@ export interface GapStepDef {
   formula: string;
 }
 
+/** A line on "This year against your targets": a formula over fields, read on the goals rows too. */
+export interface TargetDef {
+  key: string;
+  label: string;
+  formula: string;
+  /** True for income and saving lines, where coming in under the target is the miss. */
+  more: boolean;
+}
+
 export interface AppConfig {
   settings: Record<string, string>;
   fields: Record<string, FieldDef>;
@@ -131,6 +140,7 @@ export interface AppConfig {
   datasets: DatasetDef[];
   benchmarks: BenchmarkDef[];
   gapSteps: GapStepDef[];
+  targets: TargetDef[];
   /** Rows the parser could not use, with the reason. */
   problems: string[];
 }
@@ -148,7 +158,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
 
 export function emptyConfig(): AppConfig {
-  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], datasets: [], benchmarks: [], gapSteps: [], problems: [] };
+  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], datasets: [], benchmarks: [], gapSteps: [], targets: [], problems: [] };
 }
 
 export function parseConfig(grid: Grid): AppConfig {
@@ -236,6 +246,9 @@ export function parseConfig(grid: Grid): AppConfig {
           return;
         }
         cfg.gapSteps.push({ label: label || key, formula: cell(row, 'formula') });
+        break;
+      case 'target':
+        cfg.targets.push({ key, label, formula: cell(row, 'formula') || key, more: /^(more|income|save|saving)/.test(cell(row, 'group').toLowerCase()) });
         break;
       case 'balance':
         cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase() });

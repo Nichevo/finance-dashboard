@@ -52,7 +52,7 @@ export interface SampleOptions {
  * a 6% return and two years of spending held at 3% from 58.
  */
 export function retirementPlan(): Grid {
-  const head = ['Age', 'Year', 'Income after tax', 'Pension', 'Investments', 'Added', 'Inheritance', 'Expenses', 'Left over', 'Food', 'Travel', 'Misc', 'Fun money', 'Food', 'Travel'];
+  const head = ['Age', 'Year', 'Income after tax', 'Pension', 'Investments', 'Added', 'Inheritance', 'Expenses', 'Left over', 'Food', 'Travel', 'Misc', 'Fun money', 'Food', 'Travel', 'Model total'];
   const rows: Grid = [head];
   let balance = 250000, full = 100000;
   for (let age = 40; age <= 80; age++) {
@@ -66,7 +66,7 @@ export function retirementPlan(): Grid {
     const left = income + pension + inheritance - expenses - added;
     // Parts of the spending model, and its cheaper option for food and travel.
     const parts = [0.2, 0.2, 0.08, 0.1].map((f) => money(expenses * f));
-    rows.push([String(age), String(year), money(income), pension ? money(pension) : '', money(balance), added ? money(added) : '', inheritance ? money(inheritance) : '', money(expenses), money(left), ...parts, money(expenses * 0.15), money(expenses * 0.12)]);
+    rows.push([String(age), String(year), money(income), pension ? money(pension) : '', money(balance), added ? money(added) : '', inheritance ? money(inheritance) : '', money(expenses), money(left), ...parts, money(expenses * 0.15), money(expenses * 0.12), money(expenses * 0.85)]);
     const held = age + 2 >= 60 ? Math.min(balance, 2 * expenses) : 0;
     balance = (balance - held) * 1.06 + held * 1.03 + added + left;
   }
@@ -181,7 +181,42 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
     row[col('Comment')] = '';
     plan.push(row);
   }
-  plan.push([''], ['Goals/Budget:'], ['Day-to-day', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '$4,800']);
+  // Goal rows: a yearly target for some columns, blank for the rest, then the
+  // sheet's own "vs goals" block (which the app ignores).
+  plan.push([''], ['Goals/Budget:']);
+  const GOALS: [string, number, number?][] = [
+    ['Total Income', 98000], ['Total Expenses', 52000], ['Total Investments', 24000],
+    ['Housing', 44000], ['Principal', 16000], ['Housing Share', 7200],
+    ['Utilities', 3600], ['Car', 3400], ['Food', 13000], ['Fun', 2600], ['Life', 6500],
+  ];
+  for (const [y, scale] of [[lastYear - 2, 0.96], [lastYear - 1, 1]] as const) {
+    const row = new Array<string>(H).fill('');
+    row[0] = String(y);
+    for (const [name, v, occ] of GOALS) row[col(name, occ)] = money(v * scale);
+    plan.push(row);
+  }
+  plan.push([''], ['Actual vs Goals/Budget:'], [String(lastYear - 1), '-$120']);
+
+  // Spending against what the investments could pay: a monthly track (spending
+  // and income shown negative, as the real tab does) and a small grid.
+  const track: Grid = [['', 'Adjustment', 'Spending', 'Investment income', '3-month average', '12-month average']];
+  const spends: number[] = [];
+  for (let i = 0; i < plan.length; i++) {
+    const r = plan[i];
+    const p = /^([A-Z][a-z]{2})\/(\d{4})$/.exec(r[0] ?? '');
+    if (!p || monthIndexOf(Number(p[2]), MON.indexOf(p[1]) + 1) > monthIndexOf(ay, am)) continue;
+    const spend = Number(r[col('Total Expenses')].replace(/[$,]/g, ''));
+    const invested = Number(r[col('Fund A')].replace(/[$,]/g, '')) + Number(r[col('Fund B')].replace(/[$,]/g, ''));
+    spends.push(spend);
+    const n = spends.length;
+    const avg3 = spends.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, n);
+    const avg12 = n >= 12 ? spends.slice(-12).reduce((a, b) => a + b, 0) / 12 : NaN;
+    track.push([r[0], '', money(-spend), money(-(invested * 0.04) / 12), money(-avg3), Number.isFinite(avg12) ? money(-avg12) : '']);
+  }
+  const grid: Grid = [['', 'Target', '45', '50', '55', '60']];
+  for (let m = 0; m < 12; m++) grid.push([MON[m], '-4800', '-$700', '-$1,600', '-$2,900', '-$4,700']);
+  const spendTab: Grid = track.map((r, i) => [...r, '', ...(grid[i] ?? [])]);
+  for (let i = track.length; i < grid.length; i++) spendTab.push(['', '', '', '', '', '', '', ...grid[i]]);
 
   // Bank tab: a card table and an account table side by side, each with its
   // own Month column. Card spending is positive; account spending is negative.
@@ -218,7 +253,7 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, AppConfig: sampleConfig() };
 }
 
 /** The AppConfig tab for the sample sheet. A real sheet has its own copy. */
@@ -339,8 +374,20 @@ export function sampleConfig(): Grid {
     ['setting', 'fx_invert', '', '', '', '', '', '', '', 'yes', ''],
     ['setting', 'home_rate_column', '', '', '', '', '', '', '', 'Home cash rate %', ''],
     ['setting', 'foreign_rate_column', '', '', '', '', '', '', '', 'US cash rate %', ''],
-    ['dataset', 'plan', '', 'Retirement plan', 'A1:O60', '', '', '', '', '', 'Yearly retirement plan in this sheet'],
-    ['setting', 'plan_columns', '', '', '', '', '', '', '', 'age=Age; year=Year; income=Income after tax; pension=Pension; investments=Investments; added=Added; inheritance=Inheritance; expenses=Expenses; leftover=Left over; food=Food; travel=Travel; misc=Misc; fun=Fun money; low_food=Food#2; low_travel=Travel#2', ''],
+    ['dataset', 'plan', '', 'Retirement plan', 'A1:P60', '', '', '', '', '', 'Yearly retirement plan in this sheet'],
+    ['setting', 'plan_columns', '', '', '', '', '', '', '', 'age=Age; year=Year; income=Income after tax; pension=Pension; investments=Investments; added=Added; inheritance=Inheritance; expenses=Expenses; leftover=Left over; food=Food; travel=Travel; misc=Misc; fun=Fun money; low_food=Food#2; low_travel=Travel#2; model=Model total', ''],
+    ['dataset', 'spend_track', '', 'Spend track', 'A1:F100', '', '', '', '', '', 'Monthly spending and what 4% of investments would pay'],
+    ['dataset', 'spend_grid', '', 'Spend track', 'H1:M13', '', '', '', '', '', 'Monthly target and projected 4% income by age'],
+    ['target', 'income_total', 'Income', '', '', '', '', 'more', 'income_total', '', ''],
+    ['target', 'expenses_total', 'Spending', '', '', '', '', '', 'expenses_total', '', ''],
+    ['target', 'invest_net', 'Investing', '', '', '', '', 'more', 'invest_net', '', ''],
+    ['target', 'housing', 'Housing', '', '', '', '', '', 'housing - principal - housing_share', '', ''],
+    ['target', 'food', 'Food', '', '', '', '', '', 'food', '', ''],
+    ['target', 'utilities', 'Utilities', '', '', '', '', '', 'utilities', '', ''],
+    ['target', 'car', 'Car', '', '', '', '', '', 'car', '', ''],
+    ['target', 'fun', 'Fun', '', '', '', '', '', 'fun', '', ''],
+    ['target', 'life', 'Life', '', '', '', '', '', 'life', '', ''],
+    ['target', 'travel', 'Travel', '', '', '', '', '', 'travel', '', 'No goal set, so not shown'],
     ['setting', 'whatif_return', '', '', '', '', '', '', '', '0.08', ''],
     ['dataset', 'scenario_inputs', '', 'Scenario inputs', 'A1:D20', '', '', '', '', 'holdings_spreadsheet_id', ''],
     ['setting', 'gross_annual_pay', '', '', '', '', '', '', '', '120000', ''],
