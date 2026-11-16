@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearCache, readCache, writeCache } from './cache';
 import { Home } from './components/Home';
+import { Investments } from './components/Investments';
 import { Spending } from './components/Spending';
 import { Status } from './components/Status';
 import { More } from './components/More';
@@ -12,6 +13,7 @@ import { gridSource } from './data/source';
 import { makeFmt } from './format';
 import { dropToken, getAccessToken, hasValidToken, signOut } from './google/auth';
 import { googleSource } from './google/sheets';
+import { sampleHoldings } from './sample/sampleHoldings';
 import { sampleSheet } from './sample/sampleSheet';
 import type { Settings } from './settings';
 import { clearSettings, loadSettings, saveSettings } from './settings';
@@ -40,14 +42,14 @@ export default function App() {
   const refresh = useCallback(async (interactive: boolean) => {
     const gen = ++generation.current;
     if (!sheetId) {
-      setData(await loadSheet(gridSource(sampleSheet())));
+      setData(await loadSheet(gridSource(sampleSheet()), undefined, () => gridSource(sampleHoldings())));
       setStatus({ kind: 'idle' });
       return;
     }
     setStatus({ kind: 'loading' });
     try {
       const token = await getAccessToken(interactive);
-      const fresh = await loadSheet(googleSource(sheetId, token));
+      const fresh = await loadSheet(googleSource(sheetId, token), undefined, (id) => googleSource(id, token));
       if (gen !== generation.current) return;
       setData(fresh);
       setStatus({ kind: 'idle' });
@@ -129,7 +131,7 @@ export default function App() {
         {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status ledger={ledger} />}
         {tab === 'future' && <Later title="Future" text="What-if and job-loss scenarios come in a later update. They'll run on this device with sliders." />}
-        {tab === 'investments' && <Later title="Investments" text="Your portfolio against the market comes in a later update." />}
+        {data && fmt && tab === 'investments' && <Investments key={data.loadedAt + sheetId} data={data} fmt={fmt} />}
       </main>
     </div>
   );

@@ -5,12 +5,13 @@ import { colToIndex, indexToCol, parseRange } from '../data/a1';
 import { buildLedger, parseDateMonth, parseMonthLabel, sumGetter } from '../data/ledger';
 import { findHeader, loadSheet } from '../data/load';
 import { gridSource } from '../data/source';
+import { sampleHoldings } from '../sample/sampleHoldings';
 import { sampleSheet } from '../sample/sampleSheet';
 import { buildFlow } from './flow';
 import { evalFormula, parseFormula } from './formula';
 import { homeSummary } from './home';
 
-const load = (book = sampleSheet()) => loadSheet(gridSource(book), () => new Date('2026-10-05T00:00:00Z'));
+const load = (book = sampleSheet()) => loadSheet(gridSource(book), () => new Date('2026-10-05T00:00:00Z'), () => gridSource(sampleHoldings()));
 
 describe('A1 helpers', () => {
   it('converts column letters both ways', () => {
