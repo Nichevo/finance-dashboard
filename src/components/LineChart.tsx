@@ -10,7 +10,7 @@ export interface Line {
 }
 
 /** A small dependency-free line chart, drawn at its real width so text stays readable. */
-export function LineChart({ dates, lines, fmtY, height = 240, zero, label }: {
+export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery }: {
   dates: string[];
   lines: Line[];
   fmtY: (n: number) => string;
@@ -18,6 +18,9 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label }: {
   /** Draw a stronger line at this value (e.g. 0 or 100). */
   zero?: number;
   label: string;
+  /** For non-date x values (e.g. ages): how to show one, and label every nth. */
+  xFormat?: (d: string) => string;
+  xEvery?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(360);
@@ -39,7 +42,9 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label }: {
   const x = (i: number) => padL + ((W - padL - padR) * i) / Math.max(1, dates.length - 1);
   const y = (v: number) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
   const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
-  const years = dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr);
+  const years = xEvery
+    ? dates.map((d, i) => [d, i] as const).filter(([, i]) => i % xEvery === 0)
+    : dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr);
   const path = (v: number[]) => v.map((n, i) => (Number.isFinite(n) ? `${i && Number.isFinite(v[i - 1]) ? 'L' : 'M'}${x(i).toFixed(1)},${y(n).toFixed(1)}` : '')).join('');
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -64,7 +69,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label }: {
         {hover != null && <line x1={x(at)} x2={x(at)} y1={padT} y2={H - padB} style={{ stroke: 'var(--muted)' }} />}
       </svg>
       <div className="legend">
-        <span className="muted small">{dates[at]}</span>
+        <span className="muted small">{xFormat ? xFormat(dates[at]) : dates[at]}</span>
         {lines.map((l) => (
           <span key={l.key}><i style={{ background: l.colour }} />{l.label}: <strong>{Number.isFinite(l.values[at]) ? fmtY(l.values[at]) : '–'}</strong></span>
         ))}

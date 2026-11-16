@@ -159,8 +159,9 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Spending: needs, wants and trends', state: 'done', detail: 'Needs and wants per year and a drill-down over the years.' },
   { title: 'Status and checklist', state: 'done', detail: 'This screen.' },
   { title: 'Investments', state: 'done', detail: 'Growth against the market, where the gap comes from, 12-month returns, holdings and gaps to the world market.' },
-  { title: 'Investments: concentration and hedging', state: 'next', detail: 'Biggest companies, concentration over time, hedged or unhedged, and your hedges.' },
-  { title: 'Future', state: 'next', detail: 'What-if and job-loss scenarios with sliders, worked out on the device.' },
+  { title: 'Investments: concentration and hedging', state: 'done', detail: 'Biggest companies, concentration over time, hedged or unhedged, and your hedges.' },
+  { title: 'Future: what-if', state: 'done', detail: 'Your yearly plan re-run with your own return, inflation, retirement ages and spending, with sliders.' },
+  { title: 'Future: job loss', state: 'next', detail: 'Redundancy pay, safe points and job-loss scenarios.' },
   { title: 'Reference figures', state: 'later', detail: 'Comparison figures from a tab in the sheet.' },
   { title: 'Partner, home assets and method notes', state: 'later', detail: 'Extra sections in More.' },
 ];

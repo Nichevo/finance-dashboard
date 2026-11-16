@@ -47,6 +47,12 @@ Key and Value.
 | `hedge_main_share`, `hedge_other_rate` | Share of a global fund in the main foreign currency; assumed rate (%) for the rest | 0.65, 2 |
 | `scenario_amount`, `scenario_years`, `scenario_growth` | The hedged vs unhedged example | 10000, 10, 0.07 |
 | `hedge_tiles` | `hedgeinputs` keys shown as tiles, e.g. `hedged_share:%, house_value:$` | none |
+| `plan_columns` | Future: the yearly plan's headers, `age=…; year=…; income=…; pension=…; investments=…; added=…; inheritance=…; expenses=…; leftover=…` | none |
+| `whatif_return`, `whatif_inflation` | Future: return (before tax) and inflation the what-if opens at | 0.08, 0.03 |
+| `pension_planning_age` | Future: pension age the what-if opens at | the plan's |
+| `part_time_age`, `full_retirement_age`, `pension_amount`, `pension_age` | Future: override what is worked out from the plan's columns | from the plan |
+| `fif_drag` | Future: tax drag taken off the return | 0.014 |
+| `reserve_years`, `reserve_rate` | Future: years of spending held at a lower rate from two years before full retirement, and that rate | 2, 0.03 |
 
 ### `field`
 
@@ -147,6 +153,9 @@ A block of cells the Investments screen reads from another workbook.
   (Fund, Platform, Fee, Tax, Shares %, Source, then one column per gap category, named exactly
   as in `gaps`), `hedgechoices` (shown as a table), `hedgeinputs` (key, value, label, source)
   and `hedgeplan` (risk, kind, text; kinds with "protect" or "expos" in them get a coloured edge).
+  `plan` (Future): a yearly plan in this sheet (leave Value empty), one row per year of age;
+  name its columns with `plan_columns`. Part-time and full retirement ages, part-time pay and
+  the pension are worked out from its income and pension columns.
 - **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
   holds column names.
 - **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.

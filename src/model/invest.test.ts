@@ -14,7 +14,7 @@ const load = () => loadSheet(gridSource(sampleSheet()), () => new Date('2026-10-
 describe('datasets', () => {
   it('loads datasets from the other workbook', async () => {
     const d = await load();
-    expect(Object.keys(d.datasets).sort()).toEqual(['fundmixes', 'funds', 'fundupdates', 'gaps', 'hedgechoices', 'hedgeinputs', 'hedgeplan', 'holdings', 'returns12m', 'series', 'snapshots', 'subjects', 'topcos']);
+    expect(Object.keys(d.datasets).sort()).toEqual(['fundmixes', 'funds', 'fundupdates', 'gaps', 'hedgechoices', 'hedgeinputs', 'hedgeplan', 'holdings', 'plan', 'returns12m', 'series', 'snapshots', 'subjects', 'topcos']);
     expect(d.missing).toEqual([]);
   });
   it('reports datasets it cannot read', async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clearCache, readCache, writeCache } from './cache';
 import { Home } from './components/Home';
+import { Future } from './components/Future';
 import { Investments } from './components/Investments';
 import { Spending } from './components/Spending';
 import { Status } from './components/Status';
@@ -130,18 +131,9 @@ export default function App() {
         {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={setTab} />}
         {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status ledger={ledger} />}
-        {tab === 'future' && <Later title="Future" text="What-if and job-loss scenarios come in a later update. They'll run on this device with sliders." />}
+        {data && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId} data={data} fmt={fmt} />}
         {data && fmt && tab === 'investments' && <Investments key={data.loadedAt + sheetId} data={data} fmt={fmt} />}
       </main>
-    </div>
-  );
-}
-
-function Later({ title, text }: { title: string; text: string }) {
-  return (
-    <div className="screen">
-      <h1>{title}</h1>
-      <section className="card"><p className="muted">{text}</p></section>
     </div>
   );
 }

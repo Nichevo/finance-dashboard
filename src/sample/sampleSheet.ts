@@ -46,6 +46,31 @@ export interface SampleOptions {
   lastActual?: string;
 }
 
+/**
+ * FAKE yearly retirement plan, built with the same rule as the real one: full
+ * pay until 55, 30% part-time until 60, a pension from 67, one inheritance,
+ * a 6% return and two years of spending held at 3% from 58.
+ */
+export function retirementPlan(): Grid {
+  const head = ['Age', 'Year', 'Income after tax', 'Pension', 'Investments', 'Added', 'Inheritance', 'Expenses', 'Left over'];
+  const rows: Grid = [head];
+  let balance = 250000, full = 100000;
+  for (let age = 40; age <= 80; age++) {
+    const year = 2026 + (age - 40);
+    if (age > 40) full *= 1.01;
+    const income = age < 55 ? full : age < 60 ? full * 0.3 : 0;
+    const pension = age >= 67 ? 20000 : 0;
+    const expenses = 50000 * 1.005 ** (age - 40);
+    const inheritance = age === 62 ? 100000 : 0;
+    const added = age < 55 ? 20000 : 0;
+    const left = income + pension + inheritance - expenses - added;
+    rows.push([String(age), String(year), money(income), pension ? money(pension) : '', money(balance), added ? money(added) : '', inheritance ? money(inheritance) : '', money(expenses), money(left)]);
+    const held = age + 2 >= 60 ? Math.min(balance, 2 * expenses) : 0;
+    balance = (balance - held) * 1.06 + held * 1.03 + added + left;
+  }
+  return rows;
+}
+
 export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   const { firstYear = 2023, lastYear = 2027, lastActual = '2026-09' } = opts;
   const rand = seeded(7);
@@ -191,7 +216,7 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), AppConfig: sampleConfig() };
 }
 
 /** The AppConfig tab for the sample sheet. A real sheet has its own copy. */
@@ -312,6 +337,10 @@ export function sampleConfig(): Grid {
     ['setting', 'fx_invert', '', '', '', '', '', '', '', 'yes', ''],
     ['setting', 'home_rate_column', '', '', '', '', '', '', '', 'Home cash rate %', ''],
     ['setting', 'foreign_rate_column', '', '', '', '', '', '', '', 'US cash rate %', ''],
+    ['dataset', 'plan', '', 'Retirement plan', 'A1:I60', '', '', '', '', '', 'Yearly retirement plan in this sheet'],
+    ['setting', 'plan_columns', '', '', '', '', '', '', '', 'age=Age; year=Year; income=Income after tax; pension=Pension; investments=Investments; added=Added; inheritance=Inheritance; expenses=Expenses; leftover=Left over', ''],
+    ['setting', 'whatif_return', '', '', '', '', '', '', '', '0.08', ''],
+    ['setting', 'pension_planning_age', '', '', '', '', '', '', '', '65', ''],
     ['setting', 'hedge_tiles', '', '', '', '', '', '', '', 'fx_share:%, hedged_share:%, hedge_target:%, td_real:%, withdraw_rate:%', ''],
     ['setting', 'merchant_places', '', '', '', '', '', '', '', 'Riverton, Lakeside', ''],
     ['source', 'salary', 'Salary', '', '', '', '', '', 'salary', '', ''],
