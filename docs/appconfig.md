@@ -62,6 +62,9 @@ Key and Value.
 | `track_target_column` | Against budget: `spend_grid` column holding the monthly spending target | `Target` |
 | `spending_target` | Monthly spending target when there's no `spend_grid` | none |
 | `withdrawal_rate` | Rate the investment income is worked out at | 0.04 |
+| `returns_exclude` | Investments → your returns: comma list of balance keys left out (e.g. crypto) | none |
+| `payroll_balance` | Balance key that payroll retirement contributions go into (added to its money in for its own return) | none |
+| `payroll_contribution_rate` | Share of gross pay paid in by payroll, which the sheet counts as growth; overrides reference `ks_payroll_rate` | reference, else 0 |
 
 ### `field`
 
@@ -99,6 +102,9 @@ Spending not in any category shows as "Other spending".
 Needs/wants totals for the trends screen: Key, Label, Formula, Group (the code).
 
 ### `balance`
+
+**Formula** (optional): the field key holding money added to this balance each month, so
+Investments can show its own return over the last three years.
 
 An end-of-month balance shown on Home: Key (a field key), Label, Group
 (`debt` for loans stored as negative numbers, `locked` for money you can't reach yet,
@@ -174,6 +180,9 @@ A block of cells the Investments screen reads from another workbook.
   monthly) sets the pay redundancy is worked out on.
   `plan_columns` can also name `model` (the plan's spending-model total, compared with what you
   spend on Spending → Against budget).
+  `reference`: reference figures, rows with Key, Figure, Value, As at, Source and Group columns.
+  Keys the app reads: `cpi_YYYY` and `cpi_latest` (inflation), `ks_payroll_rate`, `plan_return`,
+  `pension_age_law`, `pension_age_plan`, `cost_stress`, `severe_fall`. All rows show in More.
   `spend_track` (Spending → Against budget): one row per month, the month in the first column,
   with spending, what the investments could pay and the 12-month average (see `track_columns`;
   signs don't matter). `spend_grid`: a monthly target column and columns headed by an age

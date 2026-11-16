@@ -57,6 +57,8 @@ export interface BalanceDef {
   label: string;
   /** "debt" for loans (stored negative in the sheet), "locked" for money you cannot reach yet. */
   group: string;
+  /** Optional field key holding the money added to this balance each month (for its return). */
+  added: string;
 }
 
 /** One bank-statement table: which fields hold its month, amount, category and text. */
@@ -251,7 +253,7 @@ export function parseConfig(grid: Grid): AppConfig {
         cfg.targets.push({ key, label, formula: cell(row, 'formula') || key, more: /^(more|income|save|saving)/.test(cell(row, 'group').toLowerCase()) });
         break;
       case 'balance':
-        cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase() });
+        cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase(), added: cell(row, 'formula') });
         break;
       case 'banktable': {
         const roles: Record<string, string> = {};
