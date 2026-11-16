@@ -105,6 +105,19 @@ Without a match the app tidies the description itself: it drops card prefixes,
 numbers, foreign-currency notes and place names listed in the `merchant_places` setting
 (a comma list), then keeps the first three words.
 
+### `task`
+
+A reminder shown on the Status screen (More → Status and checklist) in the months it is due.
+
+- **Key**: a short id; **Label**: what to do, e.g. "Paste the card statement".
+- **Group**: `monthly`, `quarterly` (due in Jan, Apr, Jul and Oct) or `yearly`.
+- **Value**: for yearly tasks, the month(s) it is due, e.g. `Apr` or `4, 10`.
+- **Notes**: optional extra detail.
+
+Ticks are kept on each device, per month. The Status screen also checks on its own whether
+each bank table has rows for last month, whether month and year rows exist for this year
+(and next year from October), and which bank categories aren't linked by a `bankcat` row.
+
 ## Formulas
 
 Field keys and numbers joined by `+` and `-`, for example `shelter - principal - house_share`.

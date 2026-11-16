@@ -83,6 +83,17 @@ export interface MerchantRule {
   pattern: RegExp;
 }
 
+/** A reminder of something to update in the sheet, shown on the Status screen. */
+export interface TaskDef {
+  key: string;
+  label: string;
+  /** monthly, quarterly or yearly. */
+  every: 'monthly' | 'quarterly' | 'yearly';
+  /** For yearly tasks: the month numbers (1-12) it is due in. Quarterly tasks are due in Jan, Apr, Jul and Oct. */
+  months: number[];
+  notes: string;
+}
+
 export interface AppConfig {
   settings: Record<string, string>;
   fields: Record<string, FieldDef>;
@@ -93,6 +104,7 @@ export interface AppConfig {
   bankTables: BankTableDef[];
   bankCategories: BankCategoryDef[];
   merchants: MerchantRule[];
+  tasks: TaskDef[];
   /** Rows the parser could not use, with the reason. */
   problems: string[];
 }
@@ -110,7 +122,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
 
 export function emptyConfig(): AppConfig {
-  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], problems: [] };
+  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], problems: [] };
 }
 
 export function parseConfig(grid: Grid): AppConfig {
@@ -171,6 +183,17 @@ export function parseConfig(grid: Grid): AppConfig {
       case 'bucket':
         cfg.buckets.push({ key, label, formula: cell(row, 'formula') || key, group: cell(row, 'group').toLowerCase() });
         break;
+      case 'task': {
+        const g = cell(row, 'group').toLowerCase();
+        const every = g.startsWith('q') ? 'quarterly' : g.startsWith('y') || g.startsWith('a') ? 'yearly' : 'monthly';
+        const months = cell(row, 'value').split(/[,\s]+/).map(monthNumber).filter((m): m is number => m != null);
+        if (every === 'yearly' && !months.length) {
+          cfg.problems.push(`${where}: yearly task "${key}" needs the month it is due in Value (e.g. 4 or Apr).`);
+          return;
+        }
+        cfg.tasks.push({ key, label: label || key, every, months, notes: cell(row, 'notes') });
+        break;
+      }
       case 'balance':
         cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase() });
         break;
@@ -222,4 +245,13 @@ export function headerRow(cfg: AppConfig, tab: string): number {
 
 export function listSetting(cfg: AppConfig, key: string): string[] {
   return (cfg.settings[key] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function monthNumber(t: string): number | null {
+  const s = t.trim().toLowerCase();
+  if (!s) return null;
+  if (/^\d{1,2}$/.test(s)) return Number(s) >= 1 && Number(s) <= 12 ? Number(s) : null;
+  const i = MONTH_ABBR.indexOf(s.slice(0, 3));
+  return i >= 0 ? i + 1 : null;
 }

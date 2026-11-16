@@ -2,18 +2,21 @@ import { useMemo } from 'react';
 import type { Ledger } from '../data/ledger';
 import type { Fmt } from '../format';
 import { change } from '../format';
+import { openCount } from '../model/status';
+import { loadTicks } from '../ticks';
 import { homeSummary, monthName } from '../model/home';
 
 interface Props {
   ledger: Ledger;
   fmt: Fmt;
   loadedAt: string;
-  onOpen: (tab: 'spending') => void;
+  onOpen: (tab: 'spending' | 'status') => void;
 }
 
 export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
   const h = useMemo(() => homeSummary(ledger), [ledger]);
   const issues = h.health.filter((i) => i.level !== 'ok');
+  const toUpdate = useMemo(() => openCount(ledger, new Date(), loadTicks()), [ledger]);
   const loaded = new Date(loadedAt);
   const sub = [
     h.asOf ? `Actuals to ${monthName(h.asOf)} ${h.asOf.year}` : 'No actual months found',
@@ -134,6 +137,10 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
         <button className="link-card" onClick={() => onOpen('spending')}>
           <strong>Where the money went</strong>
           <span>Money flow for the year</span>
+        </button>
+        <button className="link-card" onClick={() => onOpen('status')}>
+          <strong>Status and checklist</strong>
+          <span>{toUpdate ? `${toUpdate} thing${toUpdate > 1 ? 's' : ''} to update this month` : 'Sheet is up to date this month'}</span>
         </button>
       </div>
     </div>
