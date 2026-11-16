@@ -199,3 +199,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .steps { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; max-width: 640px; }
 .steps li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--grid); }
 .steps li.bold { font-weight: 600; }
+
+/* Investments: section jump bar and the hedges plan */
+.jump { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; margin-bottom: 4px; scrollbar-width: none; }
+.jump button { flex: none; background: var(--card); color: var(--text); border: 1px solid var(--field); border-radius: 999px; font-size: 13px; padding: 6px 12px; }
+.plan-group { margin-top: 10px; }
+.plan-kind { border-left: 3px solid var(--grid); padding: 2px 0 2px 10px; margin: 8px 0; }
+.plan-kind.protect { border-left-color: var(--good); }
+.plan-kind.exposed { border-left-color: var(--bad); }
+.plan-kind h4 { margin: 0 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.plan-kind ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.plan-kind li + li { margin-top: 4px; }
+.card details { margin-top: 12px; }
+.card details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
