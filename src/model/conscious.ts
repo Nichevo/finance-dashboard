@@ -113,6 +113,16 @@ export function cspData(ledger: Ledger, p: CspPeriod): CspData {
 
   const defs = cspDefs(cfg);
   const used = new Set(defs.flatMap((d) => parseFormula(d.formula).map((t) => t.key).filter(Boolean) as string[]));
+  // A line built on a category's total (e.g. shelter for housing) covers that category's detail columns in its pool.
+  const covered = new Set<string>();
+  for (const d of defs) {
+    const keys = parseFormula(d.formula).map((t) => t.key).filter(Boolean) as string[];
+    for (const c of cfg.categories) {
+      if (parseFormula(c.formula).some((t) => t.key && keys.includes(t.key))) covered.add(`${c.key}|${d.pool}`);
+    }
+  }
+  const poolOf = (code: string) => (code.startsWith('n') ? 'need' : 'want');
+  const isUsed = (f: { key: string; parent: string; group: string }) => used.has(f.key) || covered.has(`${f.parent}|${poolOf(f.group.toLowerCase())}`);
   let needs = 0, wants = 0;
   const needCodes: string[] = [], wantCodes: string[] = [];
   for (const b of cfg.buckets) {
@@ -131,7 +141,7 @@ export function cspData(ledger: Ledger, p: CspPeriod): CspData {
   // Categories not on any line, from the detail columns of each pool.
   const leftovers = (codes: string[], amount: number): CspPart[] => {
     const parts = Object.values(cfg.fields)
-      .filter((f) => codes.includes(f.group.toLowerCase()) && !used.has(f.key))
+      .filter((f) => codes.includes(f.group.toLowerCase()) && !isUsed(f))
       .map((f) => ({ label: f.label, amount: get(f.key) }))
       .filter((x) => Math.abs(x.amount) >= 0.5);
     const rest = amount - parts.reduce((s, x) => s + x.amount, 0);
