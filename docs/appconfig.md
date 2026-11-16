@@ -62,6 +62,13 @@ Key and Value.
 | `track_target_column` | Against budget: `spend_grid` column holding the monthly spending target | `Target` |
 | `spending_target` | Monthly spending target when there's no `spend_grid` | none |
 | `withdrawal_rate` | Rate the investment income is worked out at | 0.04 |
+| `asset_columns` | More → Home assets: headers that differ from the defaults, e.g. `item=Appliance` (keys room, item, brand, bought, ended, age, life, status, price) | Room, Item, Brand, Purchase Date, End Date, Years, Expected Life, Status, Market Price |
+| `asset_due_share` | Share of expected life at which an item counts as due | 0.9 |
+| `partner_label`, `partner_ref_group` | More → partner section: its name, and the reference Group shown in it | `Partner`, the label |
+| `partner_from` | Month two people start being modelled, e.g. `Sep/2027` (else reference `partner_from`) | none |
+| `partner_food` | Formula for food, compared in the 12 months before and after `partner_from` | none |
+| `upcoming` | More → Coming up: comma list of `amount field \| note field \| label` | `oneoff \| oneoff_comment \| Planned` |
+| `holdings_stale_days` | Home: holdings older than this are flagged | 45 |
 | `returns_exclude` | Investments → your returns: comma list of balance keys left out (e.g. crypto) | none |
 | `payroll_balance` | Balance key that payroll retirement contributions go into (added to its money in for its own return) | none |
 | `payroll_contribution_rate` | Share of gross pay paid in by payroll, which the sheet counts as growth; overrides reference `ks_payroll_rate` | reference, else 0 |
@@ -183,6 +190,7 @@ A block of cells the Investments screen reads from another workbook.
   `reference`: reference figures, rows with Key, Figure, Value, As at, Source and Group columns.
   Keys the app reads: `cpi_YYYY` and `cpi_latest` (inflation), `ks_payroll_rate`, `plan_return`,
   `pension_age_law`, `pension_age_plan`, `cost_stress`, `severe_fall`. All rows show in More.
+  `assets` (More → Home assets): your list of things owned, one row each, found by the Item header.
   `spend_track` (Spending → Against budget): one row per month, the month in the first column,
   with spending, what the investments could pay and the 12-month average (see `track_columns`;
   signs don't matter). `spend_grid`: a monthly target column and columns headed by an age

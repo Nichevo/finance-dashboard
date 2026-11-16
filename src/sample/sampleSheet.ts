@@ -118,7 +118,8 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
       set('Fuel', 160 + rand() * 60);
       set('Insurance', 85);
       set('Car', v[col('Fuel')] + v[col('Insurance')] + (m === 4 ? 650 : 0));
-      set('Groceries', 900 + rand() * 180);
+      // Two people from Mar of the last year: food steps up.
+      set('Groceries', 900 + rand() * 180 + (y === lastYear && m >= 3 ? 320 : 0));
       set('Groceries Share', 250);
       set('Lunches', 180 + rand() * 90);
       set('Food', v[col('Groceries')] + v[col('Lunches')]);
@@ -260,7 +261,22 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Purchases: purchasesTab(), AppConfig: sampleConfig() };
+}
+
+/** FAKE list of things owned, with purchase dates and expected life. */
+export function purchasesTab(): Grid {
+  return [
+    ['Bought and replaced', '', '', '', '', '', '', ''],
+    ['Room', 'Item', 'Brand', 'Purchase Date', 'End Date', 'Expected Life', 'Status', 'Market Price'],
+    ['Laundry', 'Dryer', 'Brand A', '01/Mar/2012', '20/May/2020', '10', 'Died and replaced', ''],
+    ['Laundry', 'Dryer', 'Brand B', '20/May/2020', '', '10', '', '$1,200'],
+    ['Kitchen', 'Fridge', 'Brand C', '01/Jun/2015', '', '12', '', '$2,100'],
+    ['Kitchen', 'Dishwasher', 'Brand D', '15/Aug/2017', '', '10', '', '$1,100'],
+    ['Living room', 'TV', 'Brand E', '01/Nov/2013', '', '10', 'Moved to spare room', ''],
+    ['Bedroom', 'Bed', 'Brand F', '30/Apr/2022', '', '15', '', '$1,800'],
+    ['Office', 'Laptop', 'Brand G', '10/Jan/2021', '', '5', '', '$2,400'],
+  ];
 }
 
 /** FAKE reference figures (made-up values in the real tab's shape). */
@@ -277,6 +293,7 @@ export function referenceTab(): Grid {
     ['plan_return', "The plan's return", '6%', '2026', 'Plan setting', 'Assumptions'],
     ['cost_stress', 'Cost stress: spending rises faster by', '1.5%', '2026', 'Assumption', 'Assumptions'],
     ['severe_fall', 'Severe market fall in one year', '-40%', '2026', 'Assumption', 'Assumptions'],
+    ['visa_fee', 'Visa fee', '1500', '2026', 'Made up', 'Partner'],
   ];
 }
 
@@ -441,6 +458,9 @@ export function sampleConfig(): Grid {
     ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
+    ['dataset', 'assets', '', 'Purchases', 'A1:H40', '', '', '', '', '', 'Things owned'],
+    ['setting', 'partner_from', '', '', '', '', '', '', '', 'Mar/2027', ''],
+    ['setting', 'partner_food', '', '', '', '', '', '', '', 'food', ''],
     ['balance', 'retirement', 'Retirement fund', '', '', '', '', 'locked', 'retirement_in', '', ''],
     ['balance', 'home_loan', 'Home loan', '', '', '', '', 'debt', '', '', ''],
   ];
