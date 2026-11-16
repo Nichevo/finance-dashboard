@@ -67,6 +67,17 @@ describe('conscious spending plan', () => {
     expect(by.other.label).toBe('Guilt-free spending');
   });
 
+  it('leaves out of Miscellaneous the detail columns of a category a line already covers', async () => {
+    const l = await load([
+      ['csp', 'food', 'Groceries', '', '', '', 'need', 'fixed', 'food', '', ''],
+    ], true);
+    const { lines } = cspData(l, P);
+    const misc = lines.find((x) => x.id === 'misc')!;
+    expect(misc.parts.map((p) => p.label)).not.toContain('Groceries');
+    const other = lines.find((x) => x.id === 'other')!;
+    expect(other.parts.map((p) => p.label)).toContain('Lunches');
+  });
+
   it('totals each section, puts what is left over in savings, and applies what-ifs', () => {
     const line = (id: string, section: CspLine['section'], amount: number): CspLine => ({ id, label: id, section, amount, parts: [] });
     const lines = [line('inc:pay', 'income', 1000), line('line:rent', 'fixed', 550), line('line:inv', 'invest', 100), line('other', 'guiltfree', 300)];
