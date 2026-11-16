@@ -9,6 +9,7 @@ import type { Assumptions } from '../model/scenario';
 import { defaultsOf, sanitise } from '../model/scenario';
 import { AssumptionControls } from './AssumptionControls';
 import { JobLoss } from './JobLoss';
+import { PlanCheckCard } from './PlanCheck';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
@@ -38,7 +39,12 @@ export function Future({ data, ledger, fmt }: { data: SheetData; ledger: Ledger;
       </div>
     );
   }
-  return <WhatIf plan={plan} data={data} fmt={fmt}><JobLoss plan={plan} ledger={ledger} fmt={fmt} /></WhatIf>;
+  return (
+    <WhatIf plan={plan} data={data} fmt={fmt}>
+      <PlanCheckCard plan={plan} ledger={ledger} fmt={fmt} />
+      <JobLoss plan={plan} ledger={ledger} fmt={fmt} />
+    </WhatIf>
+  );
 }
 
 function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fmt: Fmt; children?: ReactNode }) {

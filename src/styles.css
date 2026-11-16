@@ -232,3 +232,5 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .model-key { background: var(--accent); margin-left: 6px; }
 .bar-track.mini { height: 7px; display: block; }
 #bud-income h3 { font-size: 14px; margin: 16px 0 6px; }
+.notes { margin: 10px 0 0; padding-left: 18px; color: var(--muted); }
+.notes li { margin: 3px 0; }
