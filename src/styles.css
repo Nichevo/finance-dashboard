@@ -212,3 +212,13 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .plan-kind li + li { margin-top: 4px; }
 .card details { margin-top: 12px; }
 .card details summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+
+/* Future: settings switch and outcome grids */
+.control.check input { width: auto; margin-right: 6px; }
+.grid-table { border-collapse: separate; border-spacing: 4px; font-size: 13px; margin-top: 8px; }
+.grid-table th { font-weight: 600; text-align: center; padding: 4px; white-space: nowrap; }
+.grid-table tbody th { text-align: right; }
+.grid-table .cell { width: 100%; min-width: 72px; padding: 8px 6px; border-radius: 8px; font-variant-numeric: tabular-nums; border: 1px solid transparent; font-size: 13px; }
+.grid-table .cell.ok { background: color-mix(in srgb, var(--good) 14%, var(--card)); color: var(--text); }
+.grid-table .cell.out { background: color-mix(in srgb, var(--bad) 16%, var(--card)); color: var(--bad); }
+.grid-table .cell.on { border-color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--accent); }
