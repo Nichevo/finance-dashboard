@@ -131,7 +131,7 @@ export default function App() {
         {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={setTab} />}
         {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status ledger={ledger} />}
-        {data && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId} data={data} fmt={fmt} />}
+        {data && ledger && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId} data={data} ledger={ledger} fmt={fmt} />}
         {data && fmt && tab === 'investments' && <Investments key={data.loadedAt + sheetId} data={data} fmt={fmt} />}
       </main>
     </div>

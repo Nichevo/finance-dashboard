@@ -222,3 +222,5 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .grid-table .cell.ok { background: color-mix(in srgb, var(--good) 14%, var(--card)); color: var(--text); }
 .grid-table .cell.out { background: color-mix(in srgb, var(--bad) 16%, var(--card)); color: var(--bad); }
 .grid-table .cell.on { border-color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--accent); }
+.grid-table .cell.short { background: color-mix(in srgb, var(--want) 22%, var(--card)); color: var(--text); }
+.control select { width: 100%; font-size: 14px; padding: 8px; border-radius: 10px; border: 1px solid var(--field); background: var(--card); color: var(--text); }
