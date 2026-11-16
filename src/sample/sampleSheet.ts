@@ -279,39 +279,31 @@ export function purchasesTab(): Grid {
   ];
 }
 
-/** FAKE tax-tracking tab: one row per item per tax year, and a summary row. */
+/** FAKE tax tab in IRD's layout: one row per payer or statement per tax year. */
 export function taxTab(): Grid {
-  const head = ['Tax Year', 'Year Start', 'Year End', 'Date', 'Kind', 'Name', 'Net Taxable', 'Gross Interest', 'Interest RWT', 'Gross dividends', 'Imputation credits', 'Overseas income', 'Overseas tax paid', 'PIE income', 'PIE tax', 'Donation', 'Total Income', 'PAYE', 'Tax credits', 'Tax to pay', 'Document'];
-  const row = (year: number, date: string, kind: string, name: string, cells: Record<string, number>, doc = '') => {
-    const r = new Array<string>(head.length).fill('');
-    r[0] = String(year);
-    r[1] = `01/Apr/${year - 1}`;
-    r[2] = `31/Mar/${year}`;
-    r[3] = date;
-    r[4] = kind;
-    r[5] = name;
-    for (const [k, v] of Object.entries(cells)) r[head.indexOf(k)] = money(v);
-    r[head.length - 1] = doc;
-    return r;
-  };
+  const head = ['Tax Year', 'Income type', 'Payer', 'Date', 'Gross income', 'Tax deducted', 'Tax credits', 'Expenses', 'Document', 'Notes'];
+  const row = (year: number, type: string, payer: string, date: string, gross?: number, deducted?: number, credits?: number, expenses?: number, doc = '') =>
+    [String(year), type, payer, date, ...[gross, deducted, credits, expenses].map((v) => (v == null ? '' : money(v))), doc, ''];
   const year = (y: number, f: number) => [
-    row(y, '', '', 'Bank A', { 'Gross Interest': 420 * f, 'Interest RWT': 139 * f }, 'statement'),
-    row(y, `05/Jul/${y - 1}`, '', 'Company X', { 'Gross dividends': 310 * f, 'Imputation credits': 87 * f }, 'advice'),
-    row(y, `12/Dec/${y - 1}`, '', 'Company X', { 'Gross dividends': 280 * f, 'Imputation credits': 78 * f }),
-    row(y, `20/Sep/${y - 1}`, 'AUD', 'Company Y', { 'Overseas income': 95 * f, 'Overseas tax paid': 14 * f }),
-    row(y, '', 'PIE', 'Fund A', { 'PIE income': 1900 * f, 'PIE tax': 530 * f }),
-    row(y, `10/Mar/${y}`, 'Receipt', 'Charity', { Donation: 150 }),
+    row(y, 'Employment', 'Employer', '', 98000 * f, 22600 * f, undefined, undefined, 'summary of earnings'),
+    row(y, 'Interest', 'Bank A', '', 420 * f, 139 * f, undefined, undefined, 'statement'),
+    row(y, 'Dividends', 'Company X', `05/Jul/${y - 1}`, 310 * f, 9 * f, 87 * f, undefined, 'advice'),
+    row(y, 'Dividends', 'Company X', `12/Dec/${y - 1}`, 280 * f, 8 * f, 78 * f),
+    row(y, 'Overseas income', 'Company Y', `20/Sep/${y - 1}`, 95 * f, undefined, 14 * f),
+    row(y, 'PIE', 'Fund A', '', 1900 * f, 530 * f),
+    row(y, 'Rental', 'Flat', '', 18000 * f, undefined, undefined, 14500 * f),
+    row(y, 'Donations', 'Charity', `10/Mar/${y}`, 150),
   ];
   return [
     head,
-    ...year(2025, 0.9),
-    row(2025, '', '', 'Summary', { 'Total Income': 101500, PAYE: 24100, 'Tax credits': 24750, 'Tax to pay': -35 }),
+    ...year(2025, 0.95),
+    row(2025, 'Filed result', 'IRD', '', -310),
     ...year(2026, 1),
-    row(2026, '', '', 'Summary', { 'Total Income': 104200, PAYE: 24900, 'Tax credits': 25600, 'Tax to pay': 48 }),
+    row(2026, 'Filed result', 'IRD', '', 120),
     // This tax year so far: the July dividend is in; the December one has a row but no figures yet.
-    row(2027, `04/Jul/2026`, '', 'Company X', { 'Gross dividends': 330, 'Imputation credits': 92 }),
-    row(2027, '', '', 'Company X', {}),
-    row(2027, '', '', 'Bank B', { 'Gross Interest': 60, 'Interest RWT': 20 }),
+    row(2027, 'Dividends', 'Company X', '04/Jul/2026', 330, 10, 92),
+    row(2027, 'Dividends', 'Company X', ''),
+    row(2027, 'Interest', 'Bank B', '', 60, 20),
   ];
 }
 
@@ -494,9 +486,7 @@ export function sampleConfig(): Grid {
     ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
-    ['dataset', 'tax', '', 'Tax', 'A1:U40', '', '', '', '', '', 'Tax tracking'],
-    ['setting', 'tax_summary_name', '', '', '', '', '', '', '', 'Summary', ''],
-    ['setting', 'tax_summary', '', '', '', '', '', '', '', 'Total income=Total Income; PAYE=PAYE; Tax credits=Tax credits; Tax to pay (refund if negative)=Tax to pay', ''],
+    ['dataset', 'tax', '', 'Tax', 'A1:J40', '', '', '', '', '', 'Tax in IRD layout'],
     ['dataset', 'assets', '', 'Purchases', 'A1:H40', '', '', '', '', '', 'Things owned'],
     ['setting', 'partner_from', '', '', '', '', '', '', '', 'Mar/2027', ''],
     ['setting', 'partner_food', '', '', '', '', '', '', '', 'food', ''],

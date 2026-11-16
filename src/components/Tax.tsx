@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES } from '../data/ledger';
 import type { Fmt } from '../format';
-import { groupTotals, readTax, taxChecklist, taxYearOf } from '../model/tax';
+import type { Reference } from '../model/reference';
+import type { AssessLine, Assessment, TaxItem, TaxYear } from '../model/tax';
+import { assess, defaultBrackets, employmentFromLedger, parseBrackets, SECTIONS, taxChecklist, taxYearOf } from '../model/tax';
 import { Table, Tile } from './investUi';
 
 const MON = (m: number) => MONTH_NAMES[m - 1].slice(0, 3);
@@ -12,58 +14,73 @@ const day = (t: number) => {
   const d = new Date(t);
   return `${d.getUTCDate()} ${MON(d.getUTCMonth() + 1)} ${d.getUTCFullYear()}`;
 };
+const sectionLabel = (k: string) => SECTIONS.find((s) => s.key === k)?.label ?? k;
 
-/** Tax: what to collect this tax year, what's in, past years and how it works. */
-export function TaxPage({ ledger, fmt, today = new Date() }: { ledger: Ledger; fmt: Fmt; today?: Date }) {
-  const cfg = ledger.data.config;
-  const years = useMemo(() => readTax(ledger.data.datasets?.tax, cfg), [ledger, cfg]);
+/** The year laid out like IRD's assessment, for any year in the tab. */
+function useAssessments(ledger: Ledger, refs: Reference, years: TaxYear[]) {
+  return useMemo(() => {
+    const m = new Map<number, Assessment>();
+    for (const ty of years) {
+      const own = refs.text(`tax_brackets_${ty.year}`);
+      const brackets = (own && parseBrackets(own)) || defaultBrackets(ty.year);
+      m.set(ty.year, assess(ty, brackets, employmentFromLedger(ledger, ty.year)));
+    }
+    return m;
+  }, [ledger, refs, years]);
+}
+
+/** Tax: the year in IRD's layout with every line drillable, what to collect, past years and how it works. */
+export function TaxPage({ ledger, refs, fmt, years, today = new Date() }: { ledger: Ledger; refs: Reference; fmt: Fmt; years: TaxYear[]; today?: Date }) {
   const current = taxYearOf(today);
   const choices = [...new Set([current, ...years.map((y) => y.year)])].filter((y) => y <= current).sort((a, b) => b - a);
   const [year, setYear] = useState(current);
+  const [open, setOpen] = useState<string | null>(null);
   const check = useMemo(() => taxChecklist(years, year), [years, year]);
-  const ty = years.find((y) => y.year === year);
-  const totals = useMemo(() => groupTotals(years), [years]);
+  const all = useAssessments(ledger, refs, years);
+  const a = all.get(year) ?? null;
+  const was = all.get(year - 1) ?? null;
 
   if (!years.length) {
     return (
       <section className="card">
-        <p className="muted">Add a "tax" dataset row pointing at your tax-tracking tab (one row per item: tax year, name, kind, date and amounts) to see this.</p>
+        <p className="muted">Add a "tax" dataset row pointing at your tax-tracking tab (one row per item: tax year, income type, payer, date and amounts) to see this.</p>
         <TaxNotes />
       </section>
     );
   }
 
   const outstanding = check.items.filter((i) => i.have < i.expected);
-  const recorded = (ty?.items ?? []).filter((i) => i.filled);
-  const yearEnd = new Date(year, 2, 31);
-  const daysLeft = Math.ceil((yearEnd.getTime() - today.getTime()) / 864e5);
-  const shown = totals.filter((t) => t.year <= year).slice(-5);
-  const groups = [...new Set(shown.flatMap((t) => Object.keys(t.groups).filter((g) => t.groups[g].amount)))];
-  const sumYears = years.filter((y) => y.summary?.length && y.year <= year).slice(-5);
-  const sumLabels = [...new Set(sumYears.flatMap((y) => y.summary!.map((s) => s.label)))];
+  const daysLeft = Math.ceil((new Date(year, 2, 31).getTime() - today.getTime()) / 864e5);
+  const lines = a ? [...a.income, ...a.credits, ...(a.pie ? [a.pie] : [])] : [];
+  const sel = lines.find((l) => l.key === open) ?? (open === 'donations' && a?.donations ? { key: 'donations', label: 'Donations', value: a.donations.given, items: a.donations.items } : null);
+  const pick = (y: number) => { setYear(y); setOpen(null); };
 
   return (
     <>
       <div className="controls-row">
         <label className="select">
           <span>Tax year</span>
-          <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          <select value={year} onChange={(e) => pick(Number(e.target.value))}>
             {choices.map((y) => <option key={y} value={y}>{span(y)}{y === current ? ' (this year)' : ''}</option>)}
           </select>
         </label>
       </div>
       <p className="lead">
         1 April {year - 1} to 31 March {year}.{' '}
-        {check.total
-          ? <><strong>{check.done} of {check.total}</strong> things that came in last year are in{outstanding.length ? <>, and <strong>{outstanding.length}</strong> {outstanding.length === 1 ? 'is' : 'are'} still to collect</> : ''}.</>
-          : <>There's nothing from last year to compare with.</>}
+        {a?.result != null
+          ? <>On these figures the year works out to <strong className={a.result > 0 ? 'bad' : 'good'}>{a.result > 0 ? `${fmt.money(a.result)} to pay` : `a ${fmt.money(-a.result)} refund`}</strong>{year === current ? ' so far' : ''}.</>
+          : a ? <>Total income so far is <strong>{fmt.money(a.totalIncome)}</strong>.</> : <>Nothing recorded yet.</>}
+        {a?.filed != null && <> The filed figure was {fmt.money(a.filed)}.</>}
       </p>
       <div className="tiles">
+        <Tile label="Total income" value={a ? fmt.money(a.totalIncome) : '–'} sub={was ? `${fmt.money(was.totalIncome)} the year before` : undefined} />
+        <Tile label="Tax credits" value={a ? fmt.money(a.totalCredits) : '–'} sub="tax already paid" />
         <Tile label="Collected" value={`${check.done} of ${check.total}`} sub={outstanding.length ? `${outstanding.length} to go` : 'all in'} tone={outstanding.length ? undefined : 'good'} />
-        <Tile label="Recorded this year" value={String(recorded.length)} sub={check.extra.length ? `${check.extra.length} new since last year` : 'items with figures'} />
         {year === current && <Tile label="Tax year ends" value={daysLeft > 0 ? `${daysLeft} days` : 'ended'} sub={`31 Mar ${year}`} />}
-        {ty?.summary?.length ? <Tile label={ty.summary[ty.summary.length - 1].label} value={fmt.money(ty.summary[ty.summary.length - 1].value)} sub="from the filed summary" /> : null}
       </div>
+
+      {a && <AssessmentCard a={a} was={was} fmt={fmt} open={open} onOpen={(k) => setOpen(open === k ? null : k)} />}
+      {sel && a && <Inside line={sel} year={year} last={years.find((y) => y.year === year - 1)} fmt={fmt} onClose={() => setOpen(null)} />}
 
       <section className="card">
         <h2>Still to collect</h2>
@@ -75,65 +92,143 @@ export function TaxPage({ ledger, fmt, today = new Date() }: { ledger: Ledger; f
             rows={outstanding.map((i) => ({
               key: `${i.name}|${i.kind}`,
               cells: [
-                <span key="n">{i.name} <span className="muted small">{i.kind || i.group} · {i.months.length ? i.months.map(MON).join(', ') : 'yearly'}</span></span>,
+                <span key="n">{i.name} <span className="muted small">{i.kind || sectionLabel(i.section)} · {i.months.length ? i.months.map(MON).join(', ') : 'yearly'}</span></span>,
                 <span key="s" className={i.have ? '' : 'bad'}>{i.have ? `${i.have} of ${i.expected} in` : i.started ? 'row added, no figures' : 'not in yet'}</span>,
               ],
             }))}
           />
         ) : <p className="muted">Everything that came in last year is recorded.</p>}
         <p className="muted small">
-          Based on what has figures in the tab for {span(year - 1)}, matched by name and kind, with the months they came last year. Yearly statements (interest, fund and retirement-fund tax statements) usually arrive after 31 March.
+          Based on what has figures for {span(year - 1)}, matched by name and kind, with the months they came last year. Yearly statements (interest, fund and retirement-fund tax statements) usually arrive after 31 March.
+          {check.extra.length > 0 && <> New this year: {check.extra.map((i) => i.name).join(', ')}.</>}
         </p>
       </section>
 
-      <section className="card">
-        <h2>Recorded for {span(year)}</h2>
-        {recorded.length ? (
-          <Table
-            head={['Item', 'Type', 'Date', 'Income', 'Tax / credits', 'Document']}
-            text={[1, 2]}
-            rows={[...recorded].sort((a, b) => a.group.localeCompare(b.group) || (a.date || 0) - (b.date || 0)).map((i, k) => ({
-              key: `${i.name}-${k}`,
-              cells: [
-                <span key="n">{i.name}{i.kind && <span className="muted small"> {i.kind}</span>}</span>,
-                i.group,
-                day(i.date),
-                i.amount ? fmt.money(i.amount) : '–',
-                i.tax ? fmt.money(i.tax) : '–',
-                i.document ? '✓' : <span key="d" className="muted">–</span>,
-              ],
-            }))}
-          />
-        ) : <p className="muted">Nothing with figures yet.</p>}
-        {check.extra.length > 0 && <p className="muted small">New this year: {check.extra.map((i) => i.name).join(', ')}.</p>}
-      </section>
-
-      {shown.length > 1 && (
-        <section className="card">
-          <h2>Year by year</h2>
-          <Table
-            head={['', ...shown.map((t) => span(t.year))]}
-            rows={[
-              ...groups.map((g) => ({ key: g, cells: [g, ...shown.map((t) => (t.groups[g]?.amount ? fmt.money(t.groups[g].amount) : '–'))] })),
-              ...sumLabels.map((l) => ({
-                key: `s-${l}`,
-                bold: true,
-                cells: [l, ...shown.map((t) => {
-                  const v = years.find((y) => y.year === t.year)?.summary?.find((s) => s.label === l)?.value;
-                  return v == null ? '–' : fmt.money(v);
-                })],
-              })),
-            ]}
-          />
-          <p className="muted small">Income by type is added up from the items; the bold lines come from each year's filed summary row.</p>
-        </section>
-      )}
+      <YearByYear all={all} year={year} fmt={fmt} />
 
       <section className="card">
         <h2>How it works</h2>
         <TaxNotes />
       </section>
     </>
+  );
+}
+
+const signed = (fmt: Fmt, n: number) => (n > 0 ? `${fmt.money(n)} to pay` : `${fmt.money(-n)} refund`);
+
+/** IRD's order: income by type, total, tax on it, credits, then the result. Every line with items opens. */
+function AssessmentCard({ a, was, fmt, open, onOpen }: { a: Assessment; was: Assessment | null; fmt: Fmt; open: string | null; onOpen: (k: string) => void }) {
+  const prev = (k: string, list: 'income' | 'credits') => was?.[list].find((l) => l.key === k)?.value;
+  const btn = (l: AssessLine) => (l.items.length
+    ? <button key="b" className="link-btn" aria-expanded={open === l.key} onClick={() => onOpen(l.key)}>{l.label}</button>
+    : <span key="b">{l.label}{l.note && <span className="muted small"> · {l.note}</span>}</span>);
+  const money = (n: number | null | undefined) => (n == null ? '–' : fmt.money(n));
+  const heading = (k: string, text: string) => ({ key: k, cells: [<strong key="h" className="muted small">{text}</strong>, '', ''] });
+  const rows = [
+    heading('h-inc', 'INCOME'),
+    ...a.income.map((l) => ({ key: l.key, cells: [btn(l), money(l.value), money(prev(l.key, 'income'))] })),
+    { key: 'total', bold: true, cells: ['Total income', money(a.totalIncome), money(was?.totalIncome)] },
+    { key: 'tax', cells: [<span key="t">Tax on that income{a.taxFrom === 'summary' && <span className="muted small"> · from the summary row</span>}</span>, money(a.tax), money(was?.tax)] },
+    heading('h-cred', 'LESS TAX ALREADY PAID'),
+    ...a.credits.map((l) => ({ key: `c-${l.key}`, cells: [btn(l), money(l.value), money(prev(l.key, 'credits'))] })),
+    { key: 'credits', bold: true, cells: ['Total tax credits', money(a.totalCredits), money(was?.totalCredits)] },
+    {
+      key: 'result',
+      bold: true,
+      cells: [a.result == null || a.result <= 0 ? 'Refund' : 'Tax to pay', a.result == null ? '–' : fmt.money(Math.abs(a.result)), was?.result == null ? '–' : signed(fmt, was.result)],
+      tones: [undefined, a.result == null ? undefined : a.result > 0 ? 'bad' : 'good', undefined],
+    },
+  ];
+  return (
+    <section className="card">
+      <h2>{span(a.year)} the way IRD sets it out</h2>
+      <Table head={['', span(a.year), span(a.year - 1)]} rows={rows} />
+      {(a.pie || a.donations) && (
+        <>
+          <h3>Outside the calculation</h3>
+          <Table
+            head={['', span(a.year), span(a.year - 1)]}
+            rows={[
+              ...(a.pie ? [{ key: 'pie', cells: [btn({ ...a.pie, label: 'PIE income (taxed in the fund)' }), fmt.money(a.pie.value), money(was?.pie?.value)] }] : []),
+              ...(a.donations ? [{ key: 'don', cells: [<button key="d" className="link-btn" onClick={() => onOpen('donations')}>Donation credit (⅓)</button>, fmt.money(a.donations.credit), money(was?.donations?.credit)] }] : []),
+            ]}
+          />
+        </>
+      )}
+      <p className="muted small">
+        Tap a line to see the payers and statements behind it; the last column there is the same payer last year. PIE income is taxed inside the fund at your PIR, and donation credits are claimed separately. Tax on income uses the rates for the year
+        {a.taxFrom === 'rates' ? '' : ' (no rates set for this year: add tax_brackets_' + a.year + ' to your reference figures)'}; IRD's own assessment is what counts.
+      </p>
+    </section>
+  );
+}
+
+/** The items behind one line, with the same payers last year. */
+function Inside({ line, year, last, fmt, onClose }: { line: AssessLine; year: number; last: TaxYear | undefined; fmt: Fmt; onClose: () => void }) {
+  const sections = new Set(line.items.map((i) => i.section));
+  const before = (last?.items ?? []).filter((i) => i.filled && sections.has(i.section));
+  const lastFor = (i: TaxItem) => before.filter((b) => b.name.toLowerCase() === i.name.toLowerCase()).reduce((s, b) => s + b.gross, 0);
+  const has = (f: (i: TaxItem) => number) => line.items.some((i) => f(i) !== 0);
+  const cols: [string, (i: TaxItem) => number][] = [
+    ['Gross', (i) => i.gross],
+    ...(has((i) => i.deducted) ? [['Deducted', (i: TaxItem) => i.deducted] as [string, (i: TaxItem) => number]] : []),
+    ...(has((i) => i.credits) ? [['Credits', (i: TaxItem) => i.credits] as [string, (i: TaxItem) => number]] : []),
+    ...(has((i) => i.expenses) ? [['Expenses', (i: TaxItem) => i.expenses] as [string, (i: TaxItem) => number]] : []),
+  ];
+  const sorted = [...line.items].sort((a, b) => b.gross - a.gross || (a.date || 0) - (b.date || 0));
+  const gone = [...new Set(before.map((b) => b.name))].filter((n) => !line.items.some((i) => i.name.toLowerCase() === n.toLowerCase()));
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h2>{line.label}</h2>
+        <button className="ghost small" onClick={onClose}>Close</button>
+      </div>
+      <Table
+        head={['Payer', ...cols.map(([h]) => h), span(year - 1), 'Doc']}
+        first="minmax(110px,1fr)"
+        rows={[
+          ...sorted.map((i, k) => ({
+            key: `${i.name}-${k}`,
+            cells: [
+              <span key="n">{i.name}{(i.date || i.kind) && <span className="muted small"> {Number.isFinite(i.date) ? day(i.date) : i.kind}</span>}</span>,
+              ...cols.map(([, f]) => (f(i) ? fmt.money(f(i)) : '–')),
+              lastFor(i) ? fmt.money(lastFor(i)) : '–',
+              i.document ? '✓' : <span key="d" className="muted">–</span>,
+            ],
+          })),
+          {
+            key: 'total',
+            bold: true,
+            cells: ['Total', ...cols.map(([, f]) => fmt.money(line.items.reduce((s, i) => s + f(i), 0))), fmt.money(before.reduce((s, b) => s + b.gross, 0)), ''],
+          },
+        ]}
+      />
+      {gone.length > 0 && <p className="muted small">Last year but not yet this year: {gone.join(', ')}.</p>}
+    </section>
+  );
+}
+
+function YearByYear({ all, year, fmt }: { all: Map<number, Assessment>; year: number; fmt: Fmt }) {
+  const shown = [...all.values()].filter((a) => a.year <= year).sort((a, b) => a.year - b.year).slice(-5);
+  if (shown.length < 2) return null;
+  const labels = [...new Set(shown.flatMap((a) => a.income.map((l) => l.label)))];
+  const cell = (n: number | null | undefined) => (n == null ? '–' : fmt.money(n));
+  return (
+    <section className="card">
+      <h2>Year by year</h2>
+      <Table
+        head={['', ...shown.map((a) => span(a.year))]}
+        rows={[
+          ...labels.map((l) => ({ key: l, cells: [l, ...shown.map((a) => cell(a.income.find((x) => x.label === l)?.value))] })),
+          { key: 'ti', bold: true, cells: ['Total income', ...shown.map((a) => cell(a.totalIncome))] },
+          { key: 'tx', cells: ['Tax on income', ...shown.map((a) => cell(a.tax))] },
+          { key: 'cr', cells: ['Tax credits', ...shown.map((a) => cell(a.totalCredits))] },
+          { key: 'rs', bold: true, cells: ['To pay (refund −)', ...shown.map((a) => cell(a.result))] },
+          ...(shown.some((a) => a.filed != null) ? [{ key: 'fl', cells: ['Filed figure', ...shown.map((a) => cell(a.filed))] }] : []),
+          ...(shown.some((a) => a.pie) ? [{ key: 'pie', cells: ['PIE income', ...shown.map((a) => cell(a.pie?.value))] }] : []),
+        ]}
+      />
+    </section>
   );
 }
 

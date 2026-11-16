@@ -197,15 +197,21 @@ A block of cells the Investments screen reads from another workbook.
   with spending, what the investments could pay and the 12-month average (see `track_columns`;
   signs don't matter). `spend_grid`: a monthly target column and columns headed by an age
   (e.g. `55`) holding the projected monthly investment income at that age.
-  `tax` (More → Tax): a tax-tracking tab whose first row is the header row, one row per item
-  (a dividend, an interest or fund statement, a receipt…) with the tax year (named by the year it
-  ends), a name, a kind and an optional date, plus one summary row per year. Settings:
-  `tax_columns` (`year=…; date=…; kind=…; name=…; document=…`, by header or by column letter
-  counted from the range's first column), `tax_summary_name` (the name on each year's summary row),
-  `tax_groups` (`Type=income column/tax column, …`; `A|B` takes the first filled column; a row
-  whose kind matches a type, e.g. PIE, uses that type; otherwise the first type with an amount)
-  and `tax_summary` (`Label=column; …`, the summary lines shown year by year). What is "still to
-  collect" is everything with figures last tax year, matched by name and kind.
+  `tax` (More → Tax): a tab in IRD's layout, first row headers, one row per payer or
+  statement per tax year (named by the year it ends): Tax Year, Income type (Employment,
+  Interest, Dividends, Overseas income, Rental, PIE, Other income, Donations, or Filed result for
+  IRD's own refund − / tax to pay), Payer, Date, Gross income, Tax deducted (PAYE, RWT, tax paid
+  in a PIE), Tax credits (imputation, overseas tax paid), Expenses (rental), Document. Change the
+  headers with `tax_columns` (`year=…; type=…; payer=…; date=…; gross=…; deducted=…; credits=…;
+  expenses=…; document=…`). An older wide layout without an income-type column also works:
+  `tax_columns` names `kind` and `name`, and `tax_groups` lists `Type=gross/deducted/credits/expenses`
+  header refs (`A|B` takes the first filled, `Header#2` the second column of that name), with
+  `tax_summary_name` and `tax_summary` (`Label=column; …`) for its yearly summary row.
+  The page lays each year out like IRD's assessment: income by type, tax on it (rates built in,
+  or `tax_brackets_YYYY` in the reference figures, e.g. `15600:10.5%, …, :39%`), credits, result;
+  every line opens to its payers. With no employment gross for a year, pay before tax comes from
+  the plan tab (`tax_pay_field`, default `gross_pay`; `tax_paye_field` for PAYE).
+  "Still to collect" is everything with figures last tax year, matched by payer and type.
 - **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
   holds column names.
 - **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.
