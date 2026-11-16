@@ -3,12 +3,13 @@ import type { Ledger } from '../data/ledger';
 import type { Fmt } from '../format';
 import { bankTransactions } from '../model/merchants';
 import { Budget } from './Budget';
+import { ConsciousSpending } from './Conscious';
 import { MoneyFlow } from './MoneyFlow';
 import { Trends } from './Trends';
 
-type View = 'flow' | 'years' | 'budget';
+type View = 'flow' | 'years' | 'budget' | 'csp';
 
-const TITLES: Record<View, string> = { flow: 'Where the money went', years: 'Spending over the years', budget: 'Spending against budget' };
+const TITLES: Record<View, string> = { flow: 'Where the money went', years: 'Spending over the years', budget: 'Spending against budget', csp: 'Conscious spending plan' };
 
 export function Spending({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
   const [view, setView] = useState<View>('flow');
@@ -20,8 +21,9 @@ export function Spending({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
         <button role="tab" aria-selected={view === 'flow'} aria-pressed={view === 'flow'} onClick={() => setView('flow')}>Money flow</button>
         <button role="tab" aria-selected={view === 'years'} aria-pressed={view === 'years'} onClick={() => setView('years')}>Needs, wants and trends</button>
         <button role="tab" aria-selected={view === 'budget'} aria-pressed={view === 'budget'} onClick={() => setView('budget')}>Against budget</button>
+        <button role="tab" aria-selected={view === 'csp'} aria-pressed={view === 'csp'} onClick={() => setView('csp')}>Conscious spending</button>
       </div>
-      {view === 'flow' ? <MoneyFlow ledger={ledger} fmt={fmt} txns={txns} /> : view === 'years' ? <Trends ledger={ledger} txns={txns} fmt={fmt} /> : <Budget ledger={ledger} txns={txns} fmt={fmt} />}
+      {view === 'flow' ? <MoneyFlow ledger={ledger} fmt={fmt} txns={txns} /> : view === 'years' ? <Trends ledger={ledger} txns={txns} fmt={fmt} /> : view === 'budget' ? <Budget ledger={ledger} txns={txns} fmt={fmt} /> : <ConsciousSpending ledger={ledger} fmt={fmt} />}
     </div>
   );
 }

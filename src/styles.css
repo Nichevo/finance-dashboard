@@ -257,3 +257,23 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .saved-list li { display: flex; align-items: center; gap: 4px; border: 1px solid var(--field); border-radius: 999px; padding: 2px 4px 2px 12px; font-size: 13px; }
 .compare-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
 .saved form.row input { padding: 8px 10px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+
+/* Conscious spending plan */
+.csp { display: flex; flex-direction: column; gap: 14px; }
+.csp .check { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); }
+.csp-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 900px) { .csp-overview { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.csp-card { padding: 0 0 6px; overflow: hidden; max-width: 760px; }
+.csp-head { display: flex; justify-content: space-between; gap: 8px; background: var(--hub); color: var(--halo); font-weight: 700; font-size: 13px; letter-spacing: 0.02em; text-transform: uppercase; padding: 12px 16px; }
+.csp-head-right { font-weight: 500; text-transform: none; opacity: 0.85; }
+.csp-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px 104px; gap: 8px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--grid); font-size: 14px; }
+.csp-row.part { padding-top: 4px; padding-bottom: 4px; font-size: 13px; color: var(--muted); border-bottom: none; }
+.csp-row.part .csp-name { padding-left: 22px; }
+.csp-row.total { font-weight: 700; color: var(--accent); border-bottom: none; }
+.csp-name { min-width: 0; overflow-wrap: anywhere; }
+.csp-num { text-align: right; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; align-items: flex-end; }
+.csp-pct { font-size: 12px; font-weight: 600; }
+.csp-input { width: 100%; box-sizing: border-box; text-align: right; font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--field); background: var(--accent-soft); color: var(--text); }
+.csp-open { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.csp-open span { color: var(--muted); display: inline-block; width: 14px; }
+@media (max-width: 420px) { .csp-row { grid-template-columns: minmax(0, 1fr) 88px 88px; padding: 8px 12px; } }
