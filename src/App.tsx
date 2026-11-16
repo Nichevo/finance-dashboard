@@ -128,7 +128,7 @@ export default function App() {
         )}
         {tab !== 'more' && !ledger && status.kind !== 'error' && <p className="muted pad">Loading…</p>}
         {tab !== 'more' && !ledger && status.kind === 'error' && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
-        {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={setTab} />}
+        {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
         {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status ledger={ledger} />}
         {data && ledger && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId} data={data} ledger={ledger} fmt={fmt} />}
