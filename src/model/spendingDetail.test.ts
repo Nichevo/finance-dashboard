@@ -4,6 +4,7 @@ import { loadSheet } from '../data/load';
 import { gridSource } from '../data/source';
 import { sampleHoldings } from '../sample/sampleHoldings';
 import { sampleSheet } from '../sample/sampleSheet';
+import { buildFlow, spendingOnly } from './flow';
 import { childFields, partKeys, targetDetail, targets } from './budget';
 import { bucketColumnTrends, bucketTrends, monthlyTrends, needsWantsByYear } from './spending';
 
@@ -82,5 +83,22 @@ describe('monthly trends', () => {
     const m = monthlyTrends(l, 'col:fuel', [t('A', 1, 10), t('B', 2, 50), t('A', 3, 5), { ...t('C', 3, 99), column: 'other' }], 3);
     expect(m.dates).toEqual(['2026-01', '2026-02', '2026-03']);
     expect(m.lines).toEqual([{ label: 'B', values: [0, 50, 0] }, { label: 'A', values: [10, 0, 5] }]);
+  });
+});
+
+describe('spending flow by merchant', () => {
+  it('splits each category into its biggest merchants and the rest, and can show spending only', async () => {
+    const l = await load();
+    const cfg = l.data.config;
+    const get = (k: string) => l.num(k, l.yearRow(2025)!.row);
+    const t = (merchant: string, amount: number) => ({ table: 'card', year: 2025, month: 1, column: 'fuel', category: 'car', merchant, amount, description: '' });
+    const flow = buildFlow(cfg, get, { details: 'merchants', txns: [t('A', 100), t('B', 300), t('A', 50), { ...t('C', 999), year: 2024 }], inPeriod: (x) => x.year === 2025, top: 1 });
+    const car = flow.nodes.find((n) => n.id === 'cat:car')!;
+    const kids = flow.nodes.filter((n) => n.col === 4 && n.category === 'car');
+    expect(kids.map((n) => n.label)).toEqual(['B', 'Other car']);
+    expect(kids.reduce((s, n) => s + n.value, 0)).toBeCloseTo(car.value, 6);
+    const only = spendingOnly(flow);
+    expect(Math.min(...only.nodes.map((n) => n.col))).toBe(2);
+    expect(only.links.every((x) => only.nodes.some((n) => n.id === x.from) && only.nodes.some((n) => n.id === x.to))).toBe(true);
   });
 });

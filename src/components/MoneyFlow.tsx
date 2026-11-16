@@ -4,7 +4,7 @@ import { MONTH_NAMES, fromMonthIndex, monthIndex, monthRows, sumGetter } from '.
 import type { Fmt } from '../format';
 import { change } from '../format';
 import type { Flow, FlowNode } from '../model/flow';
-import { buildFlow, categoryValues } from '../model/flow';
+import { buildFlow, categoryValues, spendingOnly } from '../model/flow';
 import type { Txn, TxnWindow } from '../model/merchants';
 import { rangeWindow, yearWindow } from '../model/merchants';
 import { Merchants } from './Merchants';
@@ -90,15 +90,21 @@ export function MoneyFlow({ ledger, fmt, txns }: { ledger: Ledger; fmt: Fmt; txn
   const list = useMemo(() => periods(ledger), [ledger]);
   const [periodId, setPeriodId] = useState(() => defaultPeriod(list, ledger));
   const [mode, setMode] = useState<ColourMode>('needs');
-  const [details, setDetails] = useState(false);
+  const [detail, setDetail] = useState<'none' | 'columns' | 'merchants'>('none');
+  const [only, setOnly] = useState(false);
   const [selected, setSelected] = useState<FlowNode | null>(null);
 
   const period = list.find((p) => p.id === periodId) ?? list[0];
-  const flow = useMemo(() => (period ? buildFlow(cfg, sumGetter(ledger, period.rows), { details }) : null), [cfg, ledger, period, details]);
-  const before = useMemo(
-    () => (period?.previous ? buildFlow(cfg, sumGetter(ledger, period.previous), { details }) : null),
-    [cfg, ledger, period, details],
+  const opts = useMemo(() => (detail === 'merchants' ? { details: 'merchants' as const, txns } : { details: detail === 'columns' }), [detail, txns]);
+  const flow = useMemo(
+    () => (period ? buildFlow(cfg, sumGetter(ledger, period.rows), { ...opts, inPeriod: period.bank?.win.now }) : null),
+    [cfg, ledger, period, opts],
   );
+  const before = useMemo(
+    () => (period?.previous ? buildFlow(cfg, sumGetter(ledger, period.previous), { ...opts, inPeriod: period.bank?.win.was }) : null),
+    [cfg, ledger, period, opts],
+  );
+  const shown = useMemo(() => (flow && only ? spendingOnly(flow) : flow), [flow, only]);
   const changes = useMemo(() => {
     const m = new Map<string, number | null>();
     if (!flow) return m;
@@ -128,10 +134,30 @@ export function MoneyFlow({ ledger, fmt, txns }: { ledger: Ledger; fmt: Fmt; txn
           </div>
         </div>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} />
-        Show the column breakdown
-      </label>
+      <div className="controls-row">
+        <div className="select">
+          <span>Show</span>
+          <div className="segmented" role="group" aria-label="Show">
+            <button aria-pressed={!only} onClick={() => setOnly(false)}>Whole flow</button>
+            <button aria-pressed={only} onClick={() => setOnly(true)}>Spending only</button>
+          </div>
+        </div>
+        <div className="select">
+          <span>Break categories into</span>
+          <div className="segmented" role="group" aria-label="Break categories into">
+            <button aria-pressed={detail === 'none'} onClick={() => setDetail('none')}>Nothing</button>
+            <button aria-pressed={detail === 'columns'} onClick={() => setDetail('columns')}>Columns</button>
+            <button aria-pressed={detail === 'merchants'} onClick={() => setDetail('merchants')}>Merchants</button>
+          </div>
+        </div>
+      </div>
+      {detail === 'merchants' && (
+        <p className="muted small">
+          {period.bank
+            ? `The biggest merchants in each category from the bank tables${period.bank.actualOnly ? '' : ', for the actual months only'}; the rest of the category is grouped as "Other".`
+            : `${period.short} is all forecast, so there are no bank rows to split by merchant.`}
+        </p>
+      )}
 
       <p className="lead">
         In {period.short === 'Last 12 months' ? 'the last 12 months' : period.short}, spending took{' '}
@@ -155,13 +181,13 @@ export function MoneyFlow({ ledger, fmt, txns }: { ledger: Ledger; fmt: Fmt; txn
           <span className="muted small only-narrow">Swipe sideways</span>
         </div>
         <Sankey
-          flow={flow}
+          flow={shown ?? flow}
           fmt={fmt}
           mode={mode}
           changes={changes}
           selected={selected?.id ?? null}
           onSelect={(n) => setSelected(selected?.id === n.id ? null : n)}
-          label={`Money flow for ${period.short}: income into money in, then spending, investing and left over, then spending categories`}
+          label={only ? `Spending for ${period.short} by category${detail === 'none' ? '' : `, then ${detail}`}` : `Money flow for ${period.short}: income into money in, then spending, investing and left over, then spending categories`}
         />
         <Legend mode={mode} />
         <p className="muted small pad">Tap a category to see what's inside it.{before ? ` Changes are against ${period.previousShort}.` : ''}</p>

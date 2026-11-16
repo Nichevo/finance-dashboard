@@ -38,10 +38,12 @@ export function Sankey({ flow, fmt, mode, changes, selected, onSelect, label }: 
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const cols = Math.max(...flow.nodes.map((n) => n.col)) + 1;
+  // A flow may start part way (e.g. spending only), so columns count from the first one used.
+  const first = Math.min(...flow.nodes.map((n) => n.col));
+  const cols = Math.max(...flow.nodes.map((n) => n.col)) - first + 1;
   // Fill the card on wide screens; scroll sideways on phones.
   const width = Math.max(cols * 150, 560, Math.min(avail, cols * 260));
-  const tallest = Math.max(...Array.from({ length: cols }, (_, c) => flow.nodes.filter((n) => n.col === c).length));
+  const tallest = Math.max(...Array.from({ length: cols }, (_, c) => flow.nodes.filter((n) => n.col === c + first).length));
   const height = Math.max(380, tallest * 34);
 
   const catColour = useMemo(() => {
@@ -52,7 +54,12 @@ export function Sankey({ flow, fmt, mode, changes, selected, onSelect, label }: 
   const colour = (n: FlowNode) =>
     mode === 'category' && n.category ? catColour.get(n.category)! : GROUP_VAR[n.group];
 
-  const layout = useMemo(() => layoutSankey(flow.nodes, flow.links, { width: width - 130, height, minSpacing: 30 }), [flow, width, height]);
+  const layout = useMemo(() => {
+    const shifted = flow.nodes.map((n) => ({ ...n, col: n.col - first }));
+    const l = layoutSankey(shifted, flow.links, { width: width - 130, height, minSpacing: 30 });
+    const orig = new Map(flow.nodes.map((n) => [n.id, n]));
+    return { ...l, nodes: l.nodes.map((x) => ({ ...x, node: orig.get(x.node.id)! })) };
+  }, [flow, width, height, first]);
   const byId = new Map(layout.nodes.map((n) => [n.node.id, n]));
 
   return (
