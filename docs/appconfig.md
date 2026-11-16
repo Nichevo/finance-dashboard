@@ -56,6 +56,12 @@ Key and Value.
 | `locked_until_age` | Job loss: savings in `locked` balance rows open at this age | 65 |
 | `jobloss_age`, `jobloss_last_age` | Job loss: age the screen opens at, and the last age shown | 50, 58 |
 | `gross_annual_pay` | Job loss: yearly pay before tax, used when there's no `gross_pay` field | none |
+| `target_flag_share`, `target_flag_amount` | Against budget: a target line is flagged when the year's outlook misses by more than both | 0.15, 500 |
+| `plan_compare_spending` | Against budget: formula for yearly spending compared with the plan's model (`model=` in `plan_columns`) | `expenses_total` |
+| `track_columns` | Against budget: `spend_track` headers, `spend=…; income=…; avg12=…` (the first column holds the month) | `Spending`, `Investment income`, `12-month average` |
+| `track_target_column` | Against budget: `spend_grid` column holding the monthly spending target | `Target` |
+| `spending_target` | Monthly spending target when there's no `spend_grid` | none |
+| `withdrawal_rate` | Rate the investment income is worked out at | 0.04 |
 
 ### `field`
 
@@ -166,11 +172,25 @@ A block of cells the Investments screen reads from another workbook.
   `rd_years`, `rd_first`, `rd_per_year`, `rd_cap`, `rd_notice`, `rd_leave`, `rd_tax`,
   `lean_food`, `lean_travel`, `lean_misc`, `lean_fun`. Field `gross_pay` (pay before tax,
   monthly) sets the pay redundancy is worked out on.
+  `plan_columns` can also name `model` (the plan's spending-model total, compared with what you
+  spend on Spending → Against budget).
+  `spend_track` (Spending → Against budget): one row per month, the month in the first column,
+  with spending, what the investments could pay and the 12-month average (see `track_columns`;
+  signs don't matter). `spend_grid`: a monthly target column and columns headed by an age
+  (e.g. `55`) holding the projected monthly investment income at that age.
 - **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
   holds column names.
 - **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.
 
 A dataset that can't be read is listed under missing on the Status screen.
+
+### `target`
+
+A line on Spending → Against budget. **Label** is shown; **Formula** uses field keys, read on
+the goal row for the year (the 4-digit rows under the `goals_marker` row), on the actual months
+so far, and on the year row for the outlook. Lines whose goal cells are blank are left out.
+**Group** `more` marks income and saving lines, where coming in under is the miss.
+Without any `target` rows the app uses total income, spending, investing and each category.
 
 ### `benchmark`
 

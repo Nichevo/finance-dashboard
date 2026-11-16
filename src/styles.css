@@ -224,3 +224,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .grid-table .cell.on { border-color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--accent); }
 .grid-table .cell.short { background: color-mix(in srgb, var(--want) 22%, var(--card)); color: var(--text); }
 .control select { width: 100%; font-size: 14px; padding: 8px; border-radius: 10px; border: 1px solid var(--field); background: var(--card); color: var(--text); }
+
+/* Spending against budget */
+.minis { display: flex; flex-direction: column; gap: 3px; width: clamp(90px, 22vw, 260px); }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.bad-key { background: var(--bad); }
+.model-key { background: var(--accent); margin-left: 6px; }
+.bar-track.mini { height: 7px; display: block; }
+#bud-income h3 { font-size: 14px; margin: 16px 0 6px; }

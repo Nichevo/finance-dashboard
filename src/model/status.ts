@@ -162,6 +162,9 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Investments: concentration and hedging', state: 'done', detail: 'Biggest companies, concentration over time, hedged or unhedged, and your hedges.' },
   { title: 'Future: what-if', state: 'done', detail: 'Your yearly plan re-run with your own return, inflation, retirement ages and spending, with sliders.' },
   { title: 'Future: job loss', state: 'done', detail: 'Redundancy pay, safe points, spending options and every job-loss age.' },
+  { title: 'Spending: against budget', state: 'done', detail: "This year against your targets, spending against the plan's model, and spending against what the investments could pay." },
+  { title: 'Investments: returns over time', state: 'next', detail: 'Yearly returns, worst fall and recovery, and returns by platform.' },
+  { title: 'Future: plan check', state: 'later', detail: "The yearly plan with one assumption changed at a time, and when the money runs out under each." },
   { title: 'Reference figures', state: 'later', detail: 'Comparison figures from a tab in the sheet.' },
   { title: 'Partner, home assets and method notes', state: 'later', detail: 'Extra sections in More.' },
 ];

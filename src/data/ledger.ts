@@ -24,6 +24,8 @@ export interface Ledger {
   data: SheetData;
   months: MonthRow[];
   years: YearRow[];
+  /** Goal/budget rows by year (4-digit labels after the goals marker). */
+  goals: YearRow[];
   /** The latest month with bank transactions, or undefined if none was found. */
   lastActual?: { year: number; month: number };
   has(key: string): boolean;
@@ -31,6 +33,7 @@ export interface Ledger {
   text(key: string, row: number): string;
   monthRow(year: number, month: number): MonthRow | undefined;
   yearRow(year: number): YearRow | undefined;
+  goalRow(year: number): YearRow | undefined;
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -73,16 +76,22 @@ export function buildLedger(data: SheetData): Ledger {
 
   const months: MonthRow[] = [];
   const years: YearRow[] = [];
-  let section: 'months' | 'years' | 'done' = 'months';
+  const goals: YearRow[] = [];
+  let section: 'months' | 'years' | 'goals' | 'done' = 'months';
   label.forEach((cell, row) => {
     const t = (cell ?? '').trim();
     const lower = t.toLowerCase();
     if (yearsMarker && lower === yearsMarker) section = 'years';
-    else if (goalsMarker && lower === goalsMarker) section = 'done';
+    else if (goalsMarker && lower === goalsMarker) section = 'goals';
     else if (section === 'months') {
       const p = parseMonthLabel(t);
       if (p) months.push({ ...p, row });
     } else if (section === 'years' && /^\d{4}$/.test(t)) years.push({ year: Number(t), row });
+    else if (section === 'goals') {
+      // Goal rows run until the next heading (e.g. a "vs goals" block below them).
+      if (/^\d{4}$/.test(t)) goals.push({ year: Number(t), row });
+      else if (t) section = 'done';
+    }
   });
   months.sort((a, b) => monthIndex(a.year, a.month) - monthIndex(b.year, b.month));
 
@@ -100,10 +109,12 @@ export function buildLedger(data: SheetData): Ledger {
 
   const byMonth = new Map(months.map((m) => [monthIndex(m.year, m.month), m]));
   const byYear = new Map(years.map((y) => [y.year, y]));
+  const byGoal = new Map(goals.map((y) => [y.year, y]));
   return {
     data,
     months,
     years,
+    goals,
     lastActual: best >= 0 ? fromMonthIndex(best) : undefined,
     has: (key) => key in data.columns,
     num(key, row) {
@@ -113,6 +124,7 @@ export function buildLedger(data: SheetData): Ledger {
     text: (key, row) => (data.columns[key]?.[row] ?? '').trim(),
     monthRow: (y, m) => byMonth.get(monthIndex(y, m)),
     yearRow: (y) => byYear.get(y),
+    goalRow: (y) => byGoal.get(y),
   };
 }
 
