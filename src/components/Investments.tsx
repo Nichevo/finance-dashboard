@@ -10,9 +10,14 @@ import { LineChart } from './LineChart';
 import { COLOURS, Diverging, Tile, nice, p1, pts } from './investUi';
 import { Concentration, Currency, FundFitTable, GapHistory, HedgesPlan, IndexCheck, YearByYear } from './InvestmentsMore';
 import { formulaKeys } from '../model/formula';
+import type { Ledger } from '../data/ledger';
+import { readReference } from '../model/reference';
+import { investReturns } from '../model/returns';
+import { MyReturns } from './MyReturns';
 
 type Datasets = Record<string, string[][] | undefined>;
 const JUMPS: { id: string; label: string; show: (ds: Datasets, cfg: SheetData['config']) => boolean }[] = [
+  { id: 'inv-yours', label: 'Your returns', show: () => true },
   { id: 'inv-compare', label: 'Compare', show: (ds) => !!ds.subjects },
   { id: 'inv-index', label: 'Index check', show: (ds, cfg) => !!ds.fundupdates && !!cfg.settings.idx_check_columns },
   { id: 'inv-steps', label: 'The gap', show: (_, cfg) => cfg.gapSteps.length > 0 },
@@ -24,9 +29,12 @@ const JUMPS: { id: string; label: string; show: (ds: Datasets, cfg: SheetData['c
   { id: 'inv-hedges', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
 ];
 
-export function Investments({ data, fmt }: { data: SheetData; fmt: Fmt }) {
+export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Ledger; fmt: Fmt }) {
   const cfg = data.config;
   const ds = data.datasets ?? {};
+  const ref = useMemo(() => readReference(ds.reference), [ds.reference]);
+  const mine = useMemo(() => investReturns(ledger, ref), [ledger, ref]);
+  const planReturn = Number.isFinite(ref.num('plan_return')) ? ref.num('plan_return') : 0.06;
   const series = useMemo(() => joinSeries(readSeries(ds.series), readSeries(ds.funds)), [ds.series, ds.funds]);
   const subjects = useMemo(() => readSubjects(ds.subjects, series), [ds.subjects, series]);
   const benches = cfg.benchmarks.filter((b) => b.group !== 'yardstick' && series.cols[b.key]);
@@ -34,7 +42,7 @@ export function Investments({ data, fmt }: { data: SheetData; fmt: Fmt }) {
   const holdings = useMemo(() => readHoldings(ds.holdings), [ds.holdings]);
   const steps = useMemo(() => gapSteps(cfg, series), [cfg, series]);
 
-  if (!cfg.datasets.length) {
+  if (!cfg.datasets.length && !mine) {
     return (
       <div className="screen">
         <h1>Investments</h1>
@@ -71,11 +79,12 @@ export function Investments({ data, fmt }: { data: SheetData; fmt: Fmt }) {
       </div>
 
       <nav className="jump" aria-label="Sections">
-        {JUMPS.filter((j) => j.show(ds, cfg)).map((j) => (
+        {JUMPS.filter((j) => (j.id === 'inv-yours' ? !!mine : j.show(ds, cfg))).map((j) => (
           <button key={j.id} onClick={() => document.getElementById(j.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{j.label}</button>
         ))}
       </nav>
 
+      {mine && <MyReturns r={mine} planReturn={planReturn} fmt={fmt} />}
       {subjects.length > 0 && <Compare series={series} subjects={subjects} benches={benches.map((b) => b.key)} nameOf={nameOf} />}
       {ds.fundupdates && <IndexCheck grid={ds.fundupdates} cfg={cfg} />}
       {steps && <Steps steps={steps} nameOf={nameOf} series={series} cfg={cfg} />}

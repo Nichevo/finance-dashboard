@@ -35,6 +35,7 @@ const HEADERS = [
   'Total Income', 'Total Investments', 'Total Expenses',
   'Needs - Continuous', 'Needs - Oneoff', 'Wants - Continuous', 'Wants - Oneoff', 'Wants - Premium', 'Wants',
   'Total Investments', 'Fund A', 'Fund B', 'Retirement Fund', 'Home Loan', 'Growth', 'Addition',
+  'Fund A In', 'Fund B In', 'Retirement In', 'Gross Pay',
 ];
 
 const ONE_OFFS = ['New laptop', 'Dentist', 'Holiday flights', 'Washing machine', 'Car service'];
@@ -153,8 +154,14 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
       fundB += investNet * 0.4 + growth * 0.25;
       retire += retireAdd + growth * 0.35;
       loan += principal;
-      set('Growth', growth);
-      set('Addition', investNet + retireAdd);
+      // Payroll retirement contributions aren't counted as money added, so
+      // they show up inside growth (as in many real sheets).
+      set('Growth', growth + retireAdd);
+      set('Addition', investNet);
+      set('Fund A In', investNet * 0.6);
+      set('Fund B In', investNet * 0.4);
+      set('Retirement In', 0);
+      set('Gross Pay', salary * 1.4);
       set('Fund A', fundA);
       set('Fund B', fundB);
       set('Retirement Fund', retire);
@@ -253,7 +260,24 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), AppConfig: sampleConfig() };
+}
+
+/** FAKE reference figures (made-up values in the real tab's shape). */
+export function referenceTab(): Grid {
+  return [
+    ['Key', 'Figure', 'Value', 'As at', 'Source', 'Group'],
+    ['pension_age_law', 'Pension age (law)', '65', '2026', 'Made up', 'Retirement'],
+    ['pension_age_plan', 'Pension age you plan with', '67', '2026', 'Your assumption', 'Retirement'],
+    ['ks_payroll_rate', 'Payroll retirement contributions (share of gross)', '5%', '2026', 'Made up', 'Retirement fund'],
+    ['cpi_latest', 'Inflation, latest year', '3%', '2026', 'Made up', 'Inflation'],
+    ['cpi_2023', 'Inflation, 2023', '4.5%', '2023', 'Made up', 'Inflation'],
+    ['cpi_2024', 'Inflation, 2024', '2.5%', '2024', 'Made up', 'Inflation'],
+    ['cpi_2025', 'Inflation, 2025', '2.8%', '2025', 'Made up', 'Inflation'],
+    ['plan_return', "The plan's return", '6%', '2026', 'Plan setting', 'Assumptions'],
+    ['cost_stress', 'Cost stress: spending rises faster by', '1.5%', '2026', 'Assumption', 'Assumptions'],
+    ['severe_fall', 'Severe market fall in one year', '-40%', '2026', 'Assumption', 'Assumptions'],
+  ];
 }
 
 /** The AppConfig tab for the sample sheet. A real sheet has its own copy. */
@@ -312,6 +336,10 @@ export function sampleConfig(): Grid {
     f('home_loan', 'Home loan', 'Home Loan'),
     f('invest_growth', 'Investment growth', 'Growth'),
     f('invest_addition', 'Money added', 'Addition'),
+    f('gross_pay', 'Pay before tax', 'Gross Pay'),
+    f('fund_a_in', 'Fund A added', 'Fund A In'),
+    f('fund_b_in', 'Fund B added', 'Fund B In'),
+    f('retirement_in', 'Retirement fund added', 'Retirement In'),
     ['field', 'bank_month_card', 'Card month', 'Bank', 'Month', '1', '', '', '', '', ''],
     ['field', 'card_desc', 'Card description', 'Bank', 'Description', '', '', '', '', '', ''],
     ['field', 'card_amount', 'Card amount', 'Bank', 'Amount', '1', '', '', '', '', ''],
@@ -409,9 +437,11 @@ export function sampleConfig(): Grid {
     ['bucket', 'wc', 'Wants, continuous', '', '', '', '', 'wc', 'wants_cont', '', ''],
     ['bucket', 'wo', 'Wants, one-off', '', '', '', '', 'wo', 'wants_oneoff', '', ''],
     ['bucket', 'wp', 'Wants, premium', '', '', '', '', 'wp', 'wants_premium', '', ''],
-    ['balance', 'fund_a', 'Fund A', '', '', '', '', '', '', '', ''],
-    ['balance', 'fund_b', 'Fund B', '', '', '', '', '', '', '', ''],
-    ['balance', 'retirement', 'Retirement fund', '', '', '', '', 'locked', '', '', ''],
+    ['balance', 'fund_a', 'Fund A', '', '', '', '', '', 'fund_a_in', '', ''],
+    ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
+    ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
+    ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
+    ['balance', 'retirement', 'Retirement fund', '', '', '', '', 'locked', 'retirement_in', '', ''],
     ['balance', 'home_loan', 'Home loan', '', '', '', '', 'debt', '', '', ''],
   ];
 }
