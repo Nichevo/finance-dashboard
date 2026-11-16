@@ -268,14 +268,14 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
 export function purchasesTab(): Grid {
   return [
     ['Bought and replaced', '', '', '', '', '', '', ''],
-    ['Room', 'Item', 'Brand', 'Purchase Date', 'End Date', 'Expected Life', 'Status', 'Market Price'],
-    ['Laundry', 'Dryer', 'Brand A', '01/Mar/2012', '20/May/2020', '10', 'Died and replaced', ''],
-    ['Laundry', 'Dryer', 'Brand B', '20/May/2020', '', '10', '', '$1,200'],
-    ['Kitchen', 'Fridge', 'Brand C', '01/Jun/2015', '', '12', '', '$2,100'],
-    ['Kitchen', 'Dishwasher', 'Brand D', '15/Aug/2017', '', '10', '', '$1,100'],
-    ['Living room', 'TV', 'Brand E', '01/Nov/2013', '', '10', 'Moved to spare room', ''],
-    ['Bedroom', 'Bed', 'Brand F', '30/Apr/2022', '', '15', '', '$1,800'],
-    ['Office', 'Laptop', 'Brand G', '10/Jan/2021', '', '5', '', '$2,400'],
+    ['Room', 'Item', 'Brand', 'Purchase Date', 'End Date', 'Expected Life', 'Status', 'Market Price', 'Paid (NZD)', 'Replacement Cost (NZD)'],
+    ['Laundry', 'Dryer', 'Brand A', '01/Mar/2012', '20/May/2020', '10', 'Died and replaced', '', '$700', ''],
+    ['Laundry', 'Dryer', 'Brand B', '20/May/2020', '', '10', '', '$1,200', '$1,000', ''],
+    ['Kitchen', 'Fridge', 'Brand C', '01/Jun/2015', '', '12', '', '$2,100', '$1,800', '$2,300'],
+    ['Kitchen', 'Dishwasher', 'Brand D', '15/Aug/2017', '', '10', '', '$1,100', '$950', ''],
+    ['Living room', 'TV', 'Brand E', '01/Nov/2013', '', '10', 'Moved to spare room', '', '$1,500', ''],
+    ['Bedroom', 'Bed', 'Brand F', '30/Apr/2022', '', '15', '', '$1,800', '$1,600', ''],
+    ['Office', 'Laptop', 'Brand G', '10/Jan/2021', '', '5', '', '$2,400', '$2,200', ''],
   ];
 }
 
@@ -487,7 +487,7 @@ export function sampleConfig(): Grid {
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
     ['dataset', 'tax', '', 'Tax', 'A1:J40', '', '', '', '', '', 'Tax in IRD layout'],
-    ['dataset', 'assets', '', 'Purchases', 'A1:H40', '', '', '', '', '', 'Things owned'],
+    ['dataset', 'assets', '', 'Purchases', 'A1:J40', '', '', '', '', '', 'Things owned'],
     ['setting', 'partner_from', '', '', '', '', '', '', '', 'Mar/2027', ''],
     ['setting', 'partner_food', '', '', '', '', '', '', '', 'food', ''],
     ['balance', 'retirement', 'Retirement fund', '', '', '', '', 'locked', 'retirement_in', '', ''],
