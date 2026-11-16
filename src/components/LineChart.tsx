@@ -1,0 +1,74 @@
+import { useEffect, useRef, useState } from 'react';
+
+export interface Line {
+  key: string;
+  label: string;
+  values: number[];
+  colour: string;
+  dashed?: boolean;
+  bold?: boolean;
+}
+
+/** A small dependency-free line chart, drawn at its real width so text stays readable. */
+export function LineChart({ dates, lines, fmtY, height = 240, zero, label }: {
+  dates: string[];
+  lines: Line[];
+  fmtY: (n: number) => string;
+  height?: number;
+  /** Draw a stronger line at this value (e.g. 0 or 100). */
+  zero?: number;
+  label: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(360);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setW(Math.max(260, el.clientWidth)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  if (!dates.length || !lines.length) return null;
+  const padL = 52, padR = 12, padT = 10, padB = 24, H = height;
+  const all = lines.flatMap((l) => l.values.filter(Number.isFinite));
+  let lo = Math.min(...all, zero ?? Infinity), hi = Math.max(...all, zero ?? -Infinity);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const span = hi - lo;
+  lo -= span * 0.05; hi += span * 0.05;
+  const x = (i: number) => padL + ((W - padL - padR) * i) / Math.max(1, dates.length - 1);
+  const y = (v: number) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
+  const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
+  const years = dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr);
+  const path = (v: number[]) => v.map((n, i) => (Number.isFinite(n) ? `${i && Number.isFinite(v[i - 1]) ? 'L' : 'M'}${x(i).toFixed(1)},${y(n).toFixed(1)}` : '')).join('');
+  const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = Math.round(((e.clientX - r.left - padL) / (W - padL - padR)) * (dates.length - 1));
+    setHover(Math.max(0, Math.min(dates.length - 1, i)));
+  };
+  const at = hover ?? dates.length - 1;
+  return (
+    <div ref={box} className="linechart">
+      <svg width={W} height={H} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} style={{ stroke: 'var(--grid)' }} />
+            <text x={padL - 6} y={y(t) + 4} textAnchor="end" className="axis">{fmtY(t)}</text>
+          </g>
+        ))}
+        {zero != null && <line x1={padL} x2={W - padR} y1={y(zero)} y2={y(zero)} style={{ stroke: 'var(--muted)', strokeDasharray: '2 3' }} />}
+        {years.map(([yr, i]) => <text key={yr} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : 'middle'} className="axis">{yr}</text>)}
+        {lines.map((l) => (
+          <path key={l.key} d={path(l.values)} style={{ fill: 'none', stroke: l.colour, strokeWidth: l.bold ? 2.5 : 1.6, strokeDasharray: l.dashed ? '5 4' : undefined }} />
+        ))}
+        {hover != null && <line x1={x(at)} x2={x(at)} y1={padT} y2={H - padB} style={{ stroke: 'var(--muted)' }} />}
+      </svg>
+      <div className="legend">
+        <span className="muted small">{dates[at]}</span>
+        {lines.map((l) => (
+          <span key={l.key}><i style={{ background: l.colour }} />{l.label}: <strong>{Number.isFinite(l.values[at]) ? fmtY(l.values[at]) : '–'}</strong></span>
+        ))}
+      </div>
+    </div>
+  );
+}

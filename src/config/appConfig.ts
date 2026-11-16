@@ -94,6 +94,29 @@ export interface TaskDef {
   notes: string;
 }
 
+/** A block of cells read as a table (first row = column names), e.g. from the holdings workbook. */
+export interface DatasetDef {
+  key: string;
+  tab: string;
+  /** A1 range inside the tab, e.g. A2:AB80. */
+  range: string;
+  /** Setting that holds the other workbook's ID or link; blank = this sheet. */
+  workbook: string;
+}
+
+/** A column of the investment series drawn as a yardstick. Group "yardstick" = named, not drawn by default. */
+export interface BenchmarkDef {
+  key: string;
+  label: string;
+  group: string;
+}
+
+/** One step from a starting index to an ending one, worked out on yearly growth, e.g. "nz_mix - no_nz". */
+export interface GapStepDef {
+  label: string;
+  formula: string;
+}
+
 export interface AppConfig {
   settings: Record<string, string>;
   fields: Record<string, FieldDef>;
@@ -105,6 +128,9 @@ export interface AppConfig {
   bankCategories: BankCategoryDef[];
   merchants: MerchantRule[];
   tasks: TaskDef[];
+  datasets: DatasetDef[];
+  benchmarks: BenchmarkDef[];
+  gapSteps: GapStepDef[];
   /** Rows the parser could not use, with the reason. */
   problems: string[];
 }
@@ -122,7 +148,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
 
 export function emptyConfig(): AppConfig {
-  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], problems: [] };
+  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], datasets: [], benchmarks: [], gapSteps: [], problems: [] };
 }
 
 export function parseConfig(grid: Grid): AppConfig {
@@ -194,6 +220,23 @@ export function parseConfig(grid: Grid): AppConfig {
         cfg.tasks.push({ key, label: label || key, every, months, notes: cell(row, 'notes') });
         break;
       }
+      case 'dataset':
+        if (!cell(row, 'tab') || !/^[A-Z]+\d*:[A-Z]+\d*$/i.test(cell(row, 'header'))) {
+          cfg.problems.push(`${where}: dataset "${key}" needs a Tab and a range like A2:AB80 in Header.`);
+          return;
+        }
+        cfg.datasets.push({ key, tab: cell(row, 'tab'), range: cell(row, 'header').toUpperCase(), workbook: cell(row, 'value') });
+        break;
+      case 'benchmark':
+        cfg.benchmarks.push({ key, label: label || key, group: cell(row, 'group').toLowerCase() });
+        break;
+      case 'gapstep':
+        if (!cell(row, 'formula')) {
+          cfg.problems.push(`${where}: gap step "${key}" needs a Formula.`);
+          return;
+        }
+        cfg.gapSteps.push({ label: label || key, formula: cell(row, 'formula') });
+        break;
       case 'balance':
         cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase() });
         break;

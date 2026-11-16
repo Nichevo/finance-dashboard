@@ -186,3 +186,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .status-list .check { align-items: flex-start; min-height: 0; }
 .status-list li.ok .check span { color: var(--muted); }
 .tag { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--field); border-radius: 6px; padding: 0 5px; margin-left: 4px; }
+.linechart { width: 100%; margin-top: 8px; }
+.linechart svg { display: block; touch-action: pan-y; }
+.linechart .axis { font-size: 11px; fill: var(--muted); }
+.bars-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; max-width: 760px; }
+.bars-list li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 2fr) auto; gap: 10px; align-items: center; }
+.bars-list .name { min-width: 0; overflow-wrap: break-word; }
+.bars-list .name small { display: block; color: var(--muted); font-size: 11px; }
+.bar-track { position: relative; height: 12px; background: var(--grid); border-radius: 6px; overflow: hidden; }
+.bar-fill { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+.bar-mid { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+.steps { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; max-width: 640px; }
+.steps li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--grid); }
+.steps li.bold { font-weight: 600; }

@@ -6,6 +6,7 @@
  */
 import type { AppConfig } from '../config/appConfig';
 import { CONFIG_RANGE, headerRow, parseConfig } from '../config/appConfig';
+import { parseSpreadsheetId } from '../google/sheets';
 import { indexToCol, quoteTab } from './a1';
 import type { SheetSource } from './source';
 
@@ -19,7 +20,12 @@ export interface SheetData {
   found: Record<string, string>;
   /** Fields that could not be found. */
   missing: { key: string; reason: string }[];
+  /** Dataset key -> its cells, row by row (first row = column names). */
+  datasets: Record<string, string[][]>;
 }
+
+/** Opens another workbook (for datasets kept outside the main sheet). */
+export type OpenWorkbook = (spreadsheetId: string) => SheetSource;
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -33,7 +39,7 @@ export function findHeader(headers: string[], header: string, occurrence = 1): n
   return -1;
 }
 
-export async function loadSheet(source: SheetSource, now: () => Date = () => new Date()): Promise<SheetData> {
+export async function loadSheet(source: SheetSource, now: () => Date = () => new Date(), open?: OpenWorkbook): Promise<SheetData> {
   const [cfgGrid] = await source.batchGet([CONFIG_RANGE], 'ROWS');
   const config = parseConfig(cfgGrid);
   const fields = Object.values(config.fields);
@@ -76,5 +82,34 @@ export async function loadSheet(source: SheetSource, now: () => Date = () => new
     columns[l.key] = colGrids[i][0] ?? [];
     found[l.key] = `${quoteTab(l.tab)}!${l.col}`;
   });
-  return { loadedAt: now().toISOString(), config, columns, found, missing };
+  const datasets = await loadDatasets(source, config, missing, open);
+  return { loadedAt: now().toISOString(), config, columns, found, missing, datasets };
+}
+
+async function loadDatasets(main: SheetSource, config: AppConfig, missing: SheetData['missing'], open?: OpenWorkbook) {
+  const out: Record<string, string[][]> = {};
+  const groups = new Map<string, typeof config.datasets>();
+  for (const d of config.datasets) groups.set(d.workbook, [...(groups.get(d.workbook) ?? []), d]);
+  for (const [workbook, defs] of groups) {
+    let src: SheetSource | null = main;
+    if (workbook) {
+      const id = parseSpreadsheetId(config.settings[workbook] ?? '');
+      src = id && open ? open(id) : null;
+      if (!src) {
+        for (const d of defs) missing.push({ key: d.key, reason: `setting "${workbook}" doesn't hold a sheet link or ID` });
+        continue;
+      }
+    }
+    try {
+      const grids = await src.batchGet(defs.map((d) => `${quoteTab(d.tab)}!${d.range}`), 'ROWS');
+      defs.forEach((d, i) => {
+        if (grids[i].length) out[d.key] = grids[i];
+        else missing.push({ key: d.key, reason: `nothing in ${d.tab}!${d.range} (check the tab name and range)` });
+      });
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      for (const d of defs) missing.push({ key: d.key, reason: `couldn't read the other workbook: ${why}` });
+    }
+  }
+  return out;
 }

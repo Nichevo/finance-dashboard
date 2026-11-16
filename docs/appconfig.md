@@ -34,6 +34,11 @@ Key and Value.
 | `day_to_day_budget` | Monthly plan to compare day-to-day spending with | none |
 | `currency`, `locale` | Number formatting, e.g. `NZD`, `en-NZ` | `USD`, device |
 | `small_band` | Breakdown bands smaller than this are hidden | 5 |
+| `holdings_spreadsheet_id` | ID of the separate investments workbook (read-only, same Google sign-in). Named by `dataset` rows. | none |
+| `gap_from`, `gap_to` | Series columns whose yearly growth the Investments "where the gap comes from" steps start and end at | none |
+| `overseas_classes` | Comma list of asset classes counted as overseas for the currency note | common share classes |
+| `home_currency_exposure` | Currency-exposure value that counts as hedged | `currency` |
+| `gaps_adjust_categories` | Comma list of world-gap categories the "Adjustment" row is spread over when it is included | none |
 
 ### `field`
 
@@ -117,6 +122,32 @@ A reminder shown on the Status screen (More → Status and checklist) in the mon
 Ticks are kept on each device, per month. The Status screen also checks on its own whether
 each bank table has rows for last month, whether month and year rows exist for this year
 (and next year from October), and which bank categories aren't linked by a `bankcat` row.
+
+### `dataset`
+
+A block of cells the Investments screen reads from another workbook.
+
+- **Key**: which data it is: `series` (monthly index columns, first column the date),
+  `funds` (growth of 100 per fund, same dates), `subjects` (picker list: id, label, group,
+  method, show), `holdings` (platform, holding, value, value date, asset class, currency
+  exposure), `returns12m` (12-month return by holding; a last text-only row becomes the note)
+  or `gaps` (category, kind Sector/Region/Adjustment, your $, your %, market %, gap).
+- **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
+  holds column names.
+- **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.
+
+A dataset that can't be read is listed under missing on the Status screen.
+
+### `benchmark`
+
+A series column to compare against. **Key** is the column name, **Label** the name shown.
+Group `yardstick` means the label is used for naming only and no line is offered in the picker.
+
+### `gapstep`
+
+One step between `gap_from` and `gap_to`. **Label** is shown; **Formula** uses series column
+names joined by `+` and `-`, each meaning that column's yearly growth,
+e.g. `mix_without_local - global_shares`. Add a last step ending at `gap_to` so the steps add up.
 
 ## Formulas
 
