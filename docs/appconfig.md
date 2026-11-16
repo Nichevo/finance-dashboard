@@ -231,6 +231,23 @@ Tap a line to drill down: its detail columns (fields whose Parent is the line's 
 category whose formula starts with it), each with its own goal where the goal row has one,
 then month by month and the merchants from the bank tables.
 
+### `csp`
+
+A line of the conscious spending plan (Spending → Conscious spending).
+
+| Column | Meaning |
+|---|---|
+| Key | A short id |
+| Label | The line's name, e.g. `Rent / Mortgage` |
+| Parent | Which spending total it comes out of: `need`, `want`, or blank for money that isn't spending (investing, mortgage principal) |
+| Group | The section: `fixed`, `invest`, `savings` or `guiltfree` |
+| Formula | Fields added up, e.g. `shelter - principal - house_contrib` |
+
+Needs not on any line show as Miscellaneous in fixed costs; wants not on any line (and any gap to `expenses_total`)
+show as guilt-free spending, so the sections always add up. Use detail fields (ones with a Group code) in formulas,
+so the leftover lists don't repeat them. Income is the `source` rows; the optional `csp_gross` setting names a gross
+pay field. Without any `csp` rows, each needs/wants bucket is a line.
+
 ### `benchmark`
 
 A series column to compare against. **Key** is the column name, **Label** the name shown.

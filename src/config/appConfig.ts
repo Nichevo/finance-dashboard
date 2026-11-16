@@ -119,6 +119,21 @@ export interface GapStepDef {
   formula: string;
 }
 
+/**
+ * A line of the conscious spending plan: a formula over fields in one section.
+ * Pool says which spending total it comes out of (need or want), so whatever
+ * isn't on a line still shows up (as Miscellaneous or guilt-free spending).
+ * Blank pool = not part of total spending (investing, mortgage principal).
+ */
+export interface CspLineDef {
+  key: string;
+  label: string;
+  /** fixed, invest, savings or guiltfree. */
+  group: string;
+  pool: '' | 'need' | 'want';
+  formula: string;
+}
+
 /** A line on "This year against your targets": a formula over fields, read on the goals rows too. */
 export interface TargetDef {
   key: string;
@@ -143,6 +158,7 @@ export interface AppConfig {
   benchmarks: BenchmarkDef[];
   gapSteps: GapStepDef[];
   targets: TargetDef[];
+  csp: CspLineDef[];
   /** Rows the parser could not use, with the reason. */
   problems: string[];
 }
@@ -160,7 +176,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
 
 export function emptyConfig(): AppConfig {
-  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], datasets: [], benchmarks: [], gapSteps: [], targets: [], problems: [] };
+  return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], datasets: [], benchmarks: [], gapSteps: [], targets: [], csp: [], problems: [] };
 }
 
 export function parseConfig(grid: Grid): AppConfig {
@@ -252,6 +268,17 @@ export function parseConfig(grid: Grid): AppConfig {
       case 'target':
         cfg.targets.push({ key, label, formula: cell(row, 'formula') || key, more: /^(more|income|save|saving)/.test(cell(row, 'group').toLowerCase()) });
         break;
+      case 'csp': {
+        const pool = cell(row, 'parent').toLowerCase();
+        cfg.csp.push({
+          key,
+          label: label || key,
+          group: cell(row, 'group').toLowerCase().replace(/[\s-]+/g, ''),
+          pool: pool.startsWith('n') ? 'need' : pool.startsWith('w') ? 'want' : '',
+          formula: cell(row, 'formula') || key,
+        });
+        break;
+      }
       case 'balance':
         cfg.balances.push({ key, label, group: cell(row, 'group').toLowerCase(), added: cell(row, 'formula') });
         break;
