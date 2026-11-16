@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // Changes with every build, so an offline copy saved by an older version of
+  // the app (whose settings-tab parsing may differ) is dropped, not shown.
+  define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
   plugins: [
     react(),
     VitePWA({
