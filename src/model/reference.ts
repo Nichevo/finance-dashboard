@@ -1,7 +1,7 @@
 /**
  * Reference figures kept in a tab of the sheet (dataset "reference"): rows
  * with Key, Figure, Value, As at, Source and Group columns. The app reads a few
- * of them by key (CPI by year, KiwiSaver payroll rate, pension ages, stress
+ * of them by key (CPI by year, payroll contribution rate, pension ages, stress
  * figures) and shows them all in More.
  */
 import { toNumber } from '../data/types';
