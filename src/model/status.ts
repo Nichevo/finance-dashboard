@@ -164,7 +164,7 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Future: job loss', state: 'done', detail: 'Redundancy pay, safe points, spending options and every job-loss age.' },
   { title: 'Spending: against budget', state: 'done', detail: "This year against your targets, spending against the plan's model, and spending against what the investments could pay." },
   { title: 'Investments: returns over time', state: 'done', detail: 'Yearly returns, worst fall and recovery, and returns by platform.' },
-  { title: 'Future: plan check', state: 'next', detail: "The yearly plan with one assumption changed at a time, and when the money runs out under each." },
+  { title: 'Future: plan check', state: 'done', detail: "The yearly plan with one assumption changed at a time, and when the money runs out under each." },
   { title: 'Reference figures', state: 'later', detail: 'Comparison figures from a tab in the sheet.' },
   { title: 'Partner, home assets and method notes', state: 'later', detail: 'Extra sections in More.' },
 ];
