@@ -8,6 +8,7 @@
  */
 import type { AppConfig } from '../config/appConfig';
 import { evalFormula } from './formula';
+import type { Txn } from './merchants';
 
 export type FlowGroup = 'need' | 'want' | 'mixed' | 'income' | 'hub' | 'saving' | 'spending' | 'neutral';
 
@@ -62,8 +63,13 @@ function groupOf(code: string, fallback: FlowGroup): FlowGroup {
 }
 
 export interface FlowOptions {
-  /** Add a fifth column that splits each category into its sheet columns. */
-  details?: boolean;
+  /** Add a fifth column that splits each category into its sheet columns, or into merchants. */
+  details?: boolean | 'merchants';
+  /** For merchants: the bank transactions and which of them fall in the period. */
+  txns?: Txn[];
+  inPeriod?: (t: Txn) => boolean;
+  /** Merchants shown per category before the rest are grouped (default 6). */
+  top?: number;
 }
 
 export function categoryValues(cfg: AppConfig, get: (key: string) => number): { key: string; label: string; value: number; group: FlowGroup }[] {
@@ -138,7 +144,25 @@ export function buildFlow(cfg: AppConfig, get: (key: string) => number, opts: Fl
   ];
 
   const detailNodes: FlowNode[] = [];
-  if (opts.details) {
+  if (opts.details === 'merchants') {
+    const top = opts.top ?? 6;
+    const inPeriod = opts.inPeriod ?? (() => false);
+    for (const cat of catNodes) {
+      const by = new Map<string, number>();
+      for (const t of opts.txns ?? []) if (t.category === cat.category && inPeriod(t)) by.set(t.merchant, (by.get(t.merchant) ?? 0) + t.amount);
+      const all = [...by.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+      const sum = all.reduce((s, [, v]) => s + v, 0);
+      const scale = sum > cat.value ? cat.value / sum : 1;
+      const shown = all.slice(0, top).map(([name, v]) => ({ id: `mer:${cat.category}:${name}`, label: name, value: v * scale }));
+      const rest = cat.value - shown.reduce((s, m) => s + m.value, 0);
+      if (rest >= Math.max(small, 0.5)) shown.push({ id: `mer:${cat.category}:_other`, label: shown.length ? `Other ${cat.label.toLowerCase()}` : `${cat.label} (no bank detail)`, value: rest });
+      for (const m of shown) {
+        if (m.value < small) continue;
+        detailNodes.push({ ...m, col: 4, group: cat.group, category: cat.category });
+        links.push({ from: cat.id, to: m.id, value: m.value });
+      }
+    }
+  } else if (opts.details) {
     const fields = Object.values(cfg.fields);
     for (const cat of catNodes) {
       const parts = fields
@@ -172,4 +196,11 @@ export function buildFlow(cfg: AppConfig, get: (key: string) => number, opts: Fl
       expenses,
     },
   };
+}
+
+/** Just the spending side of a flow: spending, its categories and their breakdown. */
+export function spendingOnly(flow: Flow): Flow {
+  const nodes = flow.nodes.filter((n) => n.id === 'use:spending' || n.col >= 3);
+  const ids = new Set(nodes.map((n) => n.id));
+  return { nodes, links: flow.links.filter((l) => ids.has(l.from) && ids.has(l.to)), totals: flow.totals };
 }

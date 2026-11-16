@@ -7,12 +7,12 @@
  * investments could pay, 12-month average) and "spend_grid" (a target column
  * and projected income by age).
  */
-import type { AppConfig, TargetDef } from '../config/appConfig';
+import type { AppConfig, FieldDef, TargetDef } from '../config/appConfig';
 import type { Ledger } from '../data/ledger';
 import { monthIndex, monthRows, parseMonthLabel, sumGetter } from '../data/ledger';
 import { toNumber } from '../data/types';
 import type { Plan } from './future';
-import { evalFormula, formulaKeys } from './formula';
+import { evalFormula, formulaKeys, parseFormula } from './formula';
 
 type Grid = string[][];
 
@@ -259,4 +259,110 @@ export function spendVsIncome(track: Grid | undefined, grid: Grid | undefined, c
     needed: (avg * 12) / rate,
     neededTarget: target != null ? (target * 12) / rate : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Detail for one target line: the sheet columns inside it and its months
+
+export interface TargetPart {
+  /** Field key, or '' for the rest of the line not in any listed column. */
+  key: string;
+  label: string;
+  /** The column's own goal for the year, when the goal row has one. */
+  goal: number | null;
+  /** Actual months so far this year. */
+  actual: number;
+  /** The year row: actual months plus the forecast. */
+  outlook: number;
+  /** Last year's year row. */
+  lastYear: number;
+  /** True when there is more below this column (its own columns). */
+  more: boolean;
+}
+
+export interface TargetMonth {
+  month: number;
+  value: number;
+  actual: boolean;
+}
+
+export interface TargetDetail {
+  parts: TargetPart[];
+  months: TargetMonth[];
+  lastYear: number;
+}
+
+/** Detail columns under a field: those whose Parent is the field, or a category whose formula starts with it. */
+export function childFields(cfg: AppConfig, key: string): FieldDef[] {
+  const cats = new Set([key]);
+  for (const c of cfg.categories) {
+    try {
+      if (parseFormula(c.formula)[0]?.key === key) cats.add(c.key);
+    } catch {
+      /* unreadable formula: skip */
+    }
+  }
+  return Object.values(cfg.fields).filter((f) => f.parent && cats.has(f.parent) && f.key !== key);
+}
+
+/** The columns a formula is made of, signed: a single field opens into its detail columns. */
+export function partKeys(cfg: AppConfig, formula: string): { key: string; sign: 1 | -1 }[] {
+  let terms;
+  try {
+    terms = parseFormula(formula).filter((t) => t.key);
+  } catch {
+    return [];
+  }
+  const out: { key: string; sign: 1 | -1 }[] = [];
+  for (const t of terms) {
+    const kids = childFields(cfg, t.key!);
+    if (kids.length) for (const k of kids) out.push({ key: k.key, sign: t.sign });
+    else if (terms.length > 1) out.push({ key: t.key!, sign: t.sign });
+  }
+  return out;
+}
+
+/** One target line (or column) for a year: its parts with their own goals, and month by month. */
+export function targetDetail(ledger: Ledger, year: number, formula: string): TargetDetail {
+  const cfg = ledger.data.config;
+  const last = ledger.lastActual;
+  const months = !last || last.year < year ? 0 : last.year > year ? 12 : last.month;
+  const sumActual = sumGetter(ledger, months ? monthRows(ledger, monthIndex(year, 1), monthIndex(year, months)) : []);
+  const yr = ledger.yearRow(year), prev = ledger.yearRow(year - 1), goal = ledger.goalRow(year);
+  const at = (row: number | undefined) => (k: string) => (row == null ? 0 : ledger.num(k, row));
+  const value = (f: string, get: (k: string) => number) => {
+    try {
+      return evalFormula(f, get);
+    } catch {
+      return 0;
+    }
+  };
+
+  const parts: TargetPart[] = partKeys(cfg, formula).map(({ key, sign }) => ({
+    key,
+    label: cfg.fields[key]?.label ?? key,
+    goal: goal && ledger.text(key, goal.row) !== '' ? sign * ledger.num(key, goal.row) : null,
+    actual: sign * sumActual(key),
+    outlook: sign * at(yr?.row)(key),
+    lastYear: sign * at(prev?.row)(key),
+    more: childFields(cfg, key).length > 0 || cfg.bankCategories.some((b) => b.column === key),
+  }));
+  if (parts.length) {
+    const whole = { actual: value(formula, sumActual), outlook: value(formula, at(yr?.row)), lastYear: value(formula, at(prev?.row)) };
+    const rest = {
+      actual: whole.actual - parts.reduce((s, p) => s + p.actual, 0),
+      outlook: whole.outlook - parts.reduce((s, p) => s + p.outlook, 0),
+      lastYear: whole.lastYear - parts.reduce((s, p) => s + p.lastYear, 0),
+    };
+    if (Math.abs(rest.actual) >= 1 || Math.abs(rest.outlook) >= 1 || Math.abs(rest.lastYear) >= 1) {
+      parts.push({ key: '', label: 'Not in a listed column', goal: null, ...rest, more: false });
+    }
+  }
+
+  const list: TargetMonth[] = [];
+  for (let m = 1; m <= 12; m++) {
+    const r = ledger.monthRow(year, m);
+    if (r) list.push({ month: m, value: value(formula, at(r.row)), actual: m <= months });
+  }
+  return { parts, months: list, lastYear: value(formula, at(prev?.row)) };
 }
