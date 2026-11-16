@@ -197,6 +197,15 @@ A block of cells the Investments screen reads from another workbook.
   with spending, what the investments could pay and the 12-month average (see `track_columns`;
   signs don't matter). `spend_grid`: a monthly target column and columns headed by an age
   (e.g. `55`) holding the projected monthly investment income at that age.
+  `tax` (More → Tax): a tax-tracking tab whose first row is the header row, one row per item
+  (a dividend, an interest or fund statement, a receipt…) with the tax year (named by the year it
+  ends), a name, a kind and an optional date, plus one summary row per year. Settings:
+  `tax_columns` (`year=…; date=…; kind=…; name=…; document=…`, by header or by column letter
+  counted from the range's first column), `tax_summary_name` (the name on each year's summary row),
+  `tax_groups` (`Type=income column/tax column, …`; `A|B` takes the first filled column; a row
+  whose kind matches a type, e.g. PIE, uses that type; otherwise the first type with an amount)
+  and `tax_summary` (`Label=column; …`, the summary lines shown year by year). What is "still to
+  collect" is everything with figures last tax year, matched by name and kind.
 - **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
   holds column names.
 - **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.
