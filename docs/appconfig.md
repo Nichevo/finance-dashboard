@@ -107,6 +107,8 @@ Spending not in any category shows as "Other spending".
 ### `bucket`
 
 Needs/wants totals for the trends screen: Key, Label, Formula, Group (the code).
+Detail `field` rows with the same code in their Group column are the columns inside that
+part, so Spending can drill from a part (e.g. wants, one-off) to its columns and merchants.
 
 ### `balance`
 
@@ -208,6 +210,9 @@ the goal row for the year (the 4-digit rows under the `goals_marker` row), on th
 so far, and on the year row for the outlook. Lines whose goal cells are blank are left out.
 **Group** `more` marks income and saving lines, where coming in under is the miss.
 Without any `target` rows the app uses total income, spending, investing and each category.
+Tap a line to drill down: its detail columns (fields whose Parent is the line's field, or a
+category whose formula starts with it), each with its own goal where the goal row has one,
+then month by month and the merchants from the bank tables.
 
 ### `benchmark`
 

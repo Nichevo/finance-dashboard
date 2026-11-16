@@ -15,7 +15,7 @@ const GROUP_VAR: Record<FlowGroup, string> = {
   spending: 'var(--spend)',
   neutral: 'var(--muted)',
 };
-const CATEGORY_COLOURS = ['#0F6E8C', '#C27C0E', '#2F855A', '#8B5CF6', '#B42318', '#0E7490', '#A16207', '#4D7C0F', '#BE185D', '#475569'];
+export const CATEGORY_COLOURS = ['#0F6E8C', '#C27C0E', '#2F855A', '#8B5CF6', '#B42318', '#0E7490', '#A16207', '#4D7C0F', '#BE185D', '#475569'];
 
 interface Props {
   flow: Flow;

@@ -10,7 +10,7 @@ export interface Line {
 }
 
 /** A small dependency-free line chart, drawn at its real width so text stays readable. */
-export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery }: {
+export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick }: {
   dates: string[];
   lines: Line[];
   fmtY: (n: number) => string;
@@ -21,6 +21,8 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   /** For non-date x values (e.g. ages): how to show one, and label every nth. */
   xFormat?: (d: string) => string;
   xEvery?: number;
+  /** With xEvery: the axis label for an x value (default the value itself). */
+  xTick?: (d: string) => string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(360);
@@ -42,9 +44,11 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   const x = (i: number) => padL + ((W - padL - padR) * i) / Math.max(1, dates.length - 1);
   const y = (v: number) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
   const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
-  const years = xEvery
-    ? dates.map((d, i) => [d, i] as const).filter(([, i]) => i % xEvery === 0)
-    : dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr);
+  const years = (xEvery
+    ? dates.map((d, i) => [xTick ? xTick(d) : d, i] as const).filter(([, i]) => i % xEvery === 0)
+    : dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr))
+    // Drop a label that would sit on top of the one before it (e.g. a part year at the start).
+    .filter(([, i], k, a) => k === a.length - 1 || x(a[k + 1][1]) - x(i) >= 34);
   const path = (v: number[]) => v.map((n, i) => (Number.isFinite(n) ? `${i && Number.isFinite(v[i - 1]) ? 'L' : 'M'}${x(i).toFixed(1)},${y(n).toFixed(1)}` : '')).join('');
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();

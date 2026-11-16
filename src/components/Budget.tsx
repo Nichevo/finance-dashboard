@@ -1,9 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES } from '../data/ledger';
 import type { Fmt } from '../format';
-import type { ModelCompare, SpendVsIncome, Targets } from '../model/budget';
-import { modelCompare, spendVsIncome, targets } from '../model/budget';
+import type { ModelCompare, SpendVsIncome, TargetLine, Targets } from '../model/budget';
+import { modelCompare, spendVsIncome, targetDetail, targetDefs, targets } from '../model/budget';
+import type { Txn } from '../model/merchants';
+import { merchantTrends } from '../model/spending';
 import { readPlan } from '../model/future';
 import { Table, Tile } from './investUi';
 import { LineChart } from './LineChart';
@@ -20,7 +22,7 @@ function Mini({ value, max, colour = 'var(--accent)' }: { value: number; max: nu
 }
 
 /** Spending against budget: this year's targets, the plan's spending model, and what the investments could pay. */
-export function Budget({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
+export function Budget({ ledger, txns, fmt }: { ledger: Ledger; txns: Txn[]; fmt: Fmt }) {
   const data = ledger.data;
   const cfg = data.config;
   const year = ledger.lastActual?.year ?? new Date().getFullYear();
@@ -37,7 +39,7 @@ export function Budget({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
         ))}
       </nav>
       {t && t.lines.length
-        ? <TargetsCard t={t} fmt={fmt} />
+        ? <TargetsCard t={t} ledger={ledger} txns={txns} fmt={fmt} />
         : <Missing id="bud-targets" title={`${year} against your targets`} text={`No goal row for ${year} was found. Put yearly goals under the "${cfg.settings.goals_marker}" row of the plan tab, one row per year.`} />}
       {model
         ? <ModelCard m={model} fmt={fmt} />
@@ -60,31 +62,154 @@ function Missing({ id, title, text }: { id: string; title: string; text: string 
 
 const signed = (fmt: Fmt, n: number) => `${n > 0 ? '+' : ''}${fmt.short(n)}`;
 
-function TargetsCard({ t, fmt }: { t: Targets; fmt: Fmt }) {
+interface Crumb { formula: string; label: string; goal: number | null }
+
+function TargetsCard({ t, ledger, txns, fmt }: { t: Targets; ledger: Ledger; txns: Txn[]; fmt: Fmt }) {
+  const [path, setPath] = useState<Crumb[]>([]);
   const off = t.lines.filter((l) => l.off && l.bad).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
   const through = t.months ? `${MONTH_NAMES[t.months - 1]}` : null;
+  const defs = targetDefs(ledger.data.config);
+  const open = (l: TargetLine) => setPath([{ formula: defs.find((d) => d.key === l.key)?.formula ?? l.key, label: l.label, goal: l.target }]);
+  const at = path[path.length - 1];
   return (
     <section className="card" id="bud-targets">
       <h2>{t.year} against your targets</h2>
-      <p className="lead">
-        {off.length
-          ? <>Furthest off for the year: {off.slice(0, 3).map((l, i) => <span key={l.key}>{i ? ', ' : ''}<strong className="bad">{l.label} {signed(fmt, l.diff)}</strong></span>)}.</>
-          : <>Everything is on track for the year, within 15% or $500 of its target.</>}
-      </p>
-      <Table
-        head={['', 'Target', through ? `To ${through.slice(0, 3)}` : 'So far', 'Pace', 'Year outlook', 'vs target']}
-        rows={t.lines.map((l) => ({
-          key: l.key,
-          bold: l.off,
-          cells: [l.label, fmt.money(l.target), fmt.money(l.actual), fmt.money(l.pace), fmt.money(l.outlook), signed(fmt, l.diff)],
-          tones: [undefined, undefined, undefined, undefined, undefined, l.off ? (l.bad ? 'bad' : 'good') : undefined],
-        }))}
-      />
-      <p className="muted small">
-        Pace is the target spread evenly over the {t.months} month{t.months === 1 ? '' : 's'} that are in. The outlook is the year row: actual months plus the forecast.
-        Lines more than 15% and $500 off are in bold; red means over on spending or under on income and saving.
-      </p>
+      <nav className="crumbs" aria-label="Drill-down">
+        <button className="link-btn" disabled={!at} onClick={() => setPath([])}>All targets</button>
+        {path.map((c, i) => (
+          <span key={i}> › <button className="link-btn" disabled={i === path.length - 1} onClick={() => setPath(path.slice(0, i + 1))}>{c.label}</button></span>
+        ))}
+      </nav>
+      {at ? (
+        <TargetDetailView
+          key={path.length}
+          crumb={at}
+          year={t.year}
+          monthsIn={t.months}
+          ledger={ledger}
+          txns={txns}
+          fmt={fmt}
+          onOpen={(c) => setPath([...path, c])}
+        />
+      ) : (
+        <>
+          <p className="lead">
+            {off.length
+              ? <>Furthest off for the year: {off.slice(0, 3).map((l, i) => <span key={l.key}>{i ? ', ' : ''}<strong className="bad">{l.label} {signed(fmt, l.diff)}</strong></span>)}.</>
+              : <>Everything is on track for the year, within 15% or $500 of its target.</>}
+          </p>
+          <Table
+            head={['', 'Target', through ? `To ${through.slice(0, 3)}` : 'So far', 'Pace', 'Year outlook', 'vs target']}
+            rows={t.lines.map((l) => ({
+              key: l.key,
+              bold: l.off,
+              cells: [<button key="b" className="link-btn" onClick={() => open(l)}>{l.label}</button>, fmt.money(l.target), fmt.money(l.actual), fmt.money(l.pace), fmt.money(l.outlook), signed(fmt, l.diff)],
+              tones: [undefined, undefined, undefined, undefined, undefined, l.off ? (l.bad ? 'bad' : 'good') : undefined],
+            }))}
+          />
+          <p className="muted small">
+            Tap a line to see its columns, month by month, and down to merchants.
+            {' '}Pace is the target spread evenly over the {t.months} month{t.months === 1 ? '' : 's'} that are in. The outlook is the year row: actual months plus the forecast.
+            Lines more than 15% and $500 off are in bold; red means over on spending or under on income and saving.
+          </p>
+        </>
+      )}
     </section>
+  );
+}
+
+const MON = (m: number) => MONTH_NAMES[m - 1].slice(0, 3);
+
+/** One line or column: running total against the goal, its columns, months and merchants. */
+function TargetDetailView({ crumb, year, monthsIn, ledger, txns, fmt, onOpen }: {
+  crumb: Crumb;
+  year: number;
+  monthsIn: number;
+  ledger: Ledger;
+  txns: Txn[];
+  fmt: Fmt;
+  onOpen: (c: Crumb) => void;
+}) {
+  const d = useMemo(() => targetDetail(ledger, year, crumb.formula), [ledger, year, crumb.formula]);
+  const outlook = d.months.reduce((s, m) => s + m.value, 0);
+  const soFar = d.months.filter((m) => m.actual).reduce((s, m) => s + m.value, 0);
+  const goal = crumb.goal;
+  // Merchants for a single sheet column with bank categories linked.
+  const column = /^[A-Za-z_][\w.:]*$/.test(crumb.formula) ? crumb.formula : '';
+  const merchants = useMemo(() => {
+    if (!column || !ledger.data.config.bankCategories.some((b) => b.column === column)) return [];
+    const upTo = monthsIn || 12;
+    return merchantTrends(txns.filter((x) => (x.year === year || x.year === year - 1) && x.month <= upTo), column);
+  }, [column, ledger, txns, year, monthsIn]);
+
+  let run = 0;
+  const cum = d.months.map((m) => (run += m.value));
+  const lastActualIdx = d.months.reduce((i, m, k) => (m.actual ? k : i), -1);
+  const dates = d.months.map((m) => `${year}-${String(m.month).padStart(2, '0')}`);
+  const lines = [
+    { key: 'act', label: 'Actual', values: cum.map((v, i) => (i <= lastActualIdx ? v : NaN)), colour: 'var(--accent)', bold: true },
+    ...(lastActualIdx < d.months.length - 1 ? [{ key: 'fc', label: 'Forecast', values: cum.map((v, i) => (i >= Math.max(0, lastActualIdx) ? v : NaN)), colour: 'var(--accent)', dashed: true }] : []),
+    ...(goal != null ? [{ key: 'goal', label: 'Goal pace', values: d.months.map((m) => (goal * m.month) / 12), colour: 'var(--muted)', dashed: true }] : []),
+    { key: 'ly', label: `${year - 1} pace`, values: d.months.map((m) => (d.lastYear * m.month) / 12), colour: 'var(--want)', dashed: true },
+  ];
+  const diff = goal != null ? outlook - goal : null;
+  const yy = (y: number) => `'${String(y).slice(2)}`;
+
+  return (
+    <>
+      <p className="lead">
+        {crumb.label}: <strong>{fmt.money(outlook)}</strong> for {year}
+        {goal != null ? <> against a goal of {fmt.money(goal)} (<span className={diff! > 0 ? 'bad' : 'good'}>{signed(fmt, diff!)}</span>)</> : <>; no goal of its own</>}
+        {monthsIn > 0 && monthsIn < 12 && <>, with {fmt.money(soFar)} spent to {MON(monthsIn)}</>}. In {year - 1} it was {fmt.money(d.lastYear)}.
+      </p>
+      {d.months.length > 0 && (
+        <LineChart dates={dates} lines={lines} fmtY={fmt.short} height={200} xEvery={2} xTick={(x) => MON(Number(x.slice(5)))} xFormat={(x) => `${MON(Number(x.slice(5)))} ${x.slice(0, 4)}`} label={`Running total for ${crumb.label} through ${year}`} />
+      )}
+
+      {d.parts.length > 0 && (
+        <>
+          <h3>Columns</h3>
+          <Table
+            head={['', 'Goal', monthsIn && monthsIn < 12 ? `To ${MON(monthsIn)}` : 'So far', 'Outlook', 'vs goal', String(year - 1)]}
+            rows={[...d.parts].sort((a, b) => Math.abs(b.outlook) - Math.abs(a.outlook)).map((p, i) => {
+              const off = p.goal != null ? p.outlook - p.goal : null;
+              return {
+                key: p.key || `rest-${i}`,
+                cells: [
+                  p.key ? <button key="b" className="link-btn" onClick={() => onOpen({ formula: p.key, label: p.label, goal: p.goal })}>{p.label}</button> : <span key="r" className="muted">{p.label}</span>,
+                  p.goal != null ? fmt.money(p.goal) : '–',
+                  fmt.money(p.actual),
+                  fmt.money(p.outlook),
+                  off != null ? signed(fmt, off) : '',
+                  fmt.money(p.lastYear),
+                ],
+                tones: [undefined, undefined, undefined, undefined, off == null || Math.abs(off) < 1 ? undefined : off > 0 ? 'bad' : 'good'],
+              };
+            })}
+          />
+        </>
+      )}
+
+      {merchants.length > 0 && (
+        <>
+          <h3>Merchants, {monthsIn && monthsIn < 12 ? `Jan to ${MON(monthsIn)}` : 'whole year'}</h3>
+          <Table
+            head={['', String(year), String(year - 1)]}
+            rows={merchants.map((m, i) => ({ key: `${m.label}-${i}`, cells: [m.label, m.byYear[year] ? fmt.money(m.byYear[year]) : '–', m.byYear[year - 1] ? fmt.money(m.byYear[year - 1]) : '–'] }))}
+          />
+        </>
+      )}
+      {column && !merchants.length && !d.parts.length && <p className="muted small">This column has no bank categories linked, so there are no merchants to show.</p>}
+
+      <details className="months">
+        <summary>Month by month</summary>
+        <Table
+          head={['Month', String(year), '']}
+          rows={d.months.map((m) => ({ key: String(m.month), cells: [MON(m.month), fmt.money(m.value), <span key="k" className="muted small">{m.actual ? 'actual' : 'forecast'}</span>] }))}
+        />
+      </details>
+      <p className="muted small">Running totals from the plan tab's month rows. Goal pace spreads the goal evenly over the year; {yy(year - 1)} pace does the same with last year's total.</p>
+    </>
   );
 }
 

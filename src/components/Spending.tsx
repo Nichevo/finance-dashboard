@@ -21,7 +21,7 @@ export function Spending({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
         <button role="tab" aria-selected={view === 'years'} aria-pressed={view === 'years'} onClick={() => setView('years')}>Needs, wants and trends</button>
         <button role="tab" aria-selected={view === 'budget'} aria-pressed={view === 'budget'} onClick={() => setView('budget')}>Against budget</button>
       </div>
-      {view === 'flow' ? <MoneyFlow ledger={ledger} fmt={fmt} txns={txns} /> : view === 'years' ? <Trends ledger={ledger} txns={txns} fmt={fmt} /> : <Budget ledger={ledger} fmt={fmt} />}
+      {view === 'flow' ? <MoneyFlow ledger={ledger} fmt={fmt} txns={txns} /> : view === 'years' ? <Trends ledger={ledger} txns={txns} fmt={fmt} /> : <Budget ledger={ledger} txns={txns} fmt={fmt} />}
     </div>
   );
 }
