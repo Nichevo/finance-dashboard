@@ -234,3 +234,15 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 #bud-income h3 { font-size: 14px; margin: 16px 0 6px; }
 .notes { margin: 10px 0 0; padding-left: 18px; color: var(--muted); }
 .notes li { margin: 3px 0; }
+
+/* Home: needs a look, worth a look */
+.alerts, .insights { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.alerts button, .insights button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--grid); }
+.alerts button:hover, .insights button:hover, .alerts button:focus-visible, .insights button:focus-visible { border-color: var(--field); background: var(--bg); }
+.alerts i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--muted); }
+.alerts .bad i { background: var(--bad); }
+.alerts .warn i { background: var(--mixed); }
+.alerts .info i { background: var(--accent); }
+.alerts button > span, .insights button { flex-direction: column; gap: 2px; font-size: 14px; }
+.alerts .small { display: block; }
+.insights span { color: var(--text); line-height: 1.4; }

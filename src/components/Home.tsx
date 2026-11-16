@@ -5,18 +5,50 @@ import { change } from '../format';
 import { openCount } from '../model/status';
 import { loadTicks } from '../ticks';
 import { homeSummary, monthName } from '../model/home';
+import { readPlan } from '../model/future';
+import type { SafeAges, Tab } from '../model/insights';
+import { homeAlerts, safeAges, worthALook } from '../model/insights';
+import { readReference } from '../model/reference';
+
+const SAFE_KEY = 'dashboard.safe.v1';
+
+/** Remembers the job-loss safe ages on this device; returns the ones seen before the latest change. */
+function trackSafe(now: SafeAges | null): SafeAges | null {
+  if (!now) return null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAFE_KEY) ?? 'null') as { current: SafeAges; previous: SafeAges | null } | null;
+    if (!saved) {
+      localStorage.setItem(SAFE_KEY, JSON.stringify({ current: now, previous: null }));
+      return null;
+    }
+    if (saved.current.none !== now.none || saved.current.part !== now.part) {
+      localStorage.setItem(SAFE_KEY, JSON.stringify({ current: now, previous: saved.current }));
+      return saved.current;
+    }
+    return saved.previous;
+  } catch {
+    return null;
+  }
+}
 
 interface Props {
   ledger: Ledger;
   fmt: Fmt;
   loadedAt: string;
-  onOpen: (tab: 'spending' | 'status') => void;
+  onOpen: (tab: Tab) => void;
 }
 
 export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
   const h = useMemo(() => homeSummary(ledger), [ledger]);
   const issues = h.health.filter((i) => i.level !== 'ok');
   const toUpdate = useMemo(() => openCount(ledger, new Date(), loadTicks()), [ledger]);
+  const { alerts, insights } = useMemo(() => {
+    const ds = ledger.data.datasets ?? {};
+    const plan = readPlan(ds.plan, ledger.data.config);
+    const ref = readReference(ds.reference);
+    const safe = plan ? safeAges(ledger, plan) : null;
+    return { alerts: homeAlerts(ledger, new Date(), safe, trackSafe(safe)), insights: worthALook(ledger, plan, ref) };
+  }, [ledger]);
   const loaded = new Date(loadedAt);
   const sub = [
     h.asOf ? `Actuals to ${monthName(h.asOf)} ${h.asOf.year}` : 'No actual months found',
@@ -45,6 +77,22 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
         <span>{issues.length ? `Sheet health: ${issues.length} thing${issues.length > 1 ? 's' : ''} to check` : 'Sheet health: all good'}</span>
         <span className="link">View</span>
       </a>
+
+      {alerts.length > 0 && (
+        <section className="card">
+          <h2>Needs a look</h2>
+          <ul className="alerts">
+            {alerts.map((a, i) => (
+              <li key={i} className={a.level}>
+                <button onClick={() => onOpen(a.tab)}>
+                  <i />
+                  <span><strong>{a.title}</strong>{a.detail && <span className="muted small">{a.detail}</span>}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {h.asOf && (
         <div className="tiles three">
@@ -122,6 +170,22 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
                 <span className="delta neutral">{fmt.money(h.oneOffs.amount)}</span>
               </li>
             )}
+          </ul>
+        </section>
+      )}
+
+      {insights.length > 0 && (
+        <section className="card">
+          <h2>Worth a look this month</h2>
+          <ul className="insights">
+            {insights.map((x) => (
+              <li key={x.title}>
+                <button onClick={() => onOpen(x.tab)}>
+                  <strong>{x.title}</strong>
+                  <span>{x.text}</span>
+                </button>
+              </li>
+            ))}
           </ul>
         </section>
       )}

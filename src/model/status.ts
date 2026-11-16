@@ -166,7 +166,8 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Investments: returns over time', state: 'done', detail: 'Yearly returns, worst fall and recovery, and returns by platform.' },
   { title: 'Future: plan check', state: 'done', detail: "The yearly plan with one assumption changed at a time, and when the money runs out under each." },
   { title: 'Reference figures', state: 'later', detail: 'Comparison figures from a tab in the sheet.' },
-  { title: 'Partner, home assets and method notes', state: 'later', detail: 'Extra sections in More.' },
+  { title: 'Home: needs a look and worth a look', state: 'done', detail: 'Targets off course, a moved job-loss safe age and stale holdings, plus three short insights.' },
+  { title: 'Partner, home assets and method notes', state: 'next', detail: 'Extra sections in More.' },
 ];
 
 /** How many things are left to update this period (checks plus unticked reminders). */
