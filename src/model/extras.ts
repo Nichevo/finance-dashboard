@@ -40,7 +40,14 @@ export interface Asset {
   /** age ÷ life. */
   used: number;
   status: string;
+  /** Today's price to buy again: Replacement Cost if given, else Market Price (NaN if neither). */
   price: number;
+  /** What was paid (NaN if not recorded). */
+  paid: number;
+  /** Straight-line value now: paid × (1 − used), never below 0. */
+  value: number;
+  /** Straight-line depreciation a year: paid ÷ expected life. */
+  deprYear: number;
 }
 
 const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -59,7 +66,7 @@ export function parseDay(s: string): number {
 /** Items still in use (no end date, and a status that isn't died, replaced, sold or gone). */
 export function readAssets(grid: Grid | undefined, cfg: AppConfig, today: Date): Asset[] {
   if (!grid?.length) return [];
-  const map = columnMap(cfg, 'asset_columns', { room: 'Room', item: 'Item', brand: 'Brand', bought: 'Purchase Date', ended: 'End Date', age: 'Years', life: 'Expected Life', status: 'Status', price: 'Market Price' });
+  const map = columnMap(cfg, 'asset_columns', { room: 'Room', item: 'Item', brand: 'Brand', bought: 'Purchase Date', ended: 'End Date', age: 'Years', life: 'Expected Life', status: 'Status', price: 'Market Price', replace: 'Replacement Cost (NZD)', paid: 'Paid (NZD)' });
   const hi = grid.findIndex((r) => r.some((c) => (c ?? '').trim().toLowerCase() === map.item.toLowerCase()));
   if (hi < 0) return [];
   const head = grid[hi].map((h) => (h ?? '').trim().toLowerCase());
@@ -76,9 +83,95 @@ export function readAssets(grid: Grid | undefined, cfg: AppConfig, today: Date):
     let age = toNumber(get(r, 'age'));
     if (!Number.isFinite(age) && Number.isFinite(bought)) age = (today.getTime() - bought) / (365.25 * 864e5);
     if (!Number.isFinite(age) || !Number.isFinite(life) || life <= 0) continue;
-    out.push({ room: get(r, 'room'), item, brand: get(r, 'brand'), bought: get(r, 'bought').split(' ')[0], age, life, used: age / life, status: get(r, 'status'), price: toNumber(get(r, 'price')) });
+    const replace = toNumber(get(r, 'replace'));
+    const paid = toNumber(get(r, 'paid'));
+    const used = age / life;
+    out.push({
+      room: get(r, 'room'), item, brand: get(r, 'brand'), bought: get(r, 'bought').split(' ')[0], age, life, used, status: get(r, 'status'),
+      price: Number.isFinite(replace) && replace > 0 ? replace : toNumber(get(r, 'price')),
+      paid,
+      value: Number.isFinite(paid) ? paid * Math.max(0, 1 - used) : NaN,
+      deprYear: Number.isFinite(paid) ? paid / life : NaN,
+    });
   }
   return out.sort((a, b) => b.used - a.used);
+}
+
+export type AssetSort = 'used' | 'left' | 'age' | 'price' | 'paid' | 'value' | 'item' | 'room';
+export type AssetShow = 'all' | 'due' | 'over';
+export interface AssetFilter {
+  /** Matches item, brand, room or status, ignoring case. */
+  q?: string;
+  /** Exact room, or empty for every room. */
+  room?: string;
+  /** due: at or past the due share of expected life. over: past expected life. */
+  show?: AssetShow;
+  sort?: AssetSort;
+}
+
+/** Rooms in the list, A to Z. */
+export const assetRooms = (items: Asset[]): string[] =>
+  [...new Set(items.map((a) => a.room).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+/** Years of expected life left (negative once past it). */
+export const yearsLeft = (a: Asset) => a.life - a.age;
+
+/** Filters and sorts the home assets list. Ties keep the most worn first. */
+export function filterAssets(items: Asset[], f: AssetFilter, share: number): Asset[] {
+  const q = (f.q ?? '').trim().toLowerCase();
+  const kept = items.filter((a) => {
+    if (f.room && a.room !== f.room) return false;
+    if (f.show === 'due' && a.used < share) return false;
+    if (f.show === 'over' && a.used < 1) return false;
+    return !q || [a.item, a.brand, a.room, a.status].some((t) => t.toLowerCase().includes(q));
+  });
+  const byUsed = (a: Asset, b: Asset) => b.used - a.used;
+  const num = (x: number) => (Number.isFinite(x) ? x : -Infinity);
+  const cmp: Record<AssetSort, (a: Asset, b: Asset) => number> = {
+    used: byUsed,
+    left: (a, b) => yearsLeft(a) - yearsLeft(b),
+    age: (a, b) => b.age - a.age,
+    price: (a, b) => num(b.price) - num(a.price),
+    paid: (a, b) => num(b.paid) - num(a.paid),
+    value: (a, b) => num(b.value) - num(a.value),
+    item: (a, b) => a.item.localeCompare(b.item),
+    room: (a, b) => a.room.localeCompare(b.room),
+  };
+  const c = cmp[f.sort ?? 'used'];
+  return [...kept].sort((a, b) => c(a, b) || byUsed(a, b));
+}
+
+export interface RoomTotal {
+  room: string;
+  count: number;
+  due: number;
+  paid: number;
+  value: number;
+  deprYear: number;
+  price: number;
+}
+
+/** Totals for each room (largest amount paid first), then an "All rooms" row. Blank amounts count as 0. */
+export function roomTotals(items: Asset[], share: number): RoomTotal[] {
+  const n = (x: number) => (Number.isFinite(x) ? x : 0);
+  const add = (t: RoomTotal, a: Asset) => {
+    t.count += 1;
+    if (a.used >= share) t.due += 1;
+    t.paid += n(a.paid);
+    t.value += n(a.value);
+    t.deprYear += n(a.deprYear);
+    t.price += n(a.price);
+  };
+  const blank = (room: string): RoomTotal => ({ room, count: 0, due: 0, paid: 0, value: 0, deprYear: 0, price: 0 });
+  const by = new Map<string, RoomTotal>();
+  const all = blank('All rooms');
+  for (const a of items) {
+    const room = a.room || 'No room';
+    if (!by.has(room)) by.set(room, blank(room));
+    add(by.get(room)!, a);
+    add(all, a);
+  }
+  return [...[...by.values()].sort((x, y) => y.paid - x.paid || x.room.localeCompare(y.room)), all];
 }
 
 /** Share of expected life at which an item counts as due (setting asset_due_share). */

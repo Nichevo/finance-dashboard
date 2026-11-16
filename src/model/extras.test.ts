@@ -5,7 +5,7 @@ import { loadSheet } from '../data/load';
 import { gridSource } from '../data/source';
 import { sampleHoldings } from '../sample/sampleHoldings';
 import { purchasesTab, sampleSheet } from '../sample/sampleSheet';
-import { dueShare, parseDay, partnerView, readAssets, upcoming } from './extras';
+import { assetRooms, roomTotals, dueShare, filterAssets, parseDay, partnerView, readAssets, upcoming, yearsLeft } from './extras';
 import { readPlan } from './future';
 import { readReference } from './reference';
 
@@ -35,6 +35,52 @@ describe('home assets', () => {
     const grid = [['Room', 'Appliance', 'Years', 'Expected Life'], ['Kitchen', 'Oven', '9', '10']];
     const c = parseConfig([...sampleSheet().AppConfig, ['setting', 'asset_columns', '', '', '', '', '', '', '', 'item=Appliance', '']]);
     expect(readAssets(grid, c, today)[0]).toMatchObject({ item: 'Oven', age: 9, used: 0.9 });
+  });
+});
+
+describe('filtering and sorting home assets', () => {
+  const a = readAssets(purchasesTab(), cfg, today);
+  const share = dueShare(cfg);
+
+  it('lists rooms A to Z', () => {
+    const rooms = assetRooms(a);
+    expect(rooms).toEqual([...rooms].sort((x, y) => x.localeCompare(y)));
+    expect(rooms.length).toBeGreaterThan(1);
+  });
+
+  it('filters by room, search text and how worn', () => {
+    const room = a[0].room;
+    expect(filterAssets(a, { room }, share).every((x) => x.room === room)).toBe(true);
+    expect(filterAssets(a, { q: 'FRIDGE' }, share).map((x) => x.item)).toEqual(['Fridge']);
+    expect(filterAssets(a, { show: 'due' }, share).length).toBe(4);
+    expect(filterAssets(a, { show: 'over' }, share).every((x) => x.used >= 1)).toBe(true);
+    expect(filterAssets(a, {}, share)).toEqual(a);
+  });
+
+  it('works out straight-line value and totals by room', () => {
+    const f = a.find((x) => x.item === 'Fridge')!;
+    expect(f.price).toBe(2300);
+    expect(f.deprYear).toBe(150);
+    expect(f.value).toBeCloseTo(1800 * Math.max(0, 1 - f.used), 6);
+    expect(a.find((x) => x.item === 'TV')!.value).toBe(0);
+    const t = roomTotals(a, share);
+    const all = t[t.length - 1];
+    expect(all.room).toBe('All rooms');
+    expect(all.count).toBe(a.length);
+    expect(all.paid).toBe(1000 + 1800 + 950 + 1500 + 1600 + 2200);
+    const kitchen = t.find((x) => x.room === 'Kitchen')!;
+    expect(kitchen.paid).toBe(2750);
+    expect(t[0].paid).toBeGreaterThanOrEqual(t[1].paid);
+  });
+
+  it('sorts by years left, age, price and name', () => {
+    const left = filterAssets(a, { sort: 'left' }, share).map(yearsLeft);
+    expect(left).toEqual([...left].sort((x, y) => x - y));
+    const ages = filterAssets(a, { sort: 'age' }, share).map((x) => x.age);
+    expect(ages).toEqual([...ages].sort((x, y) => y - x));
+    expect(filterAssets(a, { sort: 'price' }, share)[0].item).toBe('Laptop');
+    const names = filterAssets(a, { sort: 'item' }, share).map((x) => x.item);
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y)));
   });
 });
 

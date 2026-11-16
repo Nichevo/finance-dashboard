@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES } from '../data/ledger';
 import type { Fmt } from '../format';
-import { dueShare, partnerView, readAssets, upcoming } from '../model/extras';
+import type { AssetShow, AssetSort } from '../model/extras';
+import { assetRooms, dueShare, filterAssets, partnerView, readAssets, roomTotals, upcoming, yearsLeft } from '../model/extras';
 import { readPlan } from '../model/future';
 import type { Reference } from '../model/reference';
 import { Table, Tile } from './investUi';
@@ -47,32 +48,103 @@ export function PartnerPage({ ledger, refs, fmt }: { ledger: Ledger; refs: Refer
   );
 }
 
+const SORTS: [AssetSort, string][] = [
+  ['used', 'Most worn'],
+  ['left', 'Fewest years left'],
+  ['age', 'Oldest'],
+  ['price', 'Replacement cost'],
+  ['paid', 'Amount paid'],
+  ['value', 'Value now'],
+  ['room', 'Room'],
+  ['item', 'Name'],
+];
+
 export function AssetsPage({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
   const cfg = ledger.data.config;
   const items = useMemo(() => readAssets(ledger.data.datasets?.assets, cfg, new Date()), [ledger, cfg]);
-  if (!items.length) return <Empty text={'Add an "assets" dataset row pointing at your purchases list (Room, Item, Purchase Date, Expected Life, …) to see this.'} />;
+  const [q, setQ] = useState('');
+  const [room, setRoom] = useState('');
+  const [show, setShow] = useState<AssetShow>('all');
+  const [sort, setSort] = useState<AssetSort>('used');
   const share = dueShare(cfg);
+  const rooms = useMemo(() => assetRooms(items), [items]);
+  const list = useMemo(() => filterAssets(items, { q, room, show, sort }, share), [items, q, room, show, sort, share]);
+  const totals = useMemo(() => roomTotals(list, share), [list, share]);
+  if (!items.length) return <Empty text={'Add an "assets" dataset row pointing at your purchases list (Room, Item, Purchase Date, Expected Life, …) to see this.'} />;
   const due = items.filter((a) => a.used >= share);
   const cost = due.reduce((s, a) => s + (Number.isFinite(a.price) ? a.price : 0), 0);
+  const all = roomTotals(items, share).at(-1)!;
+  const money = (x: number) => (Number.isFinite(x) && x !== 0 ? fmt.money(x) : '–');
+  const filtered = list.length !== items.length;
   return (
     <>
-      <div className="tiles three">
-        <Tile label="Things in use" value={String(items.length)} />
+      <div className="tiles">
+        <Tile label="Things in use" value={String(items.length)} sub={all.paid ? `${fmt.money(all.paid)} paid` : undefined} />
+        {all.paid > 0 && <Tile label="Value now" value={fmt.money(all.value)} sub={`losing about ${fmt.money(all.deprYear)} a year`} />}
         <Tile label={`At ${Math.round(share * 100)}%+ of expected life`} value={String(due.length)} tone={due.length ? 'bad' : undefined} sub={due.length ? 'worth planning to replace' : 'nothing due'} />
-        {cost > 0 && <Tile label="To replace those" value={fmt.money(cost)} sub="at today's listed prices" />}
+        {cost > 0 && <Tile label="To replace those" value={fmt.money(cost)} sub="at today's prices" />}
       </div>
       <section className="card">
-        <h2>Everything in use</h2>
+        <div className="controls-row">
+          <label className="select grow">
+            <span>Search</span>
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Item, brand or status" />
+          </label>
+          <label className="select">
+            <span>Room</span>
+            <select value={room} onChange={(e) => setRoom(e.target.value)}>
+              <option value="">All rooms</option>
+              {rooms.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </label>
+          <div className="select">
+            <span>Show</span>
+            <div className="segmented" role="group" aria-label="Show">
+              <button aria-pressed={show === 'all'} onClick={() => setShow('all')}>All</button>
+              <button aria-pressed={show === 'due'} onClick={() => setShow('due')}>Due</button>
+              <button aria-pressed={show === 'over'} onClick={() => setShow('over')}>Past life</button>
+            </div>
+          </div>
+          <label className="select">
+            <span>Sort by</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value as AssetSort)}>
+              {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+        </div>
+      </section>
+      <section className="card">
+        <h2>Totals by room</h2>
+        {filtered && <p className="muted small">For the {list.length} of {items.length} items shown.</p>}
         <Table
-          head={['Item', 'Room', 'Bought', 'Age', 'Life', 'Used']}
-          text={[1]}
-          rows={items.map((a, i) => ({
-            key: `${a.item}-${i}`,
-            bold: a.used >= share,
-            cells: [<span key="n">{a.item}{a.brand && <span className="muted small"> {a.brand}</span>}{a.status && <span className="muted small"> · {a.status}</span>}</span>, a.room, a.bought, `${a.age.toFixed(1)} y`, `${a.life} y`, `${Math.round(a.used * 100)}%`],
-            tones: [undefined, undefined, undefined, undefined, undefined, a.used >= 1 ? 'bad' : a.used >= share ? 'bad' : undefined],
+          head={['Room', 'Items', 'Due', 'Paid', 'Value now', 'Loses a year', 'To replace']}
+          text={[0]}
+          rows={totals.map((t) => ({
+            key: t.room,
+            bold: t.room === 'All rooms',
+            cells: [t.room, String(t.count), t.due ? String(t.due) : '–', money(t.paid), money(t.value), money(t.deprYear), money(t.price)],
+            tones: [undefined, undefined, t.due ? 'bad' : undefined],
           }))}
         />
+        <p className="muted small">Value now spreads what you paid evenly over the expected life (straight-line), so it reaches $0 at the end of its life. To replace uses Replacement Cost, or Market Price when that's blank.</p>
+      </section>
+      <section className="card">
+        <h2>{filtered ? `${list.length} of ${items.length} items` : 'Everything in use'}</h2>
+        {list.length === 0 ? <p className="muted">Nothing matches.</p> : (
+          <Table
+            head={['Item', 'Used', 'Left', 'Paid', 'Value now', 'To replace', 'Bought', 'Age', 'Life']}
+            rows={list.map((a, i) => ({
+              key: `${a.item}-${i}`,
+              bold: a.used >= share,
+              cells: [
+                <span key="n">{a.item}{a.brand && <span className="muted small"> {a.brand}</span>}<br /><span className="muted small">{[a.room, a.status].filter(Boolean).join(' · ')}</span></span>,
+                `${Math.round(a.used * 100)}%`, `${yearsLeft(a).toFixed(1)} y`, money(a.paid), money(a.value), money(a.price),
+                a.bought, `${a.age.toFixed(1)} y`, `${a.life} y`,
+              ],
+              tones: [undefined, a.used >= share ? 'bad' : undefined, yearsLeft(a) < 0 ? 'bad' : undefined],
+            }))}
+          />
+        )}
       </section>
     </>
   );

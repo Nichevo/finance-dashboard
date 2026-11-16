@@ -62,7 +62,7 @@ Key and Value.
 | `track_target_column` | Against budget: `spend_grid` column holding the monthly spending target | `Target` |
 | `spending_target` | Monthly spending target when there's no `spend_grid` | none |
 | `withdrawal_rate` | Rate the investment income is worked out at | 0.04 |
-| `asset_columns` | More → Home assets: headers that differ from the defaults, e.g. `item=Appliance` (keys room, item, brand, bought, ended, age, life, status, price) | Room, Item, Brand, Purchase Date, End Date, Years, Expected Life, Status, Market Price |
+| `asset_columns` | More → Home assets: headers that differ from the defaults, e.g. `item=Appliance` (keys room, item, brand, bought, ended, age, life, status, price, replace, paid) | Room, Item, Brand, Purchase Date, End Date, Years, Expected Life, Status, Market Price, Replacement Cost (NZD), Paid (NZD) |
 | `asset_due_share` | Share of expected life at which an item counts as due | 0.9 |
 | `partner_label`, `partner_ref_group` | More → partner section: its name, and the reference Group shown in it | `Partner`, the label |
 | `partner_from` | Month two people start being modelled, e.g. `Sep/2027` (else reference `partner_from`) | none |
@@ -193,6 +193,8 @@ A block of cells the Investments screen reads from another workbook.
   Keys the app reads: `cpi_YYYY` and `cpi_latest` (inflation), `ks_payroll_rate`, `plan_return`,
   `pension_age_law`, `pension_age_plan`, `cost_stress`, `severe_fall`. All rows show in More.
   `assets` (More → Home assets): your list of things owned, one row each, found by the Item header.
+  Paid gives a straight-line value now and depreciation a year; Replacement Cost (else Market Price) gives the cost to replace.
+  The page filters by room, search text and wear, sorts several ways, and totals each room.
   `spend_track` (Spending → Against budget): one row per month, the month in the first column,
   with spending, what the investments could pay and the 12-month average (see `track_columns`;
   signs don't matter). `spend_grid`: a monthly target column and columns headed by an age
