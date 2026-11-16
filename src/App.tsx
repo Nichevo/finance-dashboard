@@ -124,7 +124,7 @@ export default function App() {
         </div>
 
         {tab === 'more' && (
-          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} />
+          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} ledger={ledger} fmt={fmt} />
         )}
         {tab !== 'more' && !ledger && status.kind !== 'error' && <p className="muted pad">Loading…</p>}
         {tab !== 'more' && !ledger && status.kind === 'error' && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}

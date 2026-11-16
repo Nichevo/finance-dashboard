@@ -246,3 +246,4 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .alerts button > span, .insights button { flex-direction: column; gap: 2px; font-size: 14px; }
 .alerts .small { display: block; }
 .insights span { color: var(--text); line-height: 1.4; }
+.back { width: auto; align-self: flex-start; margin-bottom: 4px; }
