@@ -22,6 +22,7 @@ import { clearSettings, loadSettings, saveSettings } from './settings';
 type Status =
   | { kind: 'idle' }
   | { kind: 'loading' }
+  | { kind: 'signin' }
   | { kind: 'offline'; message: string }
   | { kind: 'error'; message: string };
 
@@ -77,7 +78,10 @@ export default function App() {
           setOfflineNote(`Copy saved ${new Date(cached.loadedAt).toLocaleString()}.`);
         } else setOfflineNote('No copy saved on this device yet.');
       } else setOfflineNote('Sample data is never saved.');
-      void refresh(false);
+      // Google's sign-in window only opens from a tap. Opening it on launch
+      // shows a blank white window on some phones and installed apps.
+      if (sheetId && !hasValidToken()) setStatus({ kind: 'signin' });
+      else void refresh(false);
     })();
     return () => { live = false; };
   }, [sheetId, refresh]);
@@ -115,10 +119,13 @@ export default function App() {
           {usingSample && <span className="banner">Made-up sample data. Connect your sheet in More.</span>}
           {status.kind === 'loading' && <span className="muted small">Reading the sheet…</span>}
           {cached && <span className="muted small">Showing the copy saved on this device.</span>}
+          {status.kind === 'signin' && (
+            <span className="small">Sign in to read the latest from your sheet. <button className="small" onClick={() => void refresh(true)}>Sign in with Google</button></span>
+          )}
           {status.kind === 'error' && (
             <span className="warn small">{status.message} <button className="ghost small" onClick={() => void refresh(true)}>Sign in and retry</button></span>
           )}
-          {!usingSample && status.kind !== 'loading' && (
+          {!usingSample && status.kind !== 'loading' && status.kind !== 'signin' && (
             <button className="ghost small refresh" onClick={() => void refresh(true)} aria-label="Refresh from the sheet">Refresh</button>
           )}
         </div>
@@ -126,8 +133,8 @@ export default function App() {
         {tab === 'more' && (
           <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} ledger={ledger} fmt={fmt} />
         )}
-        {tab !== 'more' && !ledger && status.kind !== 'error' && <p className="muted pad">Loading…</p>}
-        {tab !== 'more' && !ledger && status.kind === 'error' && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
+        {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && <p className="muted pad">Loading…</p>}
+        {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin') && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
         {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
         {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status ledger={ledger} />}
