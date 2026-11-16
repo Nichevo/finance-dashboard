@@ -10,6 +10,7 @@ import { defaultsOf, sanitise } from '../model/scenario';
 import { AssumptionControls } from './AssumptionControls';
 import { JobLoss } from './JobLoss';
 import { PlanCheckCard } from './PlanCheck';
+import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
@@ -101,6 +102,22 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
           {changed && <button className="ghost small" onClick={() => setValues(base)}>Back to the plan's settings</button>}
         </div>
         <AssumptionControls defs={defs} values={values} onChange={set} />
+        <SavedScenarios
+          kind="whatif" defs={defs} values={values} onUse={(v) => setValues(sanitise(defs, v))} ages={ages} fmtY={fmt.short}
+          summarise={(v) => {
+            const o = project(plan, v, cfg);
+            const f = Math.max(v.fullAge, v.partAge);
+            const atF = o.path.find((p) => p.age === f);
+            return {
+              metrics: [
+                { label: `At ${o.endAge}`, value: fmt.short(o.atEnd), bad: o.atEnd < 0 },
+                { label: 'Money lasts', value: o.runsOut == null ? `past ${o.endAge}` : `to ${o.runsOut}`, bad: o.runsOut != null },
+                ...(atF ? [{ label: `Invested at ${f}`, value: fmt.short(atF.balance) }] : []),
+              ],
+              path: o.path.map((p) => p.balance),
+            };
+          }}
+        />
       </section>
 
       <section className="card">

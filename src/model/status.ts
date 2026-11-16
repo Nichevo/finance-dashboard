@@ -168,7 +168,7 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Reference figures', state: 'done', detail: 'Comparison figures from a tab in the sheet, in More.' },
   { title: 'Home: needs a look and worth a look', state: 'done', detail: 'Targets off course, a moved job-loss safe age and stale holdings, plus three short insights.' },
   { title: 'Partner, home assets, coming up and method notes', state: 'done', detail: 'Extra sections in More.' },
-  { title: 'Saved scenarios side by side', state: 'next', detail: 'Name a what-if or job-loss setup and compare two.' },
+  { title: 'Saved scenarios side by side', state: 'done', detail: 'Name a what-if or job-loss setup and compare two.' },
 ];
 
 /** How many things are left to update this period (checks plus unticked reminders). */

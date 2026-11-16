@@ -10,6 +10,7 @@ import type { Assumptions } from '../model/scenario';
 import { defaultsOf, sanitise } from '../model/scenario';
 import { toNumber } from '../data/types';
 import { AssumptionControls } from './AssumptionControls';
+import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
@@ -79,6 +80,21 @@ export function JobLoss({ plan, ledger, fmt }: { plan: Plan; ledger: Ledger; fmt
         {ctx.grossAnnual > 0 && <> Redundancy then: about {fmt.money(redThen.net)} after tax.</>}
       </p>
       <AssumptionControls defs={defs} values={values} onChange={set} />
+      <SavedScenarios
+        kind="jobloss" defs={defs} values={values} onUse={(v) => setValues(sanitise(defs, v))}
+        ages={o.path.map((p) => String(p.age))} fmtY={fmt.short}
+        summarise={(v) => {
+          const r = jobLoss(plan, v, cfg, ctx);
+          return {
+            metrics: [
+              { label: `At ${r.endAge}`, value: fmt.short(r.atEnd), bad: r.atEnd < 0 },
+              { label: 'Money lasts', value: r.runsOut == null ? `past ${r.endAge}` : `to ${r.runsOut}`, bad: r.runsOut != null },
+              { label: 'Runs short before locked savings open', value: r.shortBefore == null ? 'no' : `at ${r.shortBefore}`, bad: r.shortBefore != null },
+            ],
+            path: r.path.map((p) => p.balance),
+          };
+        }}
+      />
 
       <h3>Every age</h3>
       <p className="muted small">Amount at {o.endAge} in today's dollars. Red runs out; amber runs short before locked savings open at {ctx.lockedUntil}. Tap one to use it.</p>

@@ -247,3 +247,13 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .alerts .small { display: block; }
 .insights span { color: var(--text); line-height: 1.4; }
 .back { width: auto; align-self: flex-start; margin-bottom: 4px; }
+
+/* Saved scenarios */
+.saved { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 10px; }
+.saved h3 { font-size: 14px; margin: 0 0 6px; }
+.saved form.row { display: flex; gap: 8px; }
+.saved form.row input { flex: 1; min-width: 0; }
+.saved-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.saved-list li { display: flex; align-items: center; gap: 4px; border: 1px solid var(--field); border-radius: 999px; padding: 2px 4px 2px 12px; font-size: 13px; }
+.compare-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0; }
+.saved form.row input { padding: 8px 10px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
