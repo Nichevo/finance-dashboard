@@ -52,7 +52,7 @@ export interface SampleOptions {
  * a 6% return and two years of spending held at 3% from 58.
  */
 export function retirementPlan(): Grid {
-  const head = ['Age', 'Year', 'Income after tax', 'Pension', 'Investments', 'Added', 'Inheritance', 'Expenses', 'Left over'];
+  const head = ['Age', 'Year', 'Income after tax', 'Pension', 'Investments', 'Added', 'Inheritance', 'Expenses', 'Left over', 'Food', 'Travel', 'Misc', 'Fun money', 'Food', 'Travel'];
   const rows: Grid = [head];
   let balance = 250000, full = 100000;
   for (let age = 40; age <= 80; age++) {
@@ -64,7 +64,9 @@ export function retirementPlan(): Grid {
     const inheritance = age === 62 ? 100000 : 0;
     const added = age < 55 ? 20000 : 0;
     const left = income + pension + inheritance - expenses - added;
-    rows.push([String(age), String(year), money(income), pension ? money(pension) : '', money(balance), added ? money(added) : '', inheritance ? money(inheritance) : '', money(expenses), money(left)]);
+    // Parts of the spending model, and its cheaper option for food and travel.
+    const parts = [0.2, 0.2, 0.08, 0.1].map((f) => money(expenses * f));
+    rows.push([String(age), String(year), money(income), pension ? money(pension) : '', money(balance), added ? money(added) : '', inheritance ? money(inheritance) : '', money(expenses), money(left), ...parts, money(expenses * 0.15), money(expenses * 0.12)]);
     const held = age + 2 >= 60 ? Math.min(balance, 2 * expenses) : 0;
     balance = (balance - held) * 1.06 + held * 1.03 + added + left;
   }
@@ -337,9 +339,11 @@ export function sampleConfig(): Grid {
     ['setting', 'fx_invert', '', '', '', '', '', '', '', 'yes', ''],
     ['setting', 'home_rate_column', '', '', '', '', '', '', '', 'Home cash rate %', ''],
     ['setting', 'foreign_rate_column', '', '', '', '', '', '', '', 'US cash rate %', ''],
-    ['dataset', 'plan', '', 'Retirement plan', 'A1:I60', '', '', '', '', '', 'Yearly retirement plan in this sheet'],
-    ['setting', 'plan_columns', '', '', '', '', '', '', '', 'age=Age; year=Year; income=Income after tax; pension=Pension; investments=Investments; added=Added; inheritance=Inheritance; expenses=Expenses; leftover=Left over', ''],
+    ['dataset', 'plan', '', 'Retirement plan', 'A1:O60', '', '', '', '', '', 'Yearly retirement plan in this sheet'],
+    ['setting', 'plan_columns', '', '', '', '', '', '', '', 'age=Age; year=Year; income=Income after tax; pension=Pension; investments=Investments; added=Added; inheritance=Inheritance; expenses=Expenses; leftover=Left over; food=Food; travel=Travel; misc=Misc; fun=Fun money; low_food=Food#2; low_travel=Travel#2', ''],
     ['setting', 'whatif_return', '', '', '', '', '', '', '', '0.08', ''],
+    ['dataset', 'scenario_inputs', '', 'Scenario inputs', 'A1:D20', '', '', '', '', 'holdings_spreadsheet_id', ''],
+    ['setting', 'gross_annual_pay', '', '', '', '', '', '', '', '120000', ''],
     ['setting', 'pension_planning_age', '', '', '', '', '', '', '', '65', ''],
     ['setting', 'hedge_tiles', '', '', '', '', '', '', '', 'fx_share:%, hedged_share:%, hedge_target:%, td_real:%, withdraw_rate:%', ''],
     ['setting', 'merchant_places', '', '', '', '', '', '', '', 'Riverton, Lakeside', ''],

@@ -161,7 +161,7 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Investments', state: 'done', detail: 'Growth against the market, where the gap comes from, 12-month returns, holdings and gaps to the world market.' },
   { title: 'Investments: concentration and hedging', state: 'done', detail: 'Biggest companies, concentration over time, hedged or unhedged, and your hedges.' },
   { title: 'Future: what-if', state: 'done', detail: 'Your yearly plan re-run with your own return, inflation, retirement ages and spending, with sliders.' },
-  { title: 'Future: job loss', state: 'next', detail: 'Redundancy pay, safe points and job-loss scenarios.' },
+  { title: 'Future: job loss', state: 'done', detail: 'Redundancy pay, safe points, spending options and every job-loss age.' },
   { title: 'Reference figures', state: 'later', detail: 'Comparison figures from a tab in the sheet.' },
   { title: 'Partner, home assets and method notes', state: 'later', detail: 'Extra sections in More.' },
 ];

@@ -5,7 +5,12 @@
  * Read from dataset "plan"; setting plan_columns maps names to headers:
  *   age, year, income (after tax), pension, investments (balance), added
  *   (money added that year), inheritance, expenses, leftover
- * e.g. "age=Age; year=Year; income=Total Income; ...".
+ * and optionally, for the job-loss spending options and the partner switch:
+ *   food, travel, misc, fun (the plan's spending model), low_food, low_travel
+ *   (its cheaper option), partner_income, partner_food, partner_travel,
+ *   partner_misc, partner_fun
+ * e.g. "age=Age; year=Year; income=Total Income; low_food=Food#4; ...".
+ * "#n" picks the nth column with that header.
  *
  * How the plan grows (the same rule as the sheet's own model): each year the
  * balance grows at the return, plus what was added and left over. From two
@@ -33,7 +38,11 @@ export interface PlanYear {
   /** Everything else that moves the balance (loans, house, extras), so the plan's own flows add up. */
   other: number;
   balance: number;
+  /** Optional spending-model parts (0 when not mapped). */
+  parts: Record<(typeof PARTS)[number], number>;
 }
+
+export const PARTS = ['food', 'travel', 'misc', 'fun', 'low_food', 'low_travel', 'partner_income', 'partner_food', 'partner_travel', 'partner_misc', 'partner_fun'] as const;
 
 export interface Plan {
   years: PlanYear[];
@@ -64,8 +73,12 @@ export function readPlan(grid: Grid | undefined, cfg: AppConfig, today = new Dat
   if (!grid?.length) return null;
   const map = columns(cfg);
   const head = grid[0].map((h) => (h ?? '').trim().toLowerCase());
-  const at = (k: string) => head.indexOf(map[k] ?? k);
-  const idx = Object.fromEntries(['age', 'year', 'income', 'pension', 'investments', 'added', 'inheritance', 'expenses', 'leftover'].map((k) => [k, at(k)]));
+  const at = (k: string) => {
+    const [name, nth] = (map[k] ?? k).split('#');
+    let seen = 0;
+    return head.findIndex((h) => h === name.trim() && ++seen === (Number(nth) || 1));
+  };
+  const idx = Object.fromEntries(['age', 'year', 'income', 'pension', 'investments', 'added', 'inheritance', 'expenses', 'leftover', ...PARTS].map((k) => [k, map[k] || ['age', 'year', 'income', 'pension', 'investments', 'added', 'inheritance', 'expenses', 'leftover'].includes(k) ? at(k) : -1]));
   if (idx.age < 0 || idx.expenses < 0 || idx.investments < 0) return null;
   const cell = (r: string[], k: string) => (idx[k] >= 0 ? toNumber(r[idx[k]]) : NaN);
   const rows = grid.slice(1).filter((r) => Number.isFinite(cell(r, 'age')));
@@ -81,6 +94,7 @@ export function readPlan(grid: Grid | undefined, cfg: AppConfig, today = new Dat
       income, pension, expenses, inheritance,
       other: flow - income - pension - inheritance + expenses,
       balance: cell(r, 'investments'),
+      parts: Object.fromEntries(PARTS.map((k) => [k, z(cell(r, k))])) as PlanYear['parts'],
     };
   });
   const thisYear = today.getFullYear();
@@ -126,12 +140,17 @@ export function whatIfDefs(plan: Plan, cfg: AppConfig): AssumptionDef[] {
     { key: 'costRise', label: 'Costs rise faster than planned, a year', min: 0, max: 0.03, step: 0.005, default: 0, format: 'percent' },
     { key: 'fall', label: 'Market fall in the part-time year', min: 0, max: 0.5, step: 0.05, default: 0, format: 'percent' },
     { key: 'inherit', label: 'Include inheritances', min: 0, max: 1, step: 1, default: 1, format: 'toggle' },
+    ...(hasPartnerIncome(plan) ? [{ key: 'partner', label: "Include your partner's income", min: 0, max: 1, step: 1, default: 1, format: 'toggle' as const }] : []),
   ];
 }
+
+export const hasPartnerIncome = (plan: Plan) => plan.years.some((y) => y.parts.partner_income > 0);
 
 export interface PathPoint {
   age: number;
   balance: number;
+  /** Balance outside the locked part (e.g. retirement savings you can't touch yet). */
+  outside: number;
   income: number;
   spending: number;
 }
@@ -140,12 +159,26 @@ export interface Outcome {
   path: PathPoint[];
   /** First age the money is gone, or null if it lasts. */
   runsOut: number | null;
+  /** First age the money you can reach runs out while the rest is still locked. */
+  shortBefore: number | null;
   atEnd: number;
   endAge: number;
 }
 
+/** Hooks the job-loss scenarios use to change the plan's income and spending. */
+export interface SimOptions {
+  /** Income from work this year, given the plan's own full-time pay and its usual income under `a`. */
+  income?: (age: number, fullPay: number, usual: number) => number;
+  /** Extra spending this year (today's dollars, may be negative). */
+  extraSpend?: (y: PlanYear, t: number) => number;
+  /** A one-off amount received at this age (today's dollars). */
+  lump?: (age: number) => number;
+  /** Part of the balance that can't be used before an age; it gets no new money. */
+  locked?: { amount: number; untilAge: number };
+}
+
 /** Projects the balance in today's dollars from the current year to the last row of the plan. */
-export function project(plan: Plan, a: Assumptions, cfg: AppConfig): Outcome {
+export function project(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOptions = {}): Outcome {
   const n = (k: string, fb: number) => (Number.isFinite(toNumber(cfg.settings[k])) ? toNumber(cfg.settings[k]) : fb);
   const drag = n('fif_drag', 0.014), reserveYears = n('reserve_years', 2), reserveRate = n('reserve_rate', 0.03);
   const real = (r: number) => (1 + r - drag) / (1 + a.inflation) - 1;
@@ -155,24 +188,36 @@ export function project(plan: Plan, a: Assumptions, cfg: AppConfig): Outcome {
   // Full-time income: the plan's own figure while it is still full time, then grown on.
   let fullPay = years[start].income;
   let balance = years[start].balance;
+  let locked = Math.min(Math.max(0, opts.locked?.amount ?? 0), Math.max(0, balance));
+  const until = opts.locked?.untilAge ?? 0;
   const path: PathPoint[] = [];
-  let runsOut: number | null = null;
+  let runsOut: number | null = null, shortBefore: number | null = null;
   for (let i = start; i < years.length; i++) {
     const y = years[i], t = i - start;
     if (i > start) fullPay = y.age < plan.partAge && y.income > 0 ? y.income : fullPay * (1 + plan.incomeGrowth);
-    const income = y.age < part ? fullPay : y.age < full ? fullPay * a.partShare : 0;
+    const usual = y.age < part ? fullPay : y.age < full ? fullPay * a.partShare : 0;
+    const income = opts.income ? opts.income(y.age, fullPay, usual) : usual;
     const pension = y.age >= a.pensionAge ? plan.pension : 0;
-    const spending = y.expenses * (1 + a.spend) * (1 + a.costRise) ** t;
+    const partnerOff = a.partner === 0 ? y.parts.partner_income : 0;
+    const spending = (y.expenses + partnerOff + (opts.extraSpend?.(y, t) ?? 0)) * (1 + (a.spend ?? 0)) * (1 + (a.costRise ?? 0)) ** t;
     const deflate = (1 + a.inflation) ** t;
-    const flow = income + pension - spending + (a.inherit ? y.inheritance : 0) / deflate + y.other / deflate;
-    path.push({ age: y.age, balance, income: income + pension, spending });
+    const flow = income + pension - spending + (a.inherit ? y.inheritance : 0) / deflate + y.other / deflate + (opts.lump?.(y.age) ?? 0);
+    if (locked > 0 && y.age >= until) locked = 0;
+    path.push({ age: y.age, balance, outside: balance - locked, income: income + pension, spending });
     if (runsOut == null && balance < 0) runsOut = y.age;
-    if (y.age === part && a.fall > 0) balance -= Math.max(0, balance) * a.fall;
-    const held = y.age + 2 >= full ? Math.min(Math.max(0, balance), reserveYears * spending) : 0;
+    if (shortBefore == null && locked > 0 && balance - locked < 0) shortBefore = y.age;
+    if (y.age === part && a.fall > 0) {
+      const hit = Math.max(0, balance) * a.fall;
+      locked -= locked > 0 ? (locked / Math.max(balance, 1)) * hit : 0;
+      balance -= hit;
+    }
+    const held = y.age + 2 >= full ? Math.min(Math.max(0, balance - locked), reserveYears * spending) : 0;
+    const grownLocked = locked * (1 + r);
     balance = (balance - held) * (1 + r) + held * (1 + rr) + flow;
+    locked = grownLocked;
   }
   const last = path[path.length - 1];
-  return { path, runsOut, atEnd: last.balance, endAge: last.age };
+  return { path, runsOut, shortBefore, atEnd: last.balance, endAge: last.age };
 }
 
 /** Amount at the end for each pair of values of two assumptions. */

@@ -168,5 +168,21 @@ export function sampleHoldings(): Record<string, Grid> {
     Picker: picker, Holdings: holdings, Returns: returns, Gaps: gapsTab,
     Snapshots: snapshots, 'Fund updates': fundUpdates, 'Top companies': topCompanies, 'Fund mixes': fundMixes,
     'Hedging choices': hedgeChoices, Plan: plan,
+    'Scenario inputs': [
+      ['Made-up inputs for the job-loss scenarios.'],
+      ['Setting', 'Value', 'Notes', 'Key'],
+      ['Years with employer now', '8', '', 'rd_years'],
+      ["Weeks' pay for the first year", '4', '', 'rd_first'],
+      ["Weeks' pay for each further year", '2', '', 'rd_per_year'],
+      ['Maximum weeks', '20', '', 'rd_cap'],
+      ['Notice (weeks)', '4', '', 'rd_notice'],
+      ['Leave owed (weeks)', '2', '', 'rd_leave'],
+      ['Tax on the lump sum', '33%', '', 'rd_tax'],
+      [],
+      ['Lean food (share of the cheaper option)', '80%', '', 'lean_food'],
+      ['Lean travel', '40%', '', 'lean_travel'],
+      ['Lean misc', '60%', '', 'lean_misc'],
+      ['Lean fun money', '30%', '', 'lean_fun'],
+    ],
   };
 }

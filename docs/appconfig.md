@@ -53,6 +53,9 @@ Key and Value.
 | `part_time_age`, `full_retirement_age`, `pension_amount`, `pension_age` | Future: override what is worked out from the plan's columns | from the plan |
 | `fif_drag` | Future: tax drag taken off the return | 0.014 |
 | `reserve_years`, `reserve_rate` | Future: years of spending held at a lower rate from two years before full retirement, and that rate | 2, 0.03 |
+| `locked_until_age` | Job loss: savings in `locked` balance rows open at this age | 65 |
+| `jobloss_age`, `jobloss_last_age` | Job loss: age the screen opens at, and the last age shown | 50, 58 |
+| `gross_annual_pay` | Job loss: yearly pay before tax, used when there's no `gross_pay` field | none |
 
 ### `field`
 
@@ -156,6 +159,13 @@ A block of cells the Investments screen reads from another workbook.
   `plan` (Future): a yearly plan in this sheet (leave Value empty), one row per year of age;
   name its columns with `plan_columns`. Part-time and full retirement ages, part-time pay and
   the pension are worked out from its income and pension columns.
+  Optional `plan_columns` names for job loss and the partner switch: `food`, `travel`, `misc`,
+  `fun`, `low_food`, `low_travel`, `partner_income`, `partner_food`, `partner_travel`,
+  `partner_misc`, `partner_fun`. Add `#n` to pick the nth column with the same header.
+  `scenario_inputs` (Future, job loss): key/value rows with a "Key" and a "Value" column:
+  `rd_years`, `rd_first`, `rd_per_year`, `rd_cap`, `rd_notice`, `rd_leave`, `rd_tax`,
+  `lean_food`, `lean_travel`, `lean_misc`, `lean_fun`. Field `gross_pay` (pay before tax,
+  monthly) sets the pay redundancy is worked out on.
 - **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
   holds column names.
 - **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.

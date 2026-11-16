@@ -16,7 +16,9 @@ export interface AssumptionDef {
   step: number;
   default: number;
   /** How to show the value: plain number, money, percentage (stored as a fraction), or an on/off switch (1/0). */
-  format: 'number' | 'money' | 'percent' | 'toggle';
+  format: 'number' | 'money' | 'percent' | 'toggle' | 'choice';
+  /** For 'choice': the label of each value from 0. */
+  options?: string[];
 }
 
 export type Assumptions = Record<string, number>;

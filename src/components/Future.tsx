@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
+import type { Ledger } from '../data/ledger';
 import type { SheetData } from '../data/load';
 import type { Fmt } from '../format';
 import type { Plan } from '../model/future';
@@ -6,6 +8,7 @@ import { outcomeGrid, project, readPlan, whatIfDefs } from '../model/future';
 import type { Assumptions } from '../model/scenario';
 import { defaultsOf, sanitise } from '../model/scenario';
 import { AssumptionControls } from './AssumptionControls';
+import { JobLoss } from './JobLoss';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
@@ -19,7 +22,7 @@ function loadSaved(): Partial<Assumptions> {
   }
 }
 
-export function Future({ data, fmt }: { data: SheetData; fmt: Fmt }) {
+export function Future({ data, ledger, fmt }: { data: SheetData; ledger: Ledger; fmt: Fmt }) {
   const cfg = data.config;
   const plan = useMemo(() => readPlan(data.datasets?.plan, cfg), [data.datasets?.plan, cfg]);
   if (!plan) {
@@ -35,10 +38,10 @@ export function Future({ data, fmt }: { data: SheetData; fmt: Fmt }) {
       </div>
     );
   }
-  return <WhatIf plan={plan} data={data} fmt={fmt} />;
+  return <WhatIf plan={plan} data={data} fmt={fmt}><JobLoss plan={plan} ledger={ledger} fmt={fmt} /></WhatIf>;
 }
 
-function WhatIf({ plan, data, fmt }: { plan: Plan; data: SheetData; fmt: Fmt }) {
+function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fmt: Fmt; children?: ReactNode }) {
   const cfg = data.config;
   const defs = useMemo(() => whatIfDefs(plan, cfg), [plan, cfg]);
   const base = useMemo(() => defaultsOf(defs), [defs]);
@@ -133,6 +136,7 @@ function WhatIf({ plan, data, fmt }: { plan: Plan; data: SheetData; fmt: Fmt }) 
           onPick={(r, c) => pick({ ret: r, inflation: c })}
         />
       </section>
+      {children}
     </div>
   );
 }

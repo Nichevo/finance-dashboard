@@ -51,7 +51,7 @@ export const monthName = (ym: YearMonth) => MONTH_NAMES[ym.month - 1];
 const shift = (ym: YearMonth, by: number) => fromMonthIndex(monthIndex(ym.year, ym.month) + by);
 const pct = (a: number, b: number) => (b ? (a - b) / Math.abs(b) : 0);
 
-function balanceAt(ledger: Ledger, ym: YearMonth) {
+export function balanceAt(ledger: Ledger, ym: YearMonth) {
   const r = ledger.monthRow(ym.year, ym.month);
   if (!r) return null;
   const cfg = ledger.data.config;
