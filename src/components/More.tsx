@@ -7,12 +7,17 @@ interface Props {
   onForget: () => void;
   onClearOffline: () => void;
   offlineNote: string;
+  onStatus: () => void;
 }
 
-export function More({ settings, onChange, onForget, onClearOffline, offlineNote }: Props) {
+export function More({ settings, onChange, onForget, onClearOffline, offlineNote, onStatus }: Props) {
   return (
     <div className="screen">
       <h1>More</h1>
+      <button className="link-card" onClick={onStatus}>
+        <strong>Status and checklist</strong>
+        <span>What to update in the sheet this month, what's missing, and what's planned.</span>
+      </button>
       <SettingsPanel settings={settings} onChange={onChange} onForget={onForget} />
       <section className="card">
         <h2>Offline copy</h2>
@@ -24,16 +29,6 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
         <div className="row">
           <button className="ghost danger" onClick={onClearOffline}>Clear offline data</button>
         </div>
-      </section>
-      <section className="card">
-        <h2>Coming next</h2>
-        <ul className="plain">
-          <li>Inside a category: merchants from the bank tables</li>
-          <li>Needs, wants and trends over the years</li>
-          <li>Future: what-if and job-loss scenarios</li>
-          <li>Investments against the market</li>
-          <li>Partner, home assets and method notes</li>
-        </ul>
       </section>
     </div>
   );

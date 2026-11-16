@@ -78,3 +78,34 @@ describe('spending over the years', async () => {
     expect(Object.keys(m[0].byYear)).toEqual(['2025', '2026']);
   });
 });
+
+describe('status', async () => {
+  const s = await import('./status');
+  const today = new Date(2026, 9, 5); // 5 Oct 2026: September is due
+  it('knows which month is due and which bank tables are behind', async () => {
+    const l = await ledger();
+    expect(s.duePeriod(today)).toEqual({ year: 2026, month: 9 });
+    const checks = s.updateChecks(l, today);
+    expect(checks.filter((c) => c.level === 'due').map((c) => c.title)).toEqual(['Add the 2027 forecast'].filter(() => !l.yearRow(2027)));
+    expect(checks.some((c) => c.level === 'ok' && /up to September 2026/.test(c.title))).toBe(true);
+    const later = s.updateChecks(l, new Date(2026, 11, 3));
+    expect(later.some((c) => c.level === 'due' && /October 2026 to November 2026/.test(c.title))).toBe(true);
+  });
+  it('reads reminders and works out when they are due', async () => {
+    const cfg = (await ledger()).data.config;
+    expect(cfg.tasks.map((t) => t.every)).toEqual(['monthly', 'monthly', 'yearly', 'quarterly']);
+    const review = cfg.tasks.find((t) => t.key === 'review')!;
+    expect(review.months).toEqual([3]);
+    expect(s.taskDue(review, { year: 2026, month: 3 })).toBe(true);
+    expect(s.taskDue(review, { year: 2026, month: 9 })).toBe(false);
+    expect(s.openCount(await ledger(), today, { [s.tickKey(cfg.tasks[0], { year: 2026, month: 9 })]: true })).toBe(1);
+  });
+  it('finds bank categories that are not linked', async () => {
+    const book = sampleSheet();
+    book.Bank.push(['02/09/2026', 'GADGET HUT', '$80', 'Gadgets', '01/09/2026', '', '', '', '', '', '', '']);
+    const l = buildLedger(await loadSheet(gridSource(book), () => new Date('2026-10-05T00:00:00Z')));
+    const u = s.unlinkedCategories(l, today);
+    expect(u).toEqual([{ table: 'card', category: 'Gadgets', count: 1, total: 80 }]);
+    expect(s.missingChecks(l, today).some((m) => m.level === 'missing' && /Gadgets/.test(m.title))).toBe(true);
+  });
+});
