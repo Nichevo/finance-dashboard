@@ -7,16 +7,22 @@ import {
   readReturns, readSeries, readSubjects, rebased, rollingGap, subjectStats,
 } from '../model/invest';
 import { LineChart } from './LineChart';
+import { COLOURS, Diverging, Tile, nice, p1, pts } from './investUi';
+import { Concentration, Currency, FundFitTable, GapHistory, HedgesPlan, IndexCheck, YearByYear } from './InvestmentsMore';
+import { formulaKeys } from '../model/formula';
 
-const COLOURS = ['var(--accent)', 'var(--want)', 'var(--need)', 'var(--mixed)', 'var(--bad)', 'var(--hub)'];
-const p1 = (x: number | null | undefined, signed = false) =>
-  x == null || !Number.isFinite(x) ? '–' : `${signed && x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x * 100).toFixed(1)}%`;
-const pts = (x: number | null | undefined) =>
-  x == null || !Number.isFinite(x) ? '–' : `${x > 0 ? '+' : x < 0 ? '−' : '±'}${Math.abs(x * 100).toFixed(1)} pts`;
-const nice = (d: string) => {
-  const [y, m, day] = d.split('-').map(Number);
-  return y && m ? new Date(Date.UTC(y, m - 1, day || 1)).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : d;
-};
+type Datasets = Record<string, string[][] | undefined>;
+const JUMPS: { id: string; label: string; show: (ds: Datasets, cfg: SheetData['config']) => boolean }[] = [
+  { id: 'inv-compare', label: 'Compare', show: (ds) => !!ds.subjects },
+  { id: 'inv-index', label: 'Index check', show: (ds, cfg) => !!ds.fundupdates && !!cfg.settings.idx_check_columns },
+  { id: 'inv-steps', label: 'The gap', show: (_, cfg) => cfg.gapSteps.length > 0 },
+  { id: 'inv-returns', label: '12 months', show: (ds) => !!ds.returns12m },
+  { id: 'inv-holdings', label: 'Holdings', show: (ds) => !!ds.holdings },
+  { id: 'inv-concentration', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
+  { id: 'inv-gaps', label: 'World gaps', show: (ds) => !!ds.gaps },
+  { id: 'inv-currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
+  { id: 'inv-hedges', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
+];
 
 export function Investments({ data, fmt }: { data: SheetData; fmt: Fmt }) {
   const cfg = data.config;
@@ -64,25 +70,26 @@ export function Investments({ data, fmt }: { data: SheetData; fmt: Fmt }) {
         {cur.overseas > 0 && <Tile label="Overseas shares hedged" value={p1(cur.hedged / cur.overseas)} sub={`${fmt.money(cur.hedged)} of ${fmt.money(cur.overseas)}`} />}
       </div>
 
+      <nav className="jump" aria-label="Sections">
+        {JUMPS.filter((j) => j.show(ds, cfg)).map((j) => (
+          <button key={j.id} onClick={() => document.getElementById(j.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{j.label}</button>
+        ))}
+      </nav>
+
       {subjects.length > 0 && <Compare series={series} subjects={subjects} benches={benches.map((b) => b.key)} nameOf={nameOf} />}
-      {steps && <Steps steps={steps} nameOf={nameOf} />}
+      {ds.fundupdates && <IndexCheck grid={ds.fundupdates} cfg={cfg} />}
+      {steps && <Steps steps={steps} nameOf={nameOf} series={series} cfg={cfg} />}
       {ds.returns12m && <Returns grid={ds.returns12m} fmt={fmt} />}
       {holdings.length > 0 && <HoldingsCard holdings={holdings} total={total} cur={cur} fmt={fmt} />}
-      {ds.gaps && <WorldGaps grid={ds.gaps} data={data} />}
+      <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
+      {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
+      <Currency series={series} holdings={holdings} choices={ds.hedgechoices} cfg={cfg} fmt={fmt} nameOf={nameOf} />
+      <HedgesPlan inputs={ds.hedgeinputs} plan={ds.hedgeplan} cfg={cfg} fmt={fmt} />
       <p className="muted small">All figures come from your holdings workbook and are before tax. Growth lines show how today's mix would have done, not money-weighted returns.</p>
     </div>
   );
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="tile">
-      <span className="tile-label">{label}</span>
-      <span className="tile-value">{value}</span>
-      {sub && <span className="tile-sub neutral">{sub}</span>}
-    </div>
-  );
-}
 
 function Compare({ series, subjects, benches, nameOf }: {
   series: ReturnType<typeof joinSeries>; subjects: ReturnType<typeof readSubjects>; benches: string[]; nameOf: (k: string) => string;
@@ -96,7 +103,7 @@ function Compare({ series, subjects, benches, nameOf }: {
   const stats = subjectStats(series, subjects, benches);
   const groups = [...new Set(subjects.map((s) => s.group))];
   return (
-    <section className="card">
+    <section className="card" id="inv-compare">
       <h2>How your funds compare with the market</h2>
       <div className="controls-row">
         <label className="select">
@@ -155,10 +162,13 @@ function Compare({ series, subjects, benches, nameOf }: {
   );
 }
 
-function Steps({ steps, nameOf }: { steps: NonNullable<ReturnType<typeof gapSteps>>; nameOf: (k: string) => string }) {
+function Steps({ steps, nameOf, series, cfg }: {
+  steps: NonNullable<ReturnType<typeof gapSteps>>; nameOf: (k: string) => string; series: ReturnType<typeof joinSeries>; cfg: SheetData['config'];
+}) {
   const max = Math.max(...steps.steps.map((s) => Math.abs(s.value)), 1e-9);
+  const cols = [...new Set([steps.from.key, ...cfg.gapSteps.flatMap((g) => formulaKeys(g.formula)), steps.to.key])].filter((k) => series.cols[k]);
   return (
-    <section className="card">
+    <section className="card" id="inv-steps">
       <h2>Where the gap comes from</h2>
       <p className="muted small">From {nameOf(steps.from.key).toLowerCase()} to {nameOf(steps.to.key).toLowerCase()}, in % points a year.</p>
       <ul className="bars-list">
@@ -172,19 +182,11 @@ function Steps({ steps, nameOf }: { steps: NonNullable<ReturnType<typeof gapStep
         ))}
         <li><span className="name"><strong>{nameOf(steps.to.key)}</strong></span><span /><span className="num"><strong>{p1(steps.to.value)}</strong></span></li>
       </ul>
+      <YearByYear series={series} cols={cols} nameOf={nameOf} />
     </section>
   );
 }
 
-function Diverging({ value, max }: { value: number; max: number }) {
-  const w = Math.min(50, (Math.abs(value) / max) * 50);
-  return (
-    <span className="bar-track" aria-hidden="true">
-      <span className="bar-mid" style={{ left: '50%' }} />
-      <span className="bar-fill" style={{ left: value >= 0 ? '50%' : `${50 - w}%`, width: `${w}%`, background: value >= 0 ? 'var(--good)' : 'var(--bad)' }} />
-    </span>
-  );
-}
 
 function Returns({ grid, fmt }: { grid: string[][]; fmt: Fmt }) {
   const { rows, note } = readReturns(grid);
@@ -193,7 +195,7 @@ function Returns({ grid, fmt }: { grid: string[][]; fmt: Fmt }) {
   const max = Math.max(...rows.map((r) => Math.abs(r.gap)), 1e-9);
   const effect = rows.reduce((s, r) => s + (Number.isFinite(r.effect) ? r.effect : 0), 0);
   return (
-    <section className="card">
+    <section className="card" id="inv-returns">
       <h2>Your holdings over the last 12 months</h2>
       <p className="muted small">
         Against {bench != null ? p1(bench) : 'the benchmark'} for global shares{note ? ` (${note.replace(/^global shares benchmark:\s*/i, '')})` : ''}.
@@ -218,7 +220,7 @@ function HoldingsCard({ holdings, total, cur, fmt }: { holdings: Holding[]; tota
   const max = Math.max(...groups.map((g) => g.value), 1);
   const dates = [...new Set(holdings.map((h) => h.date).filter(Boolean))];
   return (
-    <section className="card">
+    <section className="card" id="inv-holdings">
       <div className="card-head">
         <h2>What you hold</h2>
         <div className="segmented" role="group" aria-label="Group holdings by">
@@ -246,14 +248,14 @@ function HoldingsCard({ holdings, total, cur, fmt }: { holdings: Holding[]; tota
   );
 }
 
-function WorldGaps({ grid, data }: { grid: string[][]; data: SheetData }) {
+function WorldGaps({ grid, data, fmt }: { grid: string[][]; data: SheetData; fmt: Fmt }) {
   const gaps = useMemo(() => readGaps(grid, data.config), [grid, data.config]);
   const [include, setInclude] = useState(true);
   if (!gaps.rows.length) return null;
   const rows = gapsView(gaps, include);
   const kinds = [...new Set(rows.map((r) => r.kind))];
   return (
-    <section className="card">
+    <section className="card" id="inv-gaps">
       <h2>Where you're light compared with the world market</h2>
       {gaps.adjustment && gaps.adjustment.categories.length > 0 && (
         <label className="check">
@@ -263,6 +265,8 @@ function WorldGaps({ grid, data }: { grid: string[][]; data: SheetData }) {
       )}
       {kinds.map((k) => <GapList key={k} kind={k} rows={rows.filter((r) => r.kind === k)} dist={distance(rows, k)} />)}
       {gaps.note && <p className="muted small">{gaps.note}</p>}
+      <GapHistory snapshots={data.datasets?.snapshots} />
+      {data.datasets?.fundmixes && <FundFitTable rows={rows} grid={data.datasets.fundmixes} cfg={data.config} fmt={fmt} />}
     </section>
   );
 }

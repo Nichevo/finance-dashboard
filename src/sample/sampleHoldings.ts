@@ -56,9 +56,16 @@ export function sampleHoldings(): Record<string, Grid> {
     step('fund_growth', cols.idx_growth_fund[i] / cols.idx_growth_fund[i - 1] - 1, funds);
     step('total_all', 0.5 * (funds.fund_growth[i] / funds.fund_growth[i - 1] - 1) + 0.3 * all + 0.1 * us + 0.1 * home, funds);
   }
-  const table = (t: Record<string, number[]>) => [
-    ['Month end', ...Object.keys(t)],
-    ...dates.map((d, i) => [d, ...Object.values(t).map((v) => v[i].toFixed(2))]),
+  // Exchange rate (foreign units per home unit inverted: home per USD) and cash rates.
+  const fx: number[] = [], homeRate: number[] = [], foreignRate: number[] = [];
+  for (let i = 0; i < n; i++) {
+    fx.push(1.6 + 0.08 * Math.sin(i / 6) + (rand() - 0.5) * 0.03 + i * 0.002);
+    homeRate.push(i < 24 ? 5.5 : Math.max(2.25, 5.5 - (i - 24) * 0.25));
+    foreignRate.push(i < 28 ? 5.3 : 4.2);
+  }
+  const table = (t: Record<string, number[]>, extra: Record<string, number[]> = {}) => [
+    ['Month end', ...Object.keys(t), ...Object.keys(extra)],
+    ...dates.map((d, i) => [d, ...Object.values(t).map((v) => v[i].toFixed(2)), ...Object.values(extra).map((v) => v[i].toFixed(4))]),
   ];
 
   const holdings: Grid = [
@@ -101,5 +108,65 @@ export function sampleHoldings(): Record<string, Grid> {
     ['Market weights are made up for the sample.'],
     ['Example Co shares (included in Health Care and New Zealand above)', 'Adjustment', '12000'],
   ];
-  return { 'Index data': table(cols), 'Fund growth': table(funds), Picker: picker, Holdings: holdings, Returns: returns, Gaps: gapsTab };
+  const snapshots: Grid = [
+    ['Snapshot date', 'Total investments $', 'Largest company', 'Largest company % of all', 'Top 10 companies % of all', 'US % of shares', 'Home % of shares', 'Tech % of shares', 'Notes', 'Sector distance, with direct shares', 'Region distance, with direct shares', 'Sector distance, without direct shares', 'Region distance, without direct shares'],
+    ['2026-07-12', money(205000), 'Example Co', '6.1%', '24.0%', '55.2%', '21.0%', '30.1%', 'First snapshot.', '11.20%', '22.40%', '6.10%', '15.30%'],
+    ['2026-09-20', money(211500), 'Example Co', '5.9%', '24.6%', '56.0%', '20.4%', '30.8%', '', '10.80%', '21.90%', '5.90%', '14.80%'],
+    ['2026-11-02', money(216000), 'Example Co', '5.6%', '25.1%', '56.9%', '19.6%', '31.5%', 'Added the US index fund to the look-through.', '10.10%', '21.20%', '5.40%', '14.20%'],
+  ];
+  const fundUpdates: Grid = [
+    ['Quarter end', 'World fund top 10 %', 'World fund 1y return', 'Its own index 1y', 'World shares in NZD 1y', 'Notes'],
+    ['2025-03-31', '27.1%', '12.40%', '12.30%', '11.90%', ''],
+    ['2025-06-30', '28.4%', '15.80%', '16.00%', '15.40%', ''],
+    ['2025-09-30', '30.2%', '27.90%', '28.00%', '27.10%', ''],
+    ['2025-12-31', '30.9%', '24.10%', '24.30%', '23.20%', ''],
+    ['2026-03-31', '31.4%', '9.80%', '9.90%', '9.10%', ''],
+    ['2026-06-30', '32.0%', '14.20%', '14.10%', '13.60%', 'Sample figures.'],
+  ];
+  const topCompanies: Grid = [
+    ['Company', 'Sector', 'Country', 'Via funds $', 'Direct $', 'Total $', '% of all investments', 'Cumulative %'],
+    ...[
+      ['Example Co', 'Health Care', 'NZ', 900, 12000], ['Chipmaker A', 'Information Technology', 'US', 7400, 0],
+      ['Software B', 'Information Technology', 'US', 6100, 0], ['Phone maker C', 'Information Technology', 'US', 5600, 0],
+      ['Online shop D', 'Consumer Discretionary', 'US', 3900, 0], ['Search E', 'Communication Services', 'US', 3500, 0],
+      ['Power company F', 'Utilities', 'NZ', 2600, 0], ['Airport G', 'Industrials', 'NZ', 2300, 0],
+    ].reduce<{ rows: string[][]; cum: number }>((acc, [c, sec, ctry, f, d]) => {
+      const tot = Number(f) + Number(d), share = tot / 216000;
+      acc.cum += share;
+      acc.rows.push([String(c), String(sec), String(ctry), money(Number(f)), money(Number(d)), money(tot), pct(share), pct(acc.cum)]);
+      return acc;
+    }, { rows: [], cum: 0 }).rows,
+  ];
+  const cats = ['Information Technology', 'Health Care', 'Financials', 'Industrials', 'Other sectors', 'United States', 'New Zealand (listed)', 'Europe & UK', 'Emerging markets', 'Other regions'];
+  const fundMixes: Grid = [
+    ['Fund', 'Platform', 'Fee % a year', 'Tax type', 'Shares % of fund', 'Mix source', ...cats],
+    ['World index fund', 'Platform A (you hold)', '0.10%', 'PIE', '100%', 'Made up', ...[0.33, 0.085, 0.16, 0.1, 0.325, 0.62, 0.001, 0.13, 0.1, 0.149].map(pct)],
+    ['US index fund', 'Platform A (you hold)', '0.05%', 'PIE', '100%', 'Made up', ...[0.4, 0.09, 0.12, 0.08, 0.31, 1, 0, 0, 0, 0].map(pct)],
+    ['Emerging markets fund', 'Platform A', '0.30%', 'PIE', '100%', 'Made up', ...[0.24, 0.04, 0.22, 0.07, 0.43, 0, 0, 0, 1, 0].map(pct)],
+    ['Europe fund', 'Platform B', '0.25%', 'PIE', '100%', 'Made up', ...[0.08, 0.15, 0.2, 0.16, 0.41, 0, 0, 1, 0, 0].map(pct)],
+    ['Balanced fund', 'Platform B', '0.35%', 'PIE', '60%', 'Made up', ...[0.3, 0.1, 0.16, 0.1, 0.34, 0.6, 0.05, 0.15, 0.08, 0.12].map(pct)],
+  ];
+  const hedgeChoices: Grid = [
+    ['Where', 'Fund pair', 'Unhedged option', 'Unhedged fee', 'Hedged option', 'Hedged fee', 'Notes'],
+    ['Retirement fund', 'Growth', 'No choice', '', 'No choice', '', 'Fixed at about half hedged.'],
+    ['Platform A', 'World', 'World index fund', '0.10%', 'Hedged world index fund', '0.10%', 'Same holdings; small buy fee on both.'],
+    ['Platform A', 'US', 'US index fund', '0.05%', 'Hedged US index fund', '0.05%', ''],
+  ];
+  const plan: Grid = [
+    ['key', 'value', 'label', 'source', '', 'risk', 'kind', 'text'],
+    ['age_now', '40', 'Your age now', 'Made up', '', 'Currency', 'Already protecting you', 'Most of what you own is in your home currency, so only a small part of your net worth moves with foreign currencies.'],
+    ['fx_share', '0.11', 'Share of net worth that moves with foreign currencies', 'Formula', '', 'Currency', 'Where you are exposed', 'A 10% rise in your currency would cut the unhedged overseas holdings.'],
+    ['hedged_share', '0.4', 'Hedged share of overseas shares', 'Formula', '', 'Currency', 'Rule', 'Hedge 30% while far from retirement, more as it gets closer.'],
+    ['hedge_target', '0.3', 'Target hedged share for your age', 'Rule', '', 'Inflation and interest rates', 'Already protecting you', 'Shares and property have tended to keep pace with inflation.'],
+    ['td_real', '-0.01', 'Term deposits after tax and inflation', 'Formula', '', 'Inflation and interest rates', 'Where you are exposed', 'Term deposits earn less than inflation after tax.'],
+    ['withdraw_rate', '0.042', 'Withdrawal rate at retirement', 'Formula', '', 'Market crash near retirement', 'Rule', 'Build a cash buffer of two years of spending before retiring.'],
+    ['house_value', '700000', 'House value', 'Made up'],
+  ];
+  return {
+    'Index data': table(cols, { USDNZD: fx, 'Home cash rate %': homeRate, 'US cash rate %': foreignRate }),
+    'Fund growth': table(funds),
+    Picker: picker, Holdings: holdings, Returns: returns, Gaps: gapsTab,
+    Snapshots: snapshots, 'Fund updates': fundUpdates, 'Top companies': topCompanies, 'Fund mixes': fundMixes,
+    'Hedging choices': hedgeChoices, Plan: plan,
+  };
 }

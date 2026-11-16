@@ -39,6 +39,14 @@ Key and Value.
 | `overseas_classes` | Comma list of asset classes counted as overseas for the currency note | common share classes |
 | `home_currency_exposure` | Currency-exposure value that counts as hedged | `currency` |
 | `gaps_adjust_categories` | Comma list of world-gap categories the "Adjustment" row is spread over when it is included | none |
+| `idx_check_columns` | Index check: three `fundupdates` header names, `fund \| its index \| market` | none (section hidden) |
+| `fund_fit_amount` | New money tried in each candidate fund | 5000 |
+| `hedge_unhedged`, `hedge_hedged` | Series columns for the same shares unhedged and hedged | none |
+| `fx_column`, `fx_invert`, `fx_label` | Exchange-rate column in the series; `yes` to show 1 ÷ the rate; tile name | none, no, `Exchange rate` |
+| `home_rate_column`, `foreign_rate_column` | Cash-rate columns (in %) for the hedging gain or cost | none |
+| `hedge_main_share`, `hedge_other_rate` | Share of a global fund in the main foreign currency; assumed rate (%) for the rest | 0.65, 2 |
+| `scenario_amount`, `scenario_years`, `scenario_growth` | The hedged vs unhedged example | 10000, 10, 0.07 |
+| `hedge_tiles` | `hedgeinputs` keys shown as tiles, e.g. `hedged_share:%, house_value:$` | none |
 
 ### `field`
 
@@ -132,6 +140,13 @@ A block of cells the Investments screen reads from another workbook.
   method, show), `holdings` (platform, holding, value, value date, asset class, currency
   exposure), `returns12m` (12-month return by holding; a last text-only row becomes the note)
   or `gaps` (category, kind Sector/Region/Adjustment, your $, your %, market %, gap).
+  Optional, each adds a section: `snapshots` (one row per holdings snapshot: date first, then
+  any measures; columns with "distance" in the name are drawn over time, "Notes" is shown as text),
+  `fundupdates` (quarterly fund figures, date first; see `idx_check_columns`), `topcos`
+  (company, sector, country, …, a `Total…` column and a `% of all…` column), `fundmixes`
+  (Fund, Platform, Fee, Tax, Shares %, Source, then one column per gap category, named exactly
+  as in `gaps`), `hedgechoices` (shown as a table), `hedgeinputs` (key, value, label, source)
+  and `hedgeplan` (risk, kind, text; kinds with "protect" or "expos" in them get a coloured edge).
 - **Tab** and **Header**: the tab and an A1 range, e.g. `A2:AB80`. The first row of the range
   holds column names.
 - **Value**: the `setting` key holding the workbook ID, e.g. `holdings_spreadsheet_id`.

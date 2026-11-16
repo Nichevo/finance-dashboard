@@ -25,7 +25,7 @@ export interface Series {
 }
 
 const DAY = 86_400_000;
-const time = (d: string) => {
+export const time = (d: string) => {
   const m = d.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/) ?? null;
   if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
   const n = d.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
