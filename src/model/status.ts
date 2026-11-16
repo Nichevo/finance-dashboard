@@ -169,6 +169,7 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Home: needs a look and worth a look', state: 'done', detail: 'Targets off course, a moved job-loss safe age and stale holdings, plus three short insights.' },
   { title: 'Partner, home assets, coming up and method notes', state: 'done', detail: 'Extra sections in More.' },
   { title: 'Saved scenarios side by side', state: 'done', detail: 'Name a what-if or job-loss setup and compare two.' },
+  { title: 'Tax', state: 'done', detail: 'What to collect for the tax year, what is in, past years and how it works (More).' },
 ];
 
 /** How many things are left to update this period (checks plus unticked reminders). */

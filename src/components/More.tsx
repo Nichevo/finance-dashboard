@@ -5,8 +5,9 @@ import { readReference } from '../model/reference';
 import type { Settings } from '../settings';
 import { AssetsPage, MethodPage, PartnerPage, ReferencePage, UpcomingPage } from './Extras';
 import { SettingsPanel } from './SettingsPanel';
+import { TaxPage } from './Tax';
 
-type Page = '' | 'partner' | 'assets' | 'upcoming' | 'reference' | 'method';
+type Page = '' | 'tax' | 'partner' | 'assets' | 'upcoming' | 'reference' | 'method';
 
 interface Props {
   settings: Settings;
@@ -27,7 +28,7 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
     setPage(p);
     window.scrollTo(0, 0);
   };
-  const TITLES: Record<Page, string> = { '': 'More', partner, assets: 'Home assets', upcoming: 'Coming up', reference: 'Reference figures', method: "How it's worked out" };
+  const TITLES: Record<Page, string> = { '': 'More', tax: 'Tax', partner, assets: 'Home assets', upcoming: 'Coming up', reference: 'Reference figures', method: "How it's worked out" };
 
   if (page) {
     return (
@@ -36,6 +37,7 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
         <h1>{TITLES[page]}</h1>
         {page === 'method' && <MethodPage />}
         {page === 'reference' && <ReferencePage refs={refs} />}
+        {ledger && fmt && page === 'tax' && <TaxPage ledger={ledger} fmt={fmt} />}
         {ledger && fmt && page === 'partner' && <PartnerPage ledger={ledger} refs={refs} fmt={fmt} />}
         {ledger && fmt && page === 'assets' && <AssetsPage ledger={ledger} fmt={fmt} />}
         {ledger && fmt && page === 'upcoming' && <UpcomingPage ledger={ledger} fmt={fmt} />}
@@ -52,6 +54,7 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
         <span>What to update in the sheet this month, what's missing, and what's planned.</span>
       </button>
       <div className="links">
+        <button className="link-card" onClick={() => open('tax')}><strong>Tax</strong><span>What to collect for this tax year, what's in, past years and how it works.</span></button>
         <button className="link-card" onClick={() => open('partner')}><strong>{partner}</strong><span>Two people in the plan: food, income, costs and fees.</span></button>
         <button className="link-card" onClick={() => open('assets')}><strong>Home assets</strong><span>What you own and how far through its expected life it is.</span></button>
         <button className="link-card" onClick={() => open('upcoming')}><strong>Coming up</strong><span>Planned one-offs in the next 24 months.</span></button>
