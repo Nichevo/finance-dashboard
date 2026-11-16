@@ -6,6 +6,7 @@ import type { Settings } from '../settings';
 import { AssetsPage, MethodPage, PartnerPage, ReferencePage, UpcomingPage } from './Extras';
 import { SettingsPanel } from './SettingsPanel';
 import { TaxPage } from './Tax';
+import { readTax } from '../model/tax';
 
 type Page = '' | 'tax' | 'partner' | 'assets' | 'upcoming' | 'reference' | 'method';
 
@@ -37,7 +38,7 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
         <h1>{TITLES[page]}</h1>
         {page === 'method' && <MethodPage />}
         {page === 'reference' && <ReferencePage refs={refs} />}
-        {ledger && fmt && page === 'tax' && <TaxPage ledger={ledger} fmt={fmt} />}
+        {ledger && fmt && page === 'tax' && <TaxPage ledger={ledger} refs={refs} fmt={fmt} years={readTax(ledger.data.datasets?.tax, ledger.data.config)} />}
         {ledger && fmt && page === 'partner' && <PartnerPage ledger={ledger} refs={refs} fmt={fmt} />}
         {ledger && fmt && page === 'assets' && <AssetsPage ledger={ledger} fmt={fmt} />}
         {ledger && fmt && page === 'upcoming' && <UpcomingPage ledger={ledger} fmt={fmt} />}
