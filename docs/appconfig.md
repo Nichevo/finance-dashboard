@@ -264,6 +264,18 @@ One step between `gap_from` and `gap_to`. **Label** is shown; **Formula** uses s
 names joined by `+` and `-`, each meaning that column's yearly growth,
 e.g. `mix_without_local - global_shares`. Add a last step ending at `gap_to` so the steps add up.
 
+## Reference keys for the Future tab
+
+Rows in the `reference` dataset (Key, Figure, Value, As at, Source, Group) that Future reads:
+
+| Key | Meaning |
+| --- | --- |
+| `cpi_YYYY` | Inflation in that year (e.g. `cpi_2024` = `2.2%`). The last 20 years are charted beside the return and inflation grid. |
+| `nzs_age` | Pension age by law (default 65) |
+| `nzs_single_alone`, `nzs_single_sharing` | Pension a year after tax, single living alone / sharing |
+| `nzs_couple`, `nzs_couple_each` | Pension a year after tax for a couple who both qualify, together / each (each is also the rate when only one qualifies) |
+| `nzs_residency` | Text describing the residency rule, shown in the note |
+
 ## Formulas
 
 Field keys and numbers joined by `+` and `-`, for example `shelter - principal - house_share`.

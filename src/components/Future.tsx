@@ -14,7 +14,7 @@ import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
 import { inflationHistory, readReference } from '../model/reference';
 import { Tile } from './investUi';
-import { AffordCard, RangeCard } from './FutureExtras';
+import { AffordCard, PensionCard, RangeCard } from './FutureExtras';
 
 const KEY = 'dashboard.whatif.v1';
 
@@ -82,7 +82,8 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
   const agesGrid = outcomeGrid(plan, values, cfg, 'partAge', partAges, 'fullAge', fullAges);
   const rateGrid = outcomeGrid(plan, values, cfg, 'ret', returns, 'inflation', inflations);
   const pct = (x: number) => `${+(x * 100).toFixed(1)}%`;
-  const cpi = inflationHistory(readReference(data.datasets?.reference));
+  const refs = useMemo(() => readReference(data.datasets?.reference), [data.datasets?.reference]);
+  const cpi = inflationHistory(refs);
   // Compound average over the years shown.
   const cpiAvg = cpi.length ? cpi.reduce((g, c) => g * (1 + c.value), 1) ** (1 / cpi.length) - 1 : 0;
 
@@ -148,6 +149,8 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
 
       <AffordCard plan={plan} values={values} cfg={cfg} fmt={fmt} />
 
+      <PensionCard plan={plan} values={values} cfg={cfg} refs={refs} fmt={fmt} />
+
       <section className="card">
         <h2>Retirement ages</h2>
         <p className="muted small">Amount at {now.endAge} for each pair of ages. Tap one to use it.</p>
@@ -177,8 +180,8 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
                 dates={cpi.map((c) => String(c.year))}
                 lines={[
                   { key: 'cpi', label: 'Inflation', values: cpi.map((c) => c.value), colour: 'var(--accent)', bold: true },
-                  { key: 'avg', label: `Average ${pct(cpiAvg)}`, values: cpi.map(() => cpiAvg), colour: 'var(--muted)', dashed: true },
-                  { key: 'now', label: `What-if ${pct(values.inflation)}`, values: cpi.map(() => values.inflation), colour: 'var(--want)', dashed: true },
+                  { key: 'avg', label: 'Average', values: cpi.map(() => cpiAvg), colour: 'var(--muted)', dashed: true },
+                  { key: 'now', label: 'What-if', values: cpi.map(() => values.inflation), colour: 'var(--want)', dashed: true },
                 ]}
                 fmtY={pct}
                 height={200}

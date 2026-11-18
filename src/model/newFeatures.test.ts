@@ -217,3 +217,21 @@ describe('inflation history', () => {
     expect(inflationHistory(readReference(data.datasets.reference), 3).map((x) => x.year)).toEqual([2023, 2024, 2025]);
   });
 });
+
+describe('NZ Super', () => {
+  it('reads the rates, compares with the plan and re-runs other ages and amounts', async () => {
+    const { readReference } = await import('./reference');
+    const { pensionView } = await import('./pension');
+    const { data, plan, cfg, a } = await setup();
+    const v = pensionView(plan, a, cfg, readReference(data.datasets.reference));
+    expect(v.rates.map((r) => r.key)).toEqual(['nzs_single_alone', 'nzs_single_sharing', 'nzs_couple', 'nzs_couple_each']);
+    expect(v.rates[0].fortnightly).toBeCloseTo(28000 / 26, 6);
+    expect(v.lawAge).toBe(65);
+    expect(v.cases[0].outcome).toEqual(project(plan, a, cfg));
+    const none = v.cases.find((c) => c.key === 'none')!;
+    const later = v.cases.find((c) => c.key === 'age67')!;
+    expect(none.outcome.atEnd).toBeLessThan(later.outcome.atEnd);
+    expect(later.outcome.atEnd).toBeLessThan(v.cases[0].outcome.atEnd);
+    expect(v.total).toBeCloseTo(v.years * v.planYearly, 6);
+  });
+});
