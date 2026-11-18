@@ -10,7 +10,7 @@ export interface Line {
 }
 
 /** A small dependency-free line chart, drawn at its real width so text stays readable. */
-export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick }: {
+export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick, defaultAt }: {
   dates: string[];
   lines: Line[];
   fmtY: (n: number) => string;
@@ -23,6 +23,8 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   xEvery?: number;
   /** With xEvery: the axis label for an x value (default the value itself). */
   xTick?: (d: string) => string;
+  /** Index the legend shows when not hovering (default the last). */
+  defaultAt?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(360);
@@ -55,7 +57,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
     const i = Math.round(((e.clientX - r.left - padL) / (W - padL - padR)) * (dates.length - 1));
     setHover(Math.max(0, Math.min(dates.length - 1, i)));
   };
-  const at = hover ?? dates.length - 1;
+  const at = hover ?? Math.min(dates.length - 1, Math.max(0, defaultAt ?? dates.length - 1));
   return (
     <div ref={box} className="linechart">
       <svg width={W} height={H} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>

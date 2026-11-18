@@ -13,6 +13,10 @@ import { readHoldings, time } from './invest';
 import type { JobContext } from './jobloss';
 import { grossAnnualPay, jobLossDefs, lockedNow, readInputs, safePoint } from './jobloss';
 import { balanceAt } from './home';
+import { drift } from './drift';
+import { bankTransactions } from './merchants';
+import { findSubscriptions } from './subscriptions';
+import { listSetting } from '../config/appConfig';
 import { planCheck } from './planCheck';
 import type { Reference } from './reference';
 import { defaultsOf } from './scenario';
@@ -121,6 +125,33 @@ export function homeAlerts(ledger: Ledger, today: Date, safe: SafeAges | null, s
         tab: 'investments',
       });
     }
+  }
+
+  const d = drift(holdings, cfg);
+  if (d?.drifted.length) {
+    const worst = [...d.drifted].sort((a, b) => Math.abs(b.off) - Math.abs(a.off))[0];
+    const pts = (x: number) => `${Math.round(Math.abs(x) * 100)} points`;
+    out.push({
+      level: 'warn',
+      title: `${worst.assetClass} is ${pts(worst.off)} ${worst.off > 0 ? 'over' : 'under'} your target mix`,
+      detail: Number.isFinite(d.newMoney) && d.newMoney > 0
+        ? `${pct(worst.share)} against ${pct(worst.target)}. Rebalance, or put the next ${short(d.newMoney)} of new money where it's short.`
+        : `${pct(worst.share)} against ${pct(worst.target)}.`,
+      tab: 'investments',
+    });
+  }
+
+  const subs = findSubscriptions(bankTransactions(ledger), { ignore: listSetting(cfg, 'subscription_ignore') });
+  const risen = subs?.rises.filter((x) => x.kind === 'subscription') ?? [];
+  if (risen.length) {
+    out.push({
+      level: 'info',
+      title: risen.length === 1
+        ? `${risen[0].merchant} went up ${pct1(risen[0].rise!)} to ${short(risen[0].amount)} a ${risen[0].cadence === 'yearly' ? 'year' : 'month'}`
+        : `${risen.length} subscriptions went up in price`,
+      detail: risen.length > 1 ? risen.slice(0, 3).map((x) => `${x.merchant} +${pct1(x.rise!)}`).join(', ') : undefined,
+      tab: 'spending',
+    });
   }
   return out;
 }

@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { DriftCard } from './DriftCard';
+import { drift } from '../model/drift';
 import type { SheetData } from '../data/load';
 import type { Fmt } from '../format';
 import type { GapRow, Holding } from '../model/invest';
@@ -55,6 +57,7 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
   const start = series.dates[0];
   const total = holdings.reduce((s, h) => s + h.value, 0);
   const cur = currencySplit(holdings, cfg);
+  const mix = drift(holdings, cfg);
   const missing = data.missing.filter((m) => cfg.datasets.some((d) => d.key === m.key));
 
   return (
@@ -90,6 +93,7 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
       {steps && <Steps steps={steps} nameOf={nameOf} series={series} cfg={cfg} />}
       {ds.returns12m && <Returns grid={ds.returns12m} fmt={fmt} />}
       {holdings.length > 0 && <HoldingsCard holdings={holdings} total={total} cur={cur} fmt={fmt} />}
+      {mix && <DriftCard d={mix} fmt={fmt} />}
       <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
       {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
       <Currency series={series} holdings={holdings} choices={ds.hedgechoices} cfg={cfg} fmt={fmt} nameOf={nameOf} />

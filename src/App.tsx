@@ -12,6 +12,8 @@ import type { SheetData } from './data/load';
 import { loadSheet } from './data/load';
 import { gridSource } from './data/source';
 import { makeFmt } from './format';
+import { usePrivacyMask } from './privacy';
+import { disconnect, isConnected, syncNow } from './sync/dropbox';
 import { dropToken, getAccessToken, hasValidToken, signOut } from './google/auth';
 import { googleSource } from './google/sheets';
 import { sampleHoldings } from './sample/sampleHoldings';
@@ -94,11 +96,29 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh, sheetId]);
 
+  // Sync saved scenarios and ticks through Dropbox (when connected): on launch,
+  // when the app comes back, and when it goes to the background.
+  const [syncGen, setSyncGen] = useState(0);
+  const sync = useCallback(async () => {
+    if (!isConnected()) return;
+    if (await syncNow()) setSyncGen((g) => g + 1);
+  }, []);
+  useEffect(() => {
+    const quiet = () => void sync().catch(() => undefined);
+    quiet();
+    const onVis = () => quiet();
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [sync]);
+
   const ledger = useMemo(() => (data ? buildLedger(data) : null), [data]);
-  const fmt = useMemo(() => (data ? makeFmt(data.config) : null), [data]);
+  const hidden = !!settings.hidden;
+  const fmt = useMemo(() => (data ? makeFmt(data.config, { hidden }) : null), [data, hidden]);
+  usePrivacyMask('main', hidden);
 
   const forget = async () => {
     signOut();
+    await disconnect();
     clearSettings();
     await clearCache();
     setSettings(loadSettings());
@@ -114,7 +134,7 @@ export default function App() {
   return (
     <div className="shell">
       <Nav tab={tab} onTab={setTab} />
-      <main className="main">
+      <main className={`main${hidden ? ' private' : ''}`} id="main">
         <div className="statusbar">
           {usingSample && <span className="banner">Made-up sample data. Connect your sheet in More.</span>}
           {status.kind === 'loading' && <span className="muted small">Reading the sheet…</span>}
@@ -125,21 +145,29 @@ export default function App() {
           {status.kind === 'error' && (
             <span className="warn small">{status.message} <button className="ghost small" onClick={() => void refresh(true)}>Sign in and retry</button></span>
           )}
+          <button
+            className={`ghost small privacy${hidden ? ' on' : ''}`}
+            onClick={() => update({ ...settings, hidden: !hidden })}
+            aria-pressed={hidden}
+            title={hidden ? 'Show amounts' : 'Hide amounts (privacy mode)'}
+          >
+            {hidden ? 'Amounts hidden' : 'Hide amounts'}
+          </button>
           {!usingSample && status.kind !== 'loading' && status.kind !== 'signin' && (
             <button className="ghost small refresh" onClick={() => void refresh(true)} aria-label="Refresh from the sheet">Refresh</button>
           )}
         </div>
 
         {tab === 'more' && (
-          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} ledger={ledger} fmt={fmt} />
+          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} onSync={sync} ledger={ledger} fmt={fmt} />
         )}
         {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && <p className="muted pad">Loading…</p>}
         {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin') && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
-        {ledger && fmt && data && tab === 'home' && <Home ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
-        {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId} ledger={ledger} fmt={fmt} />}
-        {ledger && tab === 'status' && <Status ledger={ledger} />}
-        {data && ledger && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId} data={data} ledger={ledger} fmt={fmt} />}
-        {data && ledger && fmt && tab === 'investments' && <Investments key={data.loadedAt + sheetId} data={data} ledger={ledger} fmt={fmt} />}
+        {ledger && fmt && data && tab === 'home' && <Home key={syncGen} ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
+        {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId + syncGen} ledger={ledger} fmt={fmt} />}
+        {ledger && tab === 'status' && <Status key={syncGen} ledger={ledger} />}
+        {data && ledger && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId + syncGen} data={data} ledger={ledger} fmt={fmt} />}
+        {data && ledger && fmt && tab === 'investments' && <Investments key={data.loadedAt + sheetId + syncGen} data={data} ledger={ledger} fmt={fmt} />}
       </main>
     </div>
   );

@@ -12,6 +12,8 @@ export interface Settings {
   source: 'sample' | 'google';
   spreadsheetId: string;
   scenarios: Scenario[];
+  /** Privacy mode: dollar amounts hidden on screen (for showing someone, or in public). */
+  hidden?: boolean;
 }
 
 /**

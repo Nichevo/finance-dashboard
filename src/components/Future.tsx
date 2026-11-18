@@ -13,6 +13,7 @@ import { PlanCheckCard } from './PlanCheck';
 import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
+import { AffordCard, RangeCard } from './FutureExtras';
 
 const KEY = 'dashboard.whatif.v1';
 
@@ -43,7 +44,9 @@ export function Future({ data, ledger, fmt }: { data: SheetData; ledger: Ledger;
   return (
     <WhatIf plan={plan} data={data} fmt={fmt}>
       <PlanCheckCard plan={plan} ledger={ledger} fmt={fmt} />
-      <JobLoss plan={plan} ledger={ledger} fmt={fmt} />
+      {fmt.hidden
+        ? <section className="card"><h2>Job loss</h2><p className="muted small">Hidden while amounts are hidden.</p></section>
+        : <JobLoss plan={plan} ledger={ledger} fmt={fmt} />}
     </WhatIf>
   );
 }
@@ -136,6 +139,10 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
         />
         <p className="muted small">In today's dollars. Return after tax is the return less {pct(Number(cfg.settings.fif_drag) || 0.014)} for FIF tax, then inflation is taken off. Inheritances and other fixed amounts shrink with inflation.</p>
       </section>
+
+      <RangeCard plan={plan} values={values} cfg={cfg} fmt={fmt} />
+
+      <AffordCard plan={plan} values={values} cfg={cfg} fmt={fmt} />
 
       <section className="card">
         <h2>Retirement ages</h2>

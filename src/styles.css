@@ -277,3 +277,24 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .csp-open { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .csp-open span { color: var(--muted); display: inline-block; width: 14px; }
 @media (max-width: 420px) { .csp-row { grid-template-columns: minmax(0, 1fr) 88px 88px; padding: 8px 12px; } }
+
+/* Privacy mode toggle */
+.statusbar .privacy { margin-left: auto; }
+.statusbar .privacy + .refresh { margin-left: 0; }
+.statusbar .privacy.on { color: var(--accent); border-color: var(--accent); }
+
+/* Can I afford it? */
+.controls.afford input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--field); background: var(--bg); color: inherit; font: inherit; }
+
+/* Mix against target */
+.drift { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.drift li { display: flex; flex-direction: column; gap: 4px; }
+.drift-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.drift-bar { position: relative; height: 10px; border-radius: 5px; background: var(--grid); }
+.drift-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--accent); }
+.drift li.off .drift-bar i { background: var(--warn); }
+.drift-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); }
+
+/* Spending views: five tabs wrap on narrow phones instead of running off the screen. */
+.segmented.tabs { flex-wrap: wrap; }
+.segmented.tabs button { flex: 1 1 auto; }
