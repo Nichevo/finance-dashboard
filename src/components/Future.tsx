@@ -12,6 +12,7 @@ import { JobLoss } from './JobLoss';
 import { PlanCheckCard } from './PlanCheck';
 import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
+import { inflationHistory, readReference } from '../model/reference';
 import { Tile } from './investUi';
 import { AffordCard, RangeCard } from './FutureExtras';
 
@@ -81,6 +82,9 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
   const agesGrid = outcomeGrid(plan, values, cfg, 'partAge', partAges, 'fullAge', fullAges);
   const rateGrid = outcomeGrid(plan, values, cfg, 'ret', returns, 'inflation', inflations);
   const pct = (x: number) => `${+(x * 100).toFixed(1)}%`;
+  const cpi = inflationHistory(readReference(data.datasets?.reference));
+  // Compound average over the years shown.
+  const cpiAvg = cpi.length ? cpi.reduce((g, c) => g * (1 + c.value), 1) ** (1 / cpi.length) - 1 : 0;
 
   return (
     <div className="screen">
@@ -158,13 +162,33 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
 
       <section className="card">
         <h2>Return and inflation</h2>
-        <Grid
-          rowLabel="Return" colLabel="Inflation"
-          rows={returns.map(pct)} cols={inflations.map(pct)}
-          cells={rateGrid} fmt={fmt}
-          selected={(r, c) => Math.abs(r - values.ret) < 1e-9 && Math.abs(c - values.inflation) < 1e-9}
-          onPick={(r, c) => pick({ ret: r, inflation: c })}
-        />
+        <div className={cpi.length >= 2 ? 'side-by-side' : undefined}>
+          <Grid
+            rowLabel="Return" colLabel="Inflation"
+            rows={returns.map(pct)} cols={inflations.map(pct)}
+            cells={rateGrid} fmt={fmt}
+            selected={(r, c) => Math.abs(r - values.ret) < 1e-9 && Math.abs(c - values.inflation) < 1e-9}
+            onPick={(r, c) => pick({ ret: r, inflation: c })}
+          />
+          {cpi.length >= 2 && (
+            <div>
+              <h3 className="small">Inflation, {cpi[0].year}–{cpi[cpi.length - 1].year}</h3>
+              <LineChart
+                dates={cpi.map((c) => String(c.year))}
+                lines={[
+                  { key: 'cpi', label: 'Inflation', values: cpi.map((c) => c.value), colour: 'var(--accent)', bold: true },
+                  { key: 'avg', label: `Average ${pct(cpiAvg)}`, values: cpi.map(() => cpiAvg), colour: 'var(--muted)', dashed: true },
+                  { key: 'now', label: `What-if ${pct(values.inflation)}`, values: cpi.map(() => values.inflation), colour: 'var(--want)', dashed: true },
+                ]}
+                fmtY={pct}
+                height={200}
+                xEvery={5}
+                label="Yearly inflation"
+              />
+              <p className="muted small">From the cpi_YYYY rows in your Reference tab. Over these years inflation averaged {pct(cpiAvg)} a year.</p>
+            </div>
+          )}
+        </div>
       </section>
       {children}
     </div>

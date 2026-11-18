@@ -204,3 +204,16 @@ describe('privacy mode', () => {
     expect(makeFmt(cfg).money(1234)).toBe('$1,234');
   });
 });
+
+describe('inflation history', () => {
+  it('reads cpi_YYYY reference rows, oldest first, at most the last 20 years', async () => {
+    const { readReference, inflationHistory } = await import('./reference');
+    const { data } = await setup();
+    const h = inflationHistory(readReference(data.datasets.reference));
+    expect(h.length).toBe(20);
+    expect(h[0].year).toBeLessThan(h[h.length - 1].year);
+    expect(h[h.length - 1].year).toBe(2025);
+    expect(h[h.length - 1].value).toBeCloseTo(0.028, 9);
+    expect(inflationHistory(readReference(data.datasets.reference), 3).map((x) => x.year)).toEqual([2023, 2024, 2025]);
+  });
+});

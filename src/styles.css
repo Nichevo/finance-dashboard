@@ -298,3 +298,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Spending views: five tabs wrap on narrow phones instead of running off the screen. */
 .segmented.tabs { flex-wrap: wrap; }
 .segmented.tabs button { flex: 1 1 auto; }
+
+/* A table with a chart beside it on wide screens, below it on phones. */
+.side-by-side { display: grid; gap: 16px; }
+.side-by-side h3 { margin: 0 0 4px; }
+@media (min-width: 900px) { .side-by-side { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
