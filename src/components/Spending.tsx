@@ -5,11 +5,12 @@ import { bankTransactions } from '../model/merchants';
 import { Budget } from './Budget';
 import { ConsciousSpending } from './Conscious';
 import { MoneyFlow } from './MoneyFlow';
+import { Subscriptions } from './Subscriptions';
 import { Trends } from './Trends';
 
-type View = 'flow' | 'years' | 'budget' | 'csp';
+type View = 'flow' | 'years' | 'budget' | 'csp' | 'regular';
 
-const TITLES: Record<View, string> = { flow: 'Where the money went', years: 'Spending over the years', budget: 'Spending against budget', csp: 'Conscious spending plan' };
+const TITLES: Record<View, string> = { flow: 'Where the money went', years: 'Spending over the years', budget: 'Spending against budget', csp: 'Conscious spending plan', regular: 'Subscriptions and bills' };
 
 export function Spending({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
   const [view, setView] = useState<View>('flow');
@@ -22,8 +23,9 @@ export function Spending({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
         <button role="tab" aria-selected={view === 'years'} aria-pressed={view === 'years'} onClick={() => setView('years')}>Needs, wants and trends</button>
         <button role="tab" aria-selected={view === 'budget'} aria-pressed={view === 'budget'} onClick={() => setView('budget')}>Against budget</button>
         <button role="tab" aria-selected={view === 'csp'} aria-pressed={view === 'csp'} onClick={() => setView('csp')}>Conscious spending</button>
+        <button role="tab" aria-selected={view === 'regular'} aria-pressed={view === 'regular'} onClick={() => setView('regular')}>Subscriptions</button>
       </div>
-      {view === 'flow' ? <MoneyFlow ledger={ledger} fmt={fmt} txns={txns} /> : view === 'years' ? <Trends ledger={ledger} txns={txns} fmt={fmt} /> : view === 'budget' ? <Budget ledger={ledger} txns={txns} fmt={fmt} /> : <ConsciousSpending ledger={ledger} fmt={fmt} />}
+      {view === 'flow' ? <MoneyFlow ledger={ledger} fmt={fmt} txns={txns} /> : view === 'years' ? <Trends ledger={ledger} txns={txns} fmt={fmt} /> : view === 'budget' ? <Budget ledger={ledger} txns={txns} fmt={fmt} /> : view === 'csp' ? <ConsciousSpending ledger={ledger} fmt={fmt} /> : <Subscriptions ledger={ledger} txns={txns} fmt={fmt} />}
     </div>
   );
 }

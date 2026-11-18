@@ -72,6 +72,11 @@ Key and Value.
 | `returns_exclude` | Investments → your returns: comma list of balance keys left out (e.g. crypto) | none |
 | `payroll_balance` | Balance key that payroll retirement contributions go into (added to its money in for its own return) | none |
 | `payroll_contribution_rate` | Share of gross pay paid in by payroll, which the sheet counts as growth; overrides reference `ks_payroll_rate` | reference, else 0 |
+| `track_balances` | Home → On track: comma list of balance keys counted as investments when comparing with the plan's `investments` column | every balance that isn't `debt` |
+| `whatif_volatility` | Future → Range of outcomes: how much the yearly return swings around the what-if return (standard deviation) | 0.15 |
+| `target_mix` | Investments → Mix against your target: target share of each holdings asset class, e.g. `Global shares=55; NZ shares=15; Cash / term deposit=30` (percent or fractions; scaled to add up to 100) | none (section hidden) |
+| `drift_alert` | Points off the target mix before Home flags it | 5 |
+| `subscription_ignore` | Spending → Subscriptions: comma list of merchant names never listed | none |
 
 ### `field`
 

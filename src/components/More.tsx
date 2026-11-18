@@ -5,6 +5,7 @@ import { readReference } from '../model/reference';
 import type { Settings } from '../settings';
 import { AssetsPage, MethodPage, PartnerPage, ReferencePage, UpcomingPage } from './Extras';
 import { SettingsPanel } from './SettingsPanel';
+import { SyncPanel } from './SyncPanel';
 import { TaxPage } from './Tax';
 import { readTax } from '../model/tax';
 
@@ -17,11 +18,12 @@ interface Props {
   onClearOffline: () => void;
   offlineNote: string;
   onStatus: () => void;
+  onSync: () => Promise<void>;
   ledger: Ledger | null;
   fmt: Fmt | null;
 }
 
-export function More({ settings, onChange, onForget, onClearOffline, offlineNote, onStatus, ledger, fmt }: Props) {
+export function More({ settings, onChange, onForget, onClearOffline, offlineNote, onStatus, onSync, ledger, fmt }: Props) {
   const [page, setPage] = useState<Page>('');
   const refs = useMemo(() => readReference(ledger?.data.datasets?.reference), [ledger]);
   const partner = ledger?.data.config.settings.partner_label || 'Partner';
@@ -63,6 +65,7 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
         <button className="link-card" onClick={() => open('method')}><strong>How it's worked out</strong><span>Method notes and known limits.</span></button>
       </div>
       <SettingsPanel settings={settings} onChange={onChange} onForget={onForget} />
+      <SyncPanel onSync={onSync} />
       <section className="card">
         <h2>Offline copy</h2>
         <p className="muted">

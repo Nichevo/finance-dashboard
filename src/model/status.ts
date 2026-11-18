@@ -170,6 +170,13 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Partner, home assets, coming up and method notes', state: 'done', detail: 'Extra sections in More.' },
   { title: 'Saved scenarios side by side', state: 'done', detail: 'Name a what-if or job-loss setup and compare two.' },
   { title: 'Tax', state: 'done', detail: 'What to collect for the tax year, what is in, past years and how it works (More).' },
+  { title: 'Home: on track against the plan', state: 'done', detail: 'Investments now against where the yearly plan expected them, with money added and growth.' },
+  { title: 'Future: range of outcomes', state: 'done', detail: 'The what-if run 500 times with returns that rise and fall: the chance the money lasts, and a bad and typical case.' },
+  { title: 'Future: can I afford it?', state: 'done', detail: 'A one-off or monthly cost and what it does to the earliest retirement age.' },
+  { title: 'Privacy mode', state: 'done', detail: 'Hide amounts on every screen with one tap; percentages and chart shapes stay.' },
+  { title: 'Spending: subscriptions and bills', state: 'done', detail: 'Regular charges found in the bank data, price rises and ones that stopped.' },
+  { title: 'Investments: mix against your target', state: 'done', detail: 'Drift from a target mix, what to buy or sell, and a Home alert.' },
+  { title: 'Sync between devices', state: 'done', detail: 'Saved scenarios, ticks and what-if settings through a Dropbox app folder (optional).' },
 ];
 
 /** How many things are left to update this period (checks plus unticked reminders). */

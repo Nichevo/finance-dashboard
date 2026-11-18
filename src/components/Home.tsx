@@ -9,6 +9,8 @@ import { readPlan } from '../model/future';
 import type { SafeAges, Tab } from '../model/insights';
 import { homeAlerts, safeAges, worthALook } from '../model/insights';
 import { readReference } from '../model/reference';
+import { onTrack } from '../model/onTrack';
+import { OnTrackCard } from './OnTrackCard';
 
 const SAFE_KEY = 'dashboard.safe.v1';
 
@@ -42,12 +44,16 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
   const h = useMemo(() => homeSummary(ledger), [ledger]);
   const issues = h.health.filter((i) => i.level !== 'ok');
   const toUpdate = useMemo(() => openCount(ledger, new Date(), loadTicks()), [ledger]);
-  const { alerts, insights } = useMemo(() => {
+  const { alerts, insights, track } = useMemo(() => {
     const ds = ledger.data.datasets ?? {};
     const plan = readPlan(ds.plan, ledger.data.config);
     const ref = readReference(ds.reference);
     const safe = plan ? safeAges(ledger, plan) : null;
-    return { alerts: homeAlerts(ledger, new Date(), safe, trackSafe(safe)), insights: worthALook(ledger, plan, ref) };
+    return {
+      alerts: homeAlerts(ledger, new Date(), safe, trackSafe(safe)),
+      insights: worthALook(ledger, plan, ref),
+      track: plan ? onTrack(ledger, plan) : null,
+    };
   }, [ledger]);
   const loaded = new Date(loadedAt);
   const sub = [
@@ -142,6 +148,8 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
           )}
         </div>
       )}
+
+      {track && <OnTrackCard t={track} fmt={fmt} onOpen={() => onOpen('future')} />}
 
       {h.asOf && h.changes.length > 0 && (
         <section className="card">

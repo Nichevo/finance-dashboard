@@ -49,6 +49,21 @@ About 20 minutes in total. Nothing in these steps is committed to the repo.
 
 Open the app → **Settings** → paste your sheet's link → **Use my sheet** → sign in with Google.
 
+## 5. Optional: sync between devices with Dropbox (about 5 minutes)
+
+Saved scenarios, Status ticks and what-if settings are kept on each device. To keep them the same
+everywhere, connect a Dropbox app folder. The sheet stays read-only, and sheet data, the sheet link and
+the Google sign-in never go to Dropbox.
+
+1. [Dropbox App Console](https://www.dropbox.com/developers/apps) → **Create app** → **Scoped access** →
+   **App folder** → any name. The app can then only see `Apps/<name>/` in your Dropbox.
+2. **Permissions** tab: tick `files.content.read` and `files.content.write`, then **Submit**.
+3. **Settings** tab: copy the **App key** (not the secret; the app never needs the secret). No redirect URI is needed.
+4. Cloudflare Pages → Settings → Environment variables: `VITE_DROPBOX_APP_KEY` = the app key. Retry the latest deployment.
+5. On each device: More → **Sync between devices** → **Connect Dropbox** → allow → paste the code it shows.
+
+The app syncs when it opens, when you come back to it, and when you switch away. More → Disconnect removes the sign-in from that device.
+
 ## Local development
 
 ```sh

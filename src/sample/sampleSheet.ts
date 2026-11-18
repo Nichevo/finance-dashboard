@@ -252,7 +252,9 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
       const times = cat === 'Groceries' ? 3 : cat === 'Lunches' ? 2 : 1;
       for (let k = 0; k < times; k++) {
         const d = mm(1 + Math.floor(rand() * 27));
-        rows.push([`${d}/${mm(m)}/${y}`, desc, money(base * grow * (0.7 + rand() * 0.6)), cat, month, '']);
+        const noise = 0.7 + rand() * 0.6;
+        // Streaming is a subscription: the same price every month (it went up this year).
+        rows.push([`${d}/${mm(m)}/${y}`, desc, money(base * grow * (cat === 'Streaming' ? 1 : noise)), cat, month, '']);
       }
     }
     rows[rows.length - 1].push('BILLPAY', 'City Power', 'Bill payment to CITY POWER 12-3456-0012345-00', money(-(120 + rand() * 60)), 'Power', month);
@@ -428,6 +430,8 @@ export function sampleConfig(): Grid {
     ['gapstep', 'index', "The fund's own index vs market indices", '', '', '', '', '', 'idx_mix_funds - idx_mix_market', '', ''],
     ['gapstep', 'other', 'Rebalancing and other', '', '', '', '', '', 'idx_growth_fund - idx_mix_funds', '', ''],
     ['setting', 'home_currency_exposure', '', '', '', '', '', '', '', 'NZD', ''],
+    ['setting', 'target_mix', '', '', '', '', '', '', '', 'Global shares=60; US shares=5; NZ shares=15; Cash / term deposit=20', 'Target mix by asset class (%)'],
+    ['setting', 'drift_alert', '', '', '', '', '', '', '', '5', 'Points off target before Home flags it'],
     ['setting', 'gaps_adjust_categories', '', '', '', '', '', '', '', 'Health Care, New Zealand (listed)', ''],
     ['dataset', 'snapshots', '', 'Snapshots', 'A1:M40', '', '', '', '', 'holdings_spreadsheet_id', ''],
     ['dataset', 'fundupdates', '', 'Fund updates', 'A1:F80', '', '', '', '', 'holdings_spreadsheet_id', ''],

@@ -175,6 +175,8 @@ export interface SimOptions {
   lump?: (age: number) => number;
   /** Part of the balance that can't be used before an age; it gets no new money. */
   locked?: { amount: number; untilAge: number };
+  /** Return before tax for year t (0 = this year), instead of the fixed `a.ret` (for the range of outcomes). */
+  returns?: (t: number) => number;
 }
 
 /** Projects the balance in today's dollars from the current year to the last row of the plan. */
@@ -212,8 +214,9 @@ export function project(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOpt
       balance -= hit;
     }
     const held = y.age + 2 >= full ? Math.min(Math.max(0, balance - locked), reserveYears * spending) : 0;
-    const grownLocked = locked * (1 + r);
-    balance = (balance - held) * (1 + r) + held * (1 + rr) + flow;
+    const ry = opts.returns ? real(opts.returns(t)) : r;
+    const grownLocked = locked * (1 + ry);
+    balance = (balance - held) * (1 + ry) + held * (1 + rr) + flow;
     locked = grownLocked;
   }
   const last = path[path.length - 1];
