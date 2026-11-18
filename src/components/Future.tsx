@@ -74,7 +74,7 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
   const changed = defs.some((d) => values[d.key] !== base[d.key]);
   const ages = now.path.map((p) => String(p.age));
 
-  const partAges = [50, 52, 55, 58].filter((a) => a >= defs[2].min && a <= defs[2].max);
+  const partAges = [50, 52, 55, 58, 60, 62, 65].filter((a) => a >= defs[2].min && a <= defs[2].max);
   const fullAges = [55, 58, 60, 62, 65].filter((a) => a >= defs[3].min && a <= defs[3].max);
   const returns = [0.06, 0.07, 0.08, 0.09, 0.1];
   const inflations = [0.02, 0.03, 0.037, 0.05];
