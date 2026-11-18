@@ -12,8 +12,9 @@ import { JobLoss } from './JobLoss';
 import { PlanCheckCard } from './PlanCheck';
 import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
+import { inflationHistory, readReference } from '../model/reference';
 import { Tile } from './investUi';
-import { AffordCard, RangeCard } from './FutureExtras';
+import { AffordCard, PensionCard, RangeCard } from './FutureExtras';
 
 const KEY = 'dashboard.whatif.v1';
 
@@ -74,13 +75,17 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
   const changed = defs.some((d) => values[d.key] !== base[d.key]);
   const ages = now.path.map((p) => String(p.age));
 
-  const partAges = [50, 52, 55, 58].filter((a) => a >= defs[2].min && a <= defs[2].max);
+  const partAges = [50, 52, 55, 58, 60, 62, 65].filter((a) => a >= defs[2].min && a <= defs[2].max);
   const fullAges = [55, 58, 60, 62, 65].filter((a) => a >= defs[3].min && a <= defs[3].max);
   const returns = [0.06, 0.07, 0.08, 0.09, 0.1];
   const inflations = [0.02, 0.03, 0.037, 0.05];
   const agesGrid = outcomeGrid(plan, values, cfg, 'partAge', partAges, 'fullAge', fullAges);
   const rateGrid = outcomeGrid(plan, values, cfg, 'ret', returns, 'inflation', inflations);
   const pct = (x: number) => `${+(x * 100).toFixed(1)}%`;
+  const refs = useMemo(() => readReference(data.datasets?.reference), [data.datasets?.reference]);
+  const cpi = inflationHistory(refs);
+  // Compound average over the years shown.
+  const cpiAvg = cpi.length ? cpi.reduce((g, c) => g * (1 + c.value), 1) ** (1 / cpi.length) - 1 : 0;
 
   return (
     <div className="screen">
@@ -144,6 +149,8 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
 
       <AffordCard plan={plan} values={values} cfg={cfg} fmt={fmt} />
 
+      <PensionCard plan={plan} values={values} cfg={cfg} refs={refs} fmt={fmt} />
+
       <section className="card">
         <h2>Retirement ages</h2>
         <p className="muted small">Amount at {now.endAge} for each pair of ages. Tap one to use it.</p>
@@ -158,13 +165,33 @@ function WhatIf({ plan, data, fmt, children }: { plan: Plan; data: SheetData; fm
 
       <section className="card">
         <h2>Return and inflation</h2>
-        <Grid
-          rowLabel="Return" colLabel="Inflation"
-          rows={returns.map(pct)} cols={inflations.map(pct)}
-          cells={rateGrid} fmt={fmt}
-          selected={(r, c) => Math.abs(r - values.ret) < 1e-9 && Math.abs(c - values.inflation) < 1e-9}
-          onPick={(r, c) => pick({ ret: r, inflation: c })}
-        />
+        <div className={cpi.length >= 2 ? 'side-by-side' : undefined}>
+          <Grid
+            rowLabel="Return" colLabel="Inflation"
+            rows={returns.map(pct)} cols={inflations.map(pct)}
+            cells={rateGrid} fmt={fmt}
+            selected={(r, c) => Math.abs(r - values.ret) < 1e-9 && Math.abs(c - values.inflation) < 1e-9}
+            onPick={(r, c) => pick({ ret: r, inflation: c })}
+          />
+          {cpi.length >= 2 && (
+            <div>
+              <h3 className="small">Inflation, {cpi[0].year}–{cpi[cpi.length - 1].year}</h3>
+              <LineChart
+                dates={cpi.map((c) => String(c.year))}
+                lines={[
+                  { key: 'cpi', label: 'Inflation', values: cpi.map((c) => c.value), colour: 'var(--accent)', bold: true },
+                  { key: 'avg', label: 'Average', values: cpi.map(() => cpiAvg), colour: 'var(--muted)', dashed: true },
+                  { key: 'now', label: 'What-if', values: cpi.map(() => values.inflation), colour: 'var(--want)', dashed: true },
+                ]}
+                fmtY={pct}
+                height={200}
+                xEvery={5}
+                label="Yearly inflation"
+              />
+              <p className="muted small">From the cpi_YYYY rows in your Reference tab. Over these years inflation averaged {pct(cpiAvg)} a year.</p>
+            </div>
+          )}
+        </div>
       </section>
       {children}
     </div>

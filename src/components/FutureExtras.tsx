@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { AppConfig } from '../config/appConfig';
 import type { Fmt } from '../format';
-import type { Plan } from '../model/future';
+import type { Outcome, Plan } from '../model/future';
 import { project } from '../model/future';
 import { affordability } from '../model/afford';
 import { outcomeRange } from '../model/range';
+import { pensionView } from '../model/pension';
+import type { Reference } from '../model/reference';
 import type { Assumptions } from '../model/scenario';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
@@ -122,6 +124,62 @@ export function RangeCard({ plan, values, cfg, fmt }: { plan: Plan; values: Assu
       <p className="muted small">
         Each run draws a different return for every year, averaging the return above with a spread of {fmt.pct(r.volatility)} (setting <code>whatif_volatility</code>).
         A bad run of years early in retirement does the most harm, which a steady return can't show, and ups and downs cost growth, so the typical run ends below the steady one. In today's dollars.
+      </p>
+    </section>
+  );
+}
+
+/** NZ Super: today's rates, what the plan assumes, and what other ages and amounts would do. */
+export function PensionCard({ plan, values, cfg, refs, fmt }: { plan: Plan; values: Assumptions; cfg: AppConfig; refs: Reference; fmt: Fmt }) {
+  const v = useMemo(() => pensionView(plan, values, cfg, refs), [plan, values, cfg, refs]);
+  const base = v.cases[0].outcome;
+  const ends = (o: Outcome) => (o.runsOut != null ? `runs out at ${o.runsOut}` : fmt.short(o.atEnd));
+  return (
+    <section className="card">
+      <h2>NZ Super (pension)</h2>
+      <p className="lead small">
+        {v.planYearly > 0
+          ? <>The plan counts on <strong>{fmt.money(v.planYearly)} a year</strong> ({fmt.money(v.planYearly / 26)} a fortnight) from age {v.age}{v.year ? `, in ${v.year}` : ''}: {fmt.short(v.total)} over {v.years} years to the end of the plan, in today's dollars.</>
+          : <>The plan doesn't count on any pension.</>}
+        {v.closest && v.planYearly > 0 && <> That's closest to today's rate for <strong>{v.closest.label.toLowerCase()}</strong> ({fmt.money(v.closest.yearly)} a year).</>}
+      </p>
+      <div className="tiles">
+        <Tile label="Starts at" value={String(v.age)} sub={v.age === v.lawAge ? 'the age by law today' : `law today: ${v.lawAge}`} />
+        <Tile label="Plan, a year" value={fmt.short(v.planYearly)} sub="after tax, today's dollars" />
+        {v.rates.slice(0, 2).map((r) => <Tile key={r.key} label={r.label} value={fmt.short(r.yearly)} sub={`${fmt.money(r.fortnightly)} a fortnight`} />)}
+      </div>
+      {v.rates.length > 0 ? (
+        <ul className="changes">
+          {v.rates.map((r) => (
+            <li key={r.key}>
+              <div><strong>{r.label}</strong><span className="muted small">{fmt.money(r.fortnightly)} a fortnight, after tax{r.asAt ? ` · as at ${r.asAt}` : ''}</span></div>
+              <span className="delta neutral">{fmt.money(r.yearly)}/yr</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">Add today's rates to the Reference tab (keys <code>nzs_single_alone</code>, <code>nzs_single_sharing</code>, <code>nzs_couple</code>, <code>nzs_couple_each</code>, yearly after tax) to compare.</p>
+      )}
+      <h3 className="small">If the pension changes: amount left at {base.endAge}</h3>
+      <ul className="changes">
+        {v.cases.map((c) => {
+          const d = c.outcome.atEnd - base.atEnd;
+          return (
+            <li key={c.key}>
+              <div>
+                <strong>{c.label}</strong>
+                <span className="muted small">{fmt.short(c.yearly)} a year from {c.age} · {c.outcome.runsOut != null ? `money runs out at ${c.outcome.runsOut}` : `${ends(c.outcome)} at ${c.outcome.endAge}`}</span>
+              </div>
+              <span className={`delta ${c.key === 'plan' || Math.abs(d) < 1 ? 'neutral' : d > 0 ? 'good' : 'bad'}`}>
+                {c.key === 'plan' ? fmt.short(c.outcome.atEnd) : `${d >= 0 ? '+' : '−'}${fmt.short(Math.abs(d))}`}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted small">
+        Uses the what-if settings above. Rates are after tax at the M tax code and rise each 1 April with prices and wages, so in today's dollars they stay about level.
+        {v.residency ? ` Residency: ${v.residency}.` : ''} The age has been 65 since 2001; raising it to 67 has been proposed but isn't law. Figures from your Reference tab{v.rates[0]?.asAt ? `, as at ${v.rates[0].asAt}` : ''}.
       </p>
     </section>
   );

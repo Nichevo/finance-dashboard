@@ -47,3 +47,14 @@ export function readReference(grid: Grid | undefined): Reference {
     text: (key) => byKey.get(key.toLowerCase())?.value ?? '',
   };
 }
+
+/** Yearly inflation from reference rows cpi_YYYY, oldest first, at most the last `years` years. */
+export function inflationHistory(ref: Reference, years = 20): { year: number; value: number }[] {
+  const out = ref.rows
+    .map((r) => ({ m: /^cpi_(\d{4})$/i.exec(r.key), r }))
+    .filter((x) => x.m)
+    .map((x) => ({ year: Number(x.m![1]), value: ref.num(x.r.key) }))
+    .filter((x) => Number.isFinite(x.value))
+    .sort((a, b) => a.year - b.year);
+  return out.slice(-years);
+}
