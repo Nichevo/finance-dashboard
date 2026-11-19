@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { SecCompany, WikiSummary } from '../data/companyData';
-import { news, secCompany, wikiSummary } from '../data/companyData';
+import { news, priceHistory, secCompany, wikiSummary } from '../data/companyData';
 import type { Fmt } from '../format';
 import type { CheckArea } from '../model/company';
 import { checks, companyChecks, latestChanges } from '../model/company';
 import type { NewsItem } from '../model/news';
+import type { PriceHistory } from '../model/price';
+import { priceStats, priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
@@ -65,6 +67,8 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
           <p className="muted small">From <a href={wiki.value.url} target="_blank" rel="noreferrer">Wikipedia: {wiki.value.title}</a>. Check it's the right company.</p>
         </>
       ) : <p className="muted small">No description found.</p>)}
+
+      <SharePrice symbol={priceSymbol(company.ticker || (sec.state === 'done' && sec.value ? sec.value.entry.ticker : ''), company.country)} waiting={!company.ticker && sec.state === 'loading'} />
 
       <h3>Revenue and profit over time</h3>
       {sec.state === 'loading' && <p className="muted small">Loading figures from the SEC…</p>}
@@ -220,6 +224,63 @@ function Checks({ c }: { c: SecCompany }) {
         })}
       </div>
       <p className="muted small">Rules of thumb from past annual figures only, without share prices or forecasts. A fail is a prompt to look closer, not a verdict.</p>
+    </>
+  );
+}
+
+const RANGES = ['1y', '5y', '10y'] as const;
+type Range = typeof RANGES[number];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+const price = (n: number, cur: string) => `${cur === 'USD' ? '$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
+
+/** Share price over 1, 5 or 10 years, with the change, yearly growth and distance from the high. */
+function SharePrice({ symbol, waiting }: { symbol: string; waiting: boolean }) {
+  const [range, setRange] = useState<Range>('5y');
+  const h = useLoad<PriceHistory | null>(() => (symbol ? priceHistory(symbol, range) : Promise.resolve(null)), `${symbol}|${range}`);
+  if (waiting) return <><h3>Share price</h3><p className="muted small">Loading…</p></>;
+  if (!symbol) {
+    return (
+      <>
+        <h3>Share price</h3>
+        <p className="muted small">Add a <code>Ticker</code> for this company (e.g. NVDA, or FPH.NZ for the NZX) to see its share price.</p>
+      </>
+    );
+  }
+  const st = h.state === 'done' && h.value ? priceStats(h.value) : null;
+  const cur = h.state === 'done' && h.value ? h.value.currency : '';
+  return (
+    <>
+      <h3>Share price</h3>
+      <div className="chips" role="group" aria-label="Price range">
+        {RANGES.map((r) => (
+          <button key={r} className={`chip${range === r ? ' on' : ''}`} aria-pressed={range === r} onClick={() => setRange(r)}>
+            {r === '1y' ? '1 year' : r === '5y' ? '5 years' : '10 years'}
+          </button>
+        ))}
+      </div>
+      {h.state === 'loading' && <p className="muted small">Loading prices…</p>}
+      {h.state === 'error' && <p className="warn small">{h.message}</p>}
+      {h.state === 'done' && !st && <p className="muted small">No prices found for {symbol}. Check the ticker (add .NZ for the NZX or .AX for the ASX).</p>}
+      {h.state === 'done' && h.value && st && (
+        <>
+          <div className="tiles">
+            <Tile label={`Price ${st.lastDate}`} value={price(st.last, cur)} sub={symbol} />
+            <Tile label={`Change over ${range === '1y' ? '1 year' : range === '5y' ? '5 years' : '10 years'}`} value={pct(st.change)} sub={st.yearly != null ? `${pct(st.yearly)} a year` : undefined} tone={st.change >= 0 ? 'good' : 'bad'} />
+            <Tile label="Below its high" value={pct(st.fromHigh)} sub={`high ${price(st.high, cur)}, low ${price(st.low, cur)}`} tone={st.fromHigh < -0.2 ? 'bad' : undefined} />
+          </div>
+          <LineChart
+            dates={h.value.dates}
+            lines={[{ key: 'px', label: 'Price', values: h.value.closes, colour: 'var(--accent)', bold: true }]}
+            fmtY={(n) => price(n, cur)}
+            height={200}
+            xFormat={monthYear}
+            {...(range === '1y' ? { xEvery: Math.max(1, Math.ceil(h.value.dates.length / 4)), xTick: (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` } : {})}
+            label={`Share price of ${symbol}`}
+          />
+          <p className="muted small">Closing prices{cur ? ` in ${cur}` : ''}, not adjusted for dividends. Past prices don't predict future ones.</p>
+        </>
+      )}
     </>
   );
 }

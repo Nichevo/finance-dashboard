@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { priceStats, priceSymbol, readStooqCsv, readYahooChart } from './price';
+
+const day = (d: string) => Date.parse(`${d}T00:00:00Z`) / 1000;
+
+describe('share prices', () => {
+  it('reads Yahoo chart data and skips days without a close', () => {
+    const h = readYahooChart({ chart: { result: [{ meta: { symbol: 'CHPA', currency: 'USD' }, timestamp: [day('2021-01-04'), day('2021-01-05'), day('2026-01-05')], indicators: { quote: [{ close: [10, null, 40] }] } }] } });
+    expect(h).toEqual({ symbol: 'CHPA', currency: 'USD', dates: ['2021-01-04', '2026-01-05'], closes: [10, 40] });
+    expect(readYahooChart({ chart: { result: null } })).toBeNull();
+  });
+  it('reads a Stooq CSV', () => {
+    const h = readStooqCsv('Date,Open,High,Low,Close,Volume\n2025-11-14,1,2,1,20,100\n2025-11-21,1,2,1,22,100\nbad,row', 'rbth');
+    expect(h).toEqual({ symbol: 'RBTH', currency: 'USD', dates: ['2025-11-14', '2025-11-21'], closes: [20, 22] });
+    expect(readStooqCsv('No data', 'x')).toBeNull();
+  });
+  it('works out the change, yearly growth and distance from the high', () => {
+    const s = priceStats({ symbol: 'X', currency: 'USD', dates: ['2021-01-01', '2023-01-01', '2026-01-01'], closes: [10, 50, 40] })!;
+    expect(s.change).toBeCloseTo(3);
+    expect(s.yearly).toBeCloseTo(4 ** (1 / 5) - 1, 2);
+    expect(s.fromHigh).toBeCloseTo(-0.2);
+    expect(s.low).toBe(10);
+    expect(priceStats({ symbol: 'X', currency: '', dates: ['2026-01-01'], closes: [1] })).toBeNull();
+  });
+  it('adds an exchange suffix for NZ and Australian companies', () => {
+    expect(priceSymbol('rbth')).toBe('RBTH');
+    expect(priceSymbol('ABC', 'New Zealand')).toBe('ABC.NZ');
+    expect(priceSymbol('ABC', 'AU')).toBe('ABC.AX');
+    expect(priceSymbol('ABC.NZ', 'US')).toBe('ABC.NZ');
+    expect(priceSymbol('')).toBe('');
+  });
+});

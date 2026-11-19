@@ -80,6 +80,9 @@ Deployments → the latest production deployment → ⋯ → Retry deployment. I
 email address, the drill-down says so instead of showing figures; a 403 means the SEC refused the
 name it was sent. Headlines come from Google News, or from Bing News when Google refuses requests
 from Cloudflare's servers (it often answers those with a 503).
+Share prices (1, 5 or 10 years) come from Yahoo Finance's public chart data through the site's
+`/api/price` function, or Stooq for US tickers if Yahoo refuses. They need a ticker: give NZX companies
+a `.NZ` ending (or a Country of NZ) and ASX companies `.AX`.
 
 ## Local development
 

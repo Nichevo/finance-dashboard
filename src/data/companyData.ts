@@ -4,12 +4,15 @@
  * - SEC figures and filings through this site's own /api/sec function
  *   (functions/api/sec), because the SEC doesn't allow browsers to call it.
  * - A short description from Wikipedia's public API.
+ * - Share price history through this site's /api/price function (ticker only).
  * Results are kept in memory for the session.
  */
 import type { Financials, Profile, TickerEntry } from '../model/company';
 import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '../model/company';
 import type { NewsItem } from '../model/news';
 import { readRss } from '../model/news';
+import type { PriceHistory } from '../model/price';
+import { readStooqCsv, readYahooChart } from '../model/price';
 
 const memo = new Map<string, Promise<unknown>>();
 function once<T>(key: string, f: () => Promise<T>): Promise<T> {
@@ -72,5 +75,19 @@ export function news(query: string): Promise<NewsItem[]> {
     const r = await fetch(`/api/news?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' });
     if (!r.ok) throw new Error(r.status === 404 ? 'News needs the site to be running on Cloudflare.' : `No news source answered (${r.status}). Try again later.`);
     return readRss(await r.text());
+  });
+}
+
+/** Share price history for a ticker (through this site's /api/price function). */
+export function priceHistory(symbol: string, range: '1y' | '5y' | '10y'): Promise<PriceHistory | null> {
+  return once(`price:${symbol}|${range}`, async () => {
+    const r = await fetch(`/api/price?s=${encodeURIComponent(symbol)}&r=${range}`, { credentials: 'same-origin' });
+    if (r.status === 404 && !r.headers.get('X-Source')) {
+      const t = await r.text();
+      if (/No price source/.test(t)) return null;
+      throw new Error('Share prices need the site to be running on Cloudflare.');
+    }
+    if (!r.ok) throw new Error(`No price source answered (${r.status}). Try again later.`);
+    return r.headers.get('X-Source') === 'stooq' ? readStooqCsv(await r.text(), symbol) : readYahooChart(await r.json());
   });
 }

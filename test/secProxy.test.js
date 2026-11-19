@@ -22,3 +22,14 @@ describe('news pass-through', () => {
     for (const bad of ['', 'x'.repeat(81), 'a\nb', '<script>']) expect(newsUrl(bad)).toBeNull();
   });
 });
+
+import { priceUrls } from '../functions/api/price.js';
+describe('price pass-through', () => {
+  it('only builds price lookups for a ticker and a known range', () => {
+    const u = priceUrls('chpa', '5y');
+    expect(u[0]).toEqual({ source: 'yahoo', url: 'https://query1.finance.yahoo.com/v8/finance/chart/CHPA?range=5y&interval=1wk' });
+    expect(u[1].url).toMatch(/^https:\/\/stooq\.com\/q\/d\/l\/\?s=chpa\.us&i=w&d1=\d{8}$/);
+    expect(priceUrls('ABC.NZ', '1y')).toHaveLength(1);
+    for (const [s, r] of [['', '5y'], ['CHPA', '2d'], ['../x', '5y'], ['A B', '1y'], ['x'.repeat(20), '1y']]) expect(priceUrls(s, r)).toBeNull();
+  });
+});
