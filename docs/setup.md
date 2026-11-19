@@ -81,8 +81,10 @@ email address, the drill-down says so instead of showing figures; a 403 means th
 name it was sent. Headlines come from Google News, or from Bing News when Google refuses requests
 from Cloudflare's servers (it often answers those with a 503).
 Share prices (1, 5 or 10 years) come from Yahoo Finance's public chart data through the site's
-`/api/price` function, or Stooq for US tickers if Yahoo refuses. They need a ticker: give NZX companies
-a `.NZ` ending (or a Country of NZ) and ASX companies `.AX`.
+`/api/price` function, or Stooq for US tickers if Yahoo refuses. Without a `Ticker`, the app uses the SEC's
+match for US companies, or guesses one from the name with Yahoo Finance's symbol search (`/api/lookup`),
+preferring the NZX for NZ companies and the ASX for Australian ones, and marks it "(guessed)". Add a
+`Ticker` (e.g. `ABC.NZ`, `XYZ.AX`) when a guess is wrong.
 
 ## Local development
 

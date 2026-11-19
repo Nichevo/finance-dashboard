@@ -70,7 +70,8 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   (`functions/api/sec`, a pass-through limited to three SEC endpoints, behind Cloudflare Access), and a
   description from Wikipedia's public API, and headlines from Google News' (or, as a fallback, Bing News') public RSS search through
   the site's `/api/news` function (a short search phrase only), and share prices from Yahoo Finance (or Stooq)
-  through the site's `/api/price` function (a ticker and a range only). The SEC asks callers to identify themselves: set the Pages
+  through the site's `/api/price` function (a ticker and a range only), and Yahoo's symbol search through
+  `/api/lookup` (the company name only) to guess a missing ticker. The SEC asks callers to identify themselves: set the Pages
   variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.
 - The optional Dropbox sync uses App folder access only. Its refresh token is kept in that device's
   localStorage; More → Disconnect (or signing out and forgetting the device) revokes and removes it.

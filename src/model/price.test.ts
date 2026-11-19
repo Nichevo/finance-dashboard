@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priceStats, priceSymbol, readStooqCsv, readYahooChart } from './price';
+import { pickTicker, priceStats, priceSymbol, readStooqCsv, readYahooChart } from './price';
 
 const day = (d: string) => Date.parse(`${d}T00:00:00Z`) / 1000;
 
@@ -28,5 +28,18 @@ describe('share prices', () => {
     expect(priceSymbol('ABC', 'AU')).toBe('ABC.AX');
     expect(priceSymbol('ABC.NZ', 'US')).toBe('ABC.NZ');
     expect(priceSymbol('')).toBe('');
+  });
+  it('guesses a ticker from a name search, preferring the home exchange', () => {
+    const json = { quotes: [
+      { symbol: 'RBTH.F', quoteType: 'EQUITY', shortname: 'Robot maker H', exchDisp: 'Frankfurt' },
+      { symbol: 'RBTHX', quoteType: 'MUTUALFUND', shortname: 'Robot fund' },
+      { symbol: 'RBTH', quoteType: 'EQUITY', longname: 'Robot maker H Inc', exchDisp: 'NASDAQ' },
+      { symbol: 'RBH.NZ', quoteType: 'EQUITY', shortname: 'Robot maker H NZ', exchDisp: 'NZX' },
+    ] };
+    expect(pickTicker(json)).toEqual({ symbol: 'RBTH', name: 'Robot maker H Inc', exchange: 'NASDAQ' });
+    expect(pickTicker(json, 'NZ')?.symbol).toBe('RBH.NZ');
+    expect(pickTicker(json, 'Australia')?.symbol).toBe('RBTH.F');
+    expect(pickTicker({ quotes: [] })).toBeNull();
+    expect(pickTicker(null)).toBeNull();
   });
 });

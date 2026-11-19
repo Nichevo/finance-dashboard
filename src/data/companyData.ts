@@ -11,8 +11,8 @@ import type { Financials, Profile, TickerEntry } from '../model/company';
 import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '../model/company';
 import type { NewsItem } from '../model/news';
 import { readRss } from '../model/news';
-import type { PriceHistory } from '../model/price';
-import { readStooqCsv, readYahooChart } from '../model/price';
+import type { PriceHistory, TickerGuess } from '../model/price';
+import { pickTicker, readStooqCsv, readYahooChart } from '../model/price';
 
 const memo = new Map<string, Promise<unknown>>();
 function once<T>(key: string, f: () => Promise<T>): Promise<T> {
@@ -92,5 +92,14 @@ export function priceHistory(symbol: string, range: '1y' | '5y' | '10y'): Promis
     }
     if (!r.ok) throw new Error(`No price source answered (${r.status}). Try again later.`);
     return r.headers.get('X-Source') === 'stooq' ? readStooqCsv(await r.text(), symbol) : readYahooChart(await r.json());
+  });
+}
+
+/** A best guess at a company's ticker from its name (through this site's /api/lookup function), or null. */
+export function guessTicker(name: string, country?: string): Promise<TickerGuess | null> {
+  return once(`lookup:${name}|${country ?? ''}`, async () => {
+    const r = await fetch(`/api/lookup?q=${encodeURIComponent(name)}`, { credentials: 'same-origin' });
+    if (!r.ok) return null;
+    return pickTicker(await r.json(), country);
   });
 }

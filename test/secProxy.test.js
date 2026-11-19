@@ -34,3 +34,11 @@ describe('price pass-through', () => {
     for (const [s, r] of [['', '5y'], ['CHPA', '2d'], ['../x', '5y'], ['A B', '1y'], ['x'.repeat(20), '1y']]) expect(priceUrls(s, r)).toBeNull();
   });
 });
+
+import { lookupUrl } from '../functions/api/lookup.js';
+describe('ticker lookup pass-through', () => {
+  it('only builds a symbol search for a short name', () => {
+    expect(lookupUrl('Robot maker H')).toBe('https://query1.finance.yahoo.com/v1/finance/search?q=Robot+maker+H&quotesCount=8&newsCount=0&listsCount=0');
+    for (const bad of ['', 'x'.repeat(81), 'a\nb', '<x>']) expect(lookupUrl(bad)).toBeNull();
+  });
+});

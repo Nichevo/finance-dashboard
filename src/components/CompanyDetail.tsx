@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { SecCompany, WikiSummary } from '../data/companyData';
-import { news, priceHistory, secCompany, wikiSummary } from '../data/companyData';
+import { guessTicker, news, priceHistory, secCompany, wikiSummary } from '../data/companyData';
 import type { Fmt } from '../format';
 import type { CheckArea } from '../model/company';
 import { checks, companyChecks, latestChanges } from '../model/company';
 import type { NewsItem } from '../model/news';
-import type { PriceHistory } from '../model/price';
+import type { PriceHistory, TickerGuess } from '../model/price';
 import { priceStats, priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
 import { LineChart } from './LineChart';
@@ -40,10 +40,18 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
   const sec = useLoad<SecCompany | null>(() => secCompany(company.name, company.ticker), `${company.name}|${company.ticker}`);
   const secName = sec.state === 'done' && sec.value ? sec.value.profile.name : '';
   const wiki = useLoad<WikiSummary | null>(() => wikiSummary(company.name), company.name);
-  const q = encodeURIComponent(company.ticker || company.name);
   const headlines = useLoad<NewsItem[]>(() => news(company.name), `news:${company.name}`);
-  const nz = /^(nz|new zealand)$/i.test(company.country ?? '') || /\.NZ$/i.test(company.ticker);
-  const nzCode = company.ticker.replace(/\.NZ$/i, '').toUpperCase();
+  // Ticker: the one you gave, else the SEC's match (US companies), else a guess from a name search.
+  const homeAbroad = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '');
+  const guess = useLoad<TickerGuess | null>(() => (company.ticker ? Promise.resolve(null) : guessTicker(company.name, company.country)), `guess:${company.name}|${company.ticker}`);
+  const secTicker = sec.state === 'done' && sec.value ? sec.value.entry.ticker : '';
+  const guessed = guess.state === 'done' && guess.value ? guess.value.symbol : '';
+  const ticker = company.ticker || (homeAbroad ? guessed || secTicker : secTicker || guessed);
+  const tickerWaiting = !company.ticker && (guess.state === 'loading' || (!homeAbroad && sec.state === 'loading'));
+  const isGuess = !company.ticker && !!ticker && ticker === guessed && ticker !== secTicker;
+  const q = encodeURIComponent(ticker || company.name);
+  const nz = /^(nz|new zealand)$/i.test(company.country ?? '') || /\.NZ$/i.test(ticker);
+  const nzCode = /\.NZ$/i.test(ticker) || !ticker.includes('.') ? ticker.replace(/\.NZ$/i, '').toUpperCase() : '';
 
   return (
     <section className="card company" id="company-detail">
@@ -52,7 +60,7 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
         <button className="ghost small" onClick={onClose}>Close</button>
       </div>
       <p className="muted small">
-        {[company.sector, company.country, sec.state === 'done' && sec.value ? sec.value.entry.ticker : company.ticker].filter(Boolean).join(' · ')}
+        {[company.sector, company.country, ticker && (isGuess ? `${ticker} (guessed)` : ticker)].filter(Boolean).join(' · ')}
         {company.note ? ` · ${company.note}` : ''}
         {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
@@ -68,7 +76,7 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
         </>
       ) : <p className="muted small">No description found.</p>)}
 
-      <SharePrice symbol={priceSymbol(company.ticker || (sec.state === 'done' && sec.value ? sec.value.entry.ticker : ''), company.country)} waiting={!company.ticker && sec.state === 'loading'} />
+      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} />
 
       <h3>Revenue and profit over time</h3>
       {sec.state === 'loading' && <p className="muted small">Loading figures from the SEC…</p>}
@@ -120,7 +128,7 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
         ))}
         {sec.state === 'done' && sec.value && <li><a href={sec.value.profile.filingsUrl} target="_blank" rel="noreferrer">All annual reports on the SEC site</a></li>}
         {sec.state === 'done' && sec.value?.profile.website && <li><a href={sec.value.profile.website.startsWith('http') ? sec.value.profile.website : `https://${sec.value.profile.website}`} target="_blank" rel="noreferrer">Company website</a></li>}
-        <li><a href={`https://www.google.com/search?q=${encodeURIComponent(`simply wall st ${company.ticker || secName || company.name}`)}`} target="_blank" rel="noreferrer">Simply Wall St analysis (search)</a></li>
+        <li><a href={`https://www.google.com/search?q=${encodeURIComponent(`simply wall st ${ticker || secName || company.name}`)}`} target="_blank" rel="noreferrer">Simply Wall St analysis (search)</a></li>
         {nz && nzCode && <li><a href={`https://www.nzx.com/instruments/${nzCode}`} target="_blank" rel="noreferrer">NZX page (price, reports, announcements)</a></li>}
         <li><a href={`https://www.google.com/finance?q=${q}`} target="_blank" rel="noreferrer">Share price (Google Finance)</a></li>
         <li><a href={`https://www.google.com/search?q=${encodeURIComponent(`${secName || company.name} investor relations annual report`)}`} target="_blank" rel="noreferrer">Investor relations and annual report (search)</a></li>
@@ -235,7 +243,7 @@ const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice
 const price = (n: number, cur: string) => `${cur === 'USD' ? '$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 
 /** Share price over 1, 5 or 10 years, with the change, yearly growth and distance from the high. */
-function SharePrice({ symbol, waiting }: { symbol: string; waiting: boolean }) {
+function SharePrice({ symbol, waiting, guessed }: { symbol: string; waiting: boolean; guessed: boolean }) {
   const [range, setRange] = useState<Range>('5y');
   const h = useLoad<PriceHistory | null>(() => (symbol ? priceHistory(symbol, range) : Promise.resolve(null)), `${symbol}|${range}`);
   if (waiting) return <><h3>Share price</h3><p className="muted small">Loading…</p></>;
@@ -243,7 +251,7 @@ function SharePrice({ symbol, waiting }: { symbol: string; waiting: boolean }) {
     return (
       <>
         <h3>Share price</h3>
-        <p className="muted small">Add a <code>Ticker</code> for this company (e.g. NVDA, or FPH.NZ for the NZX) to see its share price.</p>
+        <p className="muted small">Couldn't find its ticker. Add a <code>Ticker</code> for this company (e.g. NVDA, or ABC.NZ for the NZX) to see its share price.</p>
       </>
     );
   }
@@ -278,7 +286,10 @@ function SharePrice({ symbol, waiting }: { symbol: string; waiting: boolean }) {
             {...(range === '1y' ? { xEvery: Math.max(1, Math.ceil(h.value.dates.length / 4)), xTick: (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` } : {})}
             label={`Share price of ${symbol}`}
           />
-          <p className="muted small">Closing prices{cur ? ` in ${cur}` : ''}, not adjusted for dividends. Past prices don't predict future ones.</p>
+          <p className="muted small">
+            Closing prices{cur ? ` in ${cur}` : ''}, not adjusted for dividends. Past prices don't predict future ones.
+            {guessed && <> The ticker {symbol} was guessed from the name: if it's the wrong company, add a <code>Ticker</code> for it.</>}
+          </p>
         </>
       )}
     </>
