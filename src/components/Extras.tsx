@@ -3,7 +3,9 @@ import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES } from '../data/ledger';
 import type { Fmt } from '../format';
 import type { AssetShow, AssetSort } from '../model/extras';
-import { assetRooms, dueShare, filterAssets, partnerView, readAssets, roomTotals, upcoming, yearsLeft } from '../model/extras';
+import { skippedGroups } from '../model/assetGroups';
+import { AssetGroups } from './AssetGroups';
+import { assetRooms, dueShare, filterAssets, partnerView, readAssets, readEndedAssets, roomTotals, upcoming, yearsLeft } from '../model/extras';
 import { readPlan } from '../model/future';
 import type { Reference } from '../model/reference';
 import { Table, Tile } from './investUi';
@@ -61,7 +63,10 @@ const SORTS: [AssetSort, string][] = [
 
 export function AssetsPage({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
   const cfg = ledger.data.config;
-  const items = useMemo(() => readAssets(ledger.data.datasets?.assets, cfg, new Date()), [ledger, cfg]);
+  const today = useMemo(() => new Date(), []);
+  const items = useMemo(() => readAssets(ledger.data.datasets?.assets, cfg, today), [ledger, cfg, today]);
+  const ended = useMemo(() => readEndedAssets(ledger.data.datasets?.assets, cfg), [ledger, cfg]);
+  const skip = useMemo(() => skippedGroups(cfg), [cfg]);
   const [q, setQ] = useState('');
   const [room, setRoom] = useState('');
   const [show, setShow] = useState<AssetShow>('all');
@@ -88,7 +93,7 @@ export function AssetsPage({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
         <div className="controls-row">
           <label className="select grow">
             <span>Search</span>
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Item, brand or status" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Item, brand, group or status" />
           </label>
           <label className="select">
             <span>Room</span>
@@ -113,6 +118,7 @@ export function AssetsPage({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
           </label>
         </div>
       </section>
+      <AssetGroups shown={list} ended={ended} skip={skip} fmt={fmt} today={today} />
       <section className="card">
         <h2>Totals by room</h2>
         {filtered && <p className="muted small">For the {list.length} of {items.length} items shown.</p>}
@@ -137,7 +143,7 @@ export function AssetsPage({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
               key: `${a.item}-${i}`,
               bold: a.used >= share,
               cells: [
-                <span key="n">{a.item}{a.brand && <span className="muted small"> {a.brand}</span>}<br /><span className="muted small">{[a.room, a.status].filter(Boolean).join(' · ')}</span></span>,
+                <span key="n">{a.item}{a.brand && <span className="muted small"> {a.brand}</span>}<br /><span className="muted small">{[a.room, a.group, a.status].filter(Boolean).join(' · ')}</span></span>,
                 `${Math.round(a.used * 100)}%`, `${yearsLeft(a).toFixed(1)} y`, money(a.paid), money(a.value), money(a.price),
                 a.bought, `${a.age.toFixed(1)} y`, `${a.life} y`,
               ],
