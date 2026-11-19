@@ -30,29 +30,29 @@ export const SEC_CACHE = { '200-299': 86400, '404': 3600, '400-599': 0 };
 
 /** The User-Agent to send, or null when SEC_USER_AGENT is missing or has no email address. */
 export function secAgent(value) {
-  const ua = String(value || '').trim();
+  // Header values must be plain ASCII: drop quotes (including curly ones a phone keyboard adds) and any other characters.
+  const ua = String(value || '').replace(/[\u2018\u2019\u201C\u201D"']/g, '').replace(/[^\x20-\x7E]/g, '').replace(/\s+/g, ' ').trim();
   return /\S+@\S+\.\S+/.test(ua) ? ua : null;
 }
+
+const text = (body, status, reason) => new Response(body, {
+  status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(reason ? { 'X-Reason': reason } : {}) },
+});
 
 export async function onRequestGet(context) {
   const url = new URL(context.request.url);
   const target = secUrl(url.pathname.replace(/^\/api\/sec\//, ''));
   if (!target) return new Response('Not found', { status: 404 });
   const ua = secAgent(context.env.SEC_USER_AGENT);
-  if (!ua) {
-    return new Response('SEC_USER_AGENT is not set (or has no email address) in Cloudflare Pages. Add it, then redeploy.', {
-      status: 500, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Reason': 'sec-user-agent' },
+  if (!ua) return text('SEC_USER_AGENT is not set (or has no email address) in Cloudflare Pages. Add it, then redeploy.', 500, 'sec-user-agent');
+  try {
+    const r = await fetch(target, {
+      headers: { 'User-Agent': ua, Accept: 'application/json', 'Accept-Encoding': 'gzip, deflate' },
+      cf: { cacheTtlByStatus: SEC_CACHE, cacheEverything: true },
     });
+    if (!r.ok) return text(`The SEC answered ${r.status} for ${new URL(target).pathname}.`, r.status, `sec-${r.status}`);
+    return new Response(r.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=86400' } });
+  } catch (e) {
+    return text(`Couldn't reach the SEC: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), 502, 'sec-unreachable');
   }
-  const r = await fetch(target, {
-    headers: { 'User-Agent': ua, Accept: 'application/json', 'Accept-Encoding': 'gzip, deflate' },
-    cf: { cacheTtlByStatus: SEC_CACHE, cacheEverything: true },
-  });
-  return new Response(r.body, {
-    status: r.status,
-    headers: {
-      'Content-Type': r.ok ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
-      'Cache-Control': r.ok ? 'private, max-age=86400' : 'no-store',
-    },
-  });
 }

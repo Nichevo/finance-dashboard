@@ -68,3 +68,23 @@ export function priceSymbol(ticker: string, country?: string): string {
   if (/^(au|australia)$/i.test(country ?? '')) return `${t}.AX`;
   return t;
 }
+
+export interface TickerGuess {
+  symbol: string;
+  name: string;
+  exchange: string;
+}
+
+/**
+ * The most likely share ticker from a Yahoo symbol search: shares only (no funds or
+ * options), the company's home exchange first (NZX for NZ, ASX for Australia, a US
+ * listing otherwise), then Yahoo's own order.
+ */
+export function pickTicker(json: unknown, country?: string): TickerGuess | null {
+  const quotes = ((json as { quotes?: unknown[] })?.quotes ?? []) as { symbol?: string; quoteType?: string; shortname?: string; longname?: string; exchange?: string; exchDisp?: string }[];
+  const shares = quotes.filter((q) => q.symbol && q.quoteType === 'EQUITY');
+  if (!shares.length) return null;
+  const home = /^(nz|new zealand)$/i.test(country ?? '') ? /\.NZ$/i : /^(au|australia)$/i.test(country ?? '') ? /\.AX$/i : /^[^.]+$/;
+  const best = shares.find((q) => home.test(q.symbol!)) ?? shares[0];
+  return { symbol: best.symbol!.toUpperCase(), name: best.longname || best.shortname || '', exchange: best.exchDisp || best.exchange || '' };
+}

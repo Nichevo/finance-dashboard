@@ -9,6 +9,7 @@ describe('SEC pass-through', () => {
     expect(secAgent(' Home dashboard me@example.com ')).toBe('Home dashboard me@example.com');
     expect(secAgent('Personal finance dashboard')).toBeNull();
     expect(secAgent(undefined)).toBeNull();
+    expect(secAgent('\u201CHome dashboard m\u0101 me@example.com\u201D')).toBe('Home dashboard m me@example.com');
     expect(SEC_CACHE['400-599']).toBe(0);
     for (const bad of ['', 'facts/CIK12', 'submissions/../../x', 'https://evil.example', 'facts/CIK0000002222/x']) expect(secUrl(bad)).toBeNull();
   });
@@ -31,5 +32,13 @@ describe('price pass-through', () => {
     expect(u[1].url).toMatch(/^https:\/\/stooq\.com\/q\/d\/l\/\?s=chpa\.us&i=w&d1=\d{8}$/);
     expect(priceUrls('ABC.NZ', '1y')).toHaveLength(1);
     for (const [s, r] of [['', '5y'], ['CHPA', '2d'], ['../x', '5y'], ['A B', '1y'], ['x'.repeat(20), '1y']]) expect(priceUrls(s, r)).toBeNull();
+  });
+});
+
+import { lookupUrl } from '../functions/api/lookup.js';
+describe('ticker lookup pass-through', () => {
+  it('only builds a symbol search for a short name', () => {
+    expect(lookupUrl('Robot maker H')).toBe('https://query1.finance.yahoo.com/v1/finance/search?q=Robot+maker+H&quotesCount=8&newsCount=0&listsCount=0');
+    for (const bad of ['', 'x'.repeat(81), 'a\nb', '<x>']) expect(lookupUrl(bad)).toBeNull();
   });
 });
