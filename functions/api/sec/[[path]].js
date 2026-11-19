@@ -31,7 +31,7 @@ export const SEC_CACHE = { '200-299': 86400, '404': 3600, '400-599': 0 };
 /** The User-Agent to send, or null when SEC_USER_AGENT is missing or has no email address. */
 export function secAgent(value) {
   // Header values must be plain ASCII: drop quotes (including curly ones a phone keyboard adds) and any other characters.
-  const ua = String(value || '').replace(/[\u2018\u2019\u201C\u201D"']/g, '').replace(/[^\x20-\x7E]/g, '').replace(/\s+/g, ' ').trim();
+  const ua = String(value || '').replace(/[\u2018\u2019\u201C\u201D"']/g, '').replace(/\s+/g, ' ').replace(/[^\x20-\x7E]/g, '').trim();
   return /\S+@\S+\.\S+/.test(ua) ? ua : null;
 }
 

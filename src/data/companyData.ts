@@ -33,7 +33,20 @@ async function getJson(url: string): Promise<unknown> {
   return r.json();
 }
 
-const tickers = () => once('tickers', async () => readTickers(await getJson('/api/sec/tickers')));
+/** The SEC's ticker list: the copy saved when the site was built, else asked of the SEC now. */
+async function bundledTickers() {
+  try {
+    const r = await fetch('/sec-tickers.json', { credentials: 'same-origin' });
+    if (!r.ok || !/json/.test(r.headers.get('Content-Type') ?? '')) return [];
+    return readTickers(await r.json());
+  } catch {
+    return [];
+  }
+}
+const tickers = () => once('tickers', async () => {
+  const saved = await bundledTickers();
+  return saved.length ? saved : readTickers(await getJson('/api/sec/tickers'));
+});
 
 export interface SecCompany {
   entry: TickerEntry;
