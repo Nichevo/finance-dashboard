@@ -68,7 +68,7 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 - Investments → company drill-down looks up public information by the company's name or ticker only
   (never amounts): SEC figures and annual reports through the site's own `/api/sec` function
   (`functions/api/sec`, a pass-through limited to three SEC endpoints, behind Cloudflare Access), and a
-  description from Wikipedia's public API, and headlines from Google News' public RSS search through
+  description from Wikipedia's public API, and headlines from Google News' (or, as a fallback, Bing News') public RSS search through
   the site's `/api/news` function (a short search phrase only). The SEC asks callers to identify themselves: set the Pages
   variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.
 - The optional Dropbox sync uses App folder access only. Its refresh token is kept in that device's

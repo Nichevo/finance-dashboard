@@ -20,6 +20,8 @@ function once<T>(key: string, f: () => Promise<T>): Promise<T> {
 async function getJson(url: string): Promise<unknown> {
   const r = await fetch(url, { credentials: 'same-origin' });
   if (r.status === 404 && url.startsWith('/api/')) throw new Error('Company figures need the site to be running on Cloudflare (not available in local preview).');
+  if (r.headers.get('X-Reason') === 'sec-user-agent') throw new Error('Company figures need the SEC_USER_AGENT setting in Cloudflare Pages (a name and an email address), then a redeploy.');
+  if (r.status === 403) throw new Error('The SEC refused the request (403). Check SEC_USER_AGENT in Cloudflare Pages is a name and an email address, then redeploy.');
   if (!r.ok) throw new Error(`Couldn't load company data (${r.status}).`);
   return r.json();
 }
@@ -68,7 +70,7 @@ export function wikiSummary(query: string): Promise<WikiSummary | null> {
 export function news(query: string): Promise<NewsItem[]> {
   return once(`news:${query}`, async () => {
     const r = await fetch(`/api/news?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' });
-    if (!r.ok) throw new Error(r.status === 404 ? 'News needs the site to be running on Cloudflare.' : `Couldn't load news (${r.status}).`);
+    if (!r.ok) throw new Error(r.status === 404 ? 'News needs the site to be running on Cloudflare.' : `No news source answered (${r.status}). Try again later.`);
     return readRss(await r.text());
   });
 }

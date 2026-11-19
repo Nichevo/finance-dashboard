@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { secUrl } from '../functions/api/sec/[[path]].js';
+import { SEC_CACHE, secAgent, secUrl } from '../functions/api/sec/[[path]].js';
 
 describe('SEC pass-through', () => {
   it('the SEC pass-through only allows its three endpoints', () => {
     expect(secUrl('tickers')).toBe('https://www.sec.gov/files/company_tickers.json');
     expect(secUrl('submissions/CIK0000002222')).toBe('https://data.sec.gov/submissions/CIK0000002222.json');
     expect(secUrl('facts/CIK0000002222')).toBe('https://data.sec.gov/api/xbrl/companyfacts/CIK0000002222.json');
+    expect(secAgent(' Home dashboard me@example.com ')).toBe('Home dashboard me@example.com');
+    expect(secAgent('Personal finance dashboard')).toBeNull();
+    expect(secAgent(undefined)).toBeNull();
+    expect(SEC_CACHE['400-599']).toBe(0);
     for (const bad of ['', 'facts/CIK12', 'submissions/../../x', 'https://evil.example', 'facts/CIK0000002222/x']) expect(secUrl(bad)).toBeNull();
   });
 });
 
-import { newsUrl } from '../functions/api/news.js';
+import { newsUrl, newsUrls } from '../functions/api/news.js';
 describe('news pass-through', () => {
   it('only builds a Google News search for a short phrase', () => {
     expect(newsUrl('Chipmaker A')).toBe('https://news.google.com/rss/search?q=Chipmaker+A&hl=en-NZ&gl=NZ&ceid=NZ%3Aen');
+    expect(newsUrls('Chipmaker A')[1]).toBe('https://www.bing.com/news/search?q=Chipmaker+A&format=rss&setlang=en-NZ');
     for (const bad of ['', 'x'.repeat(81), 'a\nb', '<script>']) expect(newsUrl(bad)).toBeNull();
   });
 });
