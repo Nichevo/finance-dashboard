@@ -25,7 +25,10 @@ async function getJson(url: string): Promise<unknown> {
   if (r.status === 404 && url.startsWith('/api/')) throw new Error('Company figures need the site to be running on Cloudflare (not available in local preview).');
   if (r.headers.get('X-Reason') === 'sec-user-agent') throw new Error('Company figures need the SEC_USER_AGENT setting in Cloudflare Pages (a name and an email address), then a redeploy.');
   if (r.status === 403) throw new Error('The SEC refused the request (403). Check SEC_USER_AGENT in Cloudflare Pages is a name and an email address, then redeploy.');
-  if (!r.ok) throw new Error(`Couldn't load company data (${r.status}).`);
+  if (!r.ok) {
+    const why = r.headers.get('X-Reason') ? (await r.text().catch(() => '')).slice(0, 300) : '';
+    throw new Error(why ? `Couldn't load company data (${r.status}): ${why}` : `Couldn't load company data (${r.status}).`);
+  }
   return r.json();
 }
 
