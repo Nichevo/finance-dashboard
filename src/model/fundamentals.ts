@@ -1,0 +1,65 @@
+/**
+ * Yearly company figures from Yahoo Finance's public "fundamentals timeseries", for
+ * companies the SEC doesn't cover (NZX, ASX and other listings). Mapped onto the same
+ * Financials shape as the SEC figures, so the same charts and checks apply. Pure.
+ */
+import type { Financials, YearFigures } from './company';
+
+type Field = Exclude<keyof YearFigures, 'year' | 'dps'>;
+
+/** Yahoo series used for each figure (first one present wins). */
+export const YAHOO_SERIES: Record<Field, string[]> = {
+  revenue: ['annualTotalRevenue', 'annualOperatingRevenue'],
+  operatingIncome: ['annualOperatingIncome'],
+  netIncome: ['annualNetIncomeCommonStockholders', 'annualNetIncome'],
+  operatingCashFlow: ['annualOperatingCashFlow'],
+  capex: ['annualCapitalExpenditure'],
+  freeCashFlow: ['annualFreeCashFlow'],
+  eps: ['annualDilutedEPS', 'annualBasicEPS'],
+  assets: ['annualTotalAssets'],
+  assetsCurrent: ['annualCurrentAssets'],
+  liabilities: ['annualTotalLiabilitiesNetMinorityInterest'],
+  liabilitiesCurrent: ['annualCurrentLiabilities'],
+  equity: ['annualStockholdersEquity', 'annualCommonStockEquity'],
+  longTermDebt: ['annualLongTermDebt'],
+  debtCurrent: ['annualCurrentDebt'],
+  interest: ['annualInterestExpense'],
+  cash: ['annualCashAndCashEquivalents'],
+  shortInvestments: ['annualOtherShortTermInvestments'],
+};
+/** Also fetched, to work out dividends per share. */
+export const YAHOO_EXTRA = ['annualCashDividendsPaid', 'annualDilutedAverageShares'];
+export const yahooTypes = () => [...new Set([...Object.values(YAHOO_SERIES).flat(), ...YAHOO_EXTRA])];
+
+type Point = { asOfDate?: string; currencyCode?: string; reportedValue?: { raw?: number } } | null;
+
+export function readYahooFundamentals(json: unknown, keep = 10): Financials {
+  const results = ((json as { timeseries?: { result?: unknown[] } })?.timeseries?.result ?? []) as Record<string, unknown>[];
+  const series = new Map<string, Map<number, number>>();
+  const curCount = new Map<string, number>();
+  for (const r of results) {
+    const type = ((r.meta as { type?: string[] })?.type ?? [])[0];
+    const pts = type ? (r[type] as Point[] | undefined) : undefined;
+    if (!type || !Array.isArray(pts)) continue;
+    const byYear = new Map<number, number>();
+    for (const p of pts) {
+      const v = p?.reportedValue?.raw, d = p?.asOfDate;
+      if (typeof v !== 'number' || !Number.isFinite(v) || !d || !/^\d{4}-/.test(d)) continue;
+      byYear.set(Number(d.slice(0, 4)), v);
+      if (p?.currencyCode && type === 'annualTotalRevenue') curCount.set(p.currencyCode, (curCount.get(p.currencyCode) ?? 0) + 1);
+    }
+    if (byYear.size) series.set(type, byYear);
+  }
+  const rows = new Map<number, YearFigures>();
+  const row = (y: number) => rows.get(y) ?? rows.set(y, { year: y }).get(y)!;
+  for (const [field, names] of Object.entries(YAHOO_SERIES) as [Field, string[]][]) {
+    const s = names.map((n) => series.get(n)).find(Boolean);
+    if (s) for (const [y, v] of s) row(y)[field] = v;
+  }
+  const paid = series.get('annualCashDividendsPaid'), shares = series.get('annualDilutedAverageShares');
+  if (paid && shares) for (const [y, v] of paid) { const n = shares.get(y); if (n && n > 0 && v !== 0) row(y).dps = Math.abs(v) / n; }
+  const years = [...rows.values()].filter((r) => r.revenue != null || r.netIncome != null).sort((a, b) => a.year - b.year).slice(-keep);
+  for (const r of years) if (r.freeCashFlow == null && r.operatingCashFlow != null && r.capex != null) r.freeCashFlow = r.operatingCashFlow - Math.abs(r.capex);
+  const currency = [...curCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  return { currency, years };
+}

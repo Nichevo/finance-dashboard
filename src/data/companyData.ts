@@ -4,6 +4,7 @@
  * - SEC figures and filings through this site's own /api/sec function
  *   (functions/api/sec), because the SEC doesn't allow browsers to call it.
  * - A short description from Wikipedia's public API.
+ * - Yearly figures for non-US companies from Yahoo Finance through /api/fundamentals (ticker only).
  * - Share price history through this site's /api/price function (ticker only).
  * Results are kept in memory for the session.
  */
@@ -11,6 +12,7 @@ import type { Financials, Profile, TickerEntry } from '../model/company';
 import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '../model/company';
 import type { NewsItem } from '../model/news';
 import { readRss } from '../model/news';
+import { readYahooFundamentals } from '../model/fundamentals';
 import type { PriceHistory, TickerGuess } from '../model/price';
 import { pickTicker, readStooqCsv, readYahooChart } from '../model/price';
 
@@ -115,5 +117,15 @@ export function guessTicker(name: string, country?: string): Promise<TickerGuess
     const r = await fetch(`/api/lookup?q=${encodeURIComponent(name)}`, { credentials: 'same-origin' });
     if (!r.ok) return null;
     return pickTicker(await r.json(), country);
+  });
+}
+
+/** Yearly figures from Yahoo Finance for a ticker (through /api/fundamentals), for companies outside the SEC. */
+export function yahooFinancials(symbol: string): Promise<Financials> {
+  return once(`fund:${symbol}`, async () => {
+    const r = await fetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}`, { credentials: 'same-origin' });
+    if (r.status === 404 && !r.headers.get('X-Reason')) throw new Error('Company figures need the site to be running on Cloudflare.');
+    if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load company figures (${r.status}).`);
+    return readYahooFundamentals(await r.json());
   });
 }
