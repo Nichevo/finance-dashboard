@@ -327,3 +327,4 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .checks li.fail i { color: var(--bad); }
 .checks li.na { color: var(--muted); }
 .checks li small { display: block; color: var(--muted); font-size: 12px; }
+.banner.update { color: var(--text, inherit); border-style: solid; border-color: var(--accent); }

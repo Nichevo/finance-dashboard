@@ -110,10 +110,17 @@ export async function getAccessToken(interactive = true): Promise<string> {
         store(token);
         resolve(r.access_token);
       },
-      error_callback: (e) => reject(new Error(e.message || e.type)),
+      // The person closed Google's window or it couldn't open: not an error worth showing.
+      error_callback: (e) => reject(Object.assign(new Error(e.message || e.type), { code: e.type })),
     });
     client.requestAccessToken({ prompt: interactive ? '' : 'none' });
   });
+}
+
+/** True when the error only means Google's window was closed or blocked. */
+export function isPopupDismissed(e: unknown): boolean {
+  const code = (e as { code?: string } | null)?.code;
+  return code === 'popup_closed' || code === 'popup_failed_to_open';
 }
 
 export function signOut(): void {

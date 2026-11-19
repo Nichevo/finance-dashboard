@@ -14,7 +14,9 @@ import { gridSource } from './data/source';
 import { makeFmt } from './format';
 import { usePrivacyMask } from './privacy';
 import { disconnect, isConnected, syncNow } from './sync/dropbox';
-import { dropToken, getAccessToken, hasValidToken, signOut } from './google/auth';
+import { dropToken, getAccessToken, hasValidToken, isPopupDismissed, signOut } from './google/auth';
+import { applyUpdate, useUpdateReady } from './appUpdate';
+import { ageText, planRefresh } from './data/freshness';
 import { googleSource } from './google/sheets';
 import { sampleHoldings } from './sample/sampleHoldings';
 import { sampleSheet } from './sample/sampleSheet';
@@ -24,8 +26,13 @@ import { clearSettings, loadSettings, saveSettings } from './settings';
 type Status =
   | { kind: 'idle' }
   | { kind: 'loading' }
+  /** No copy on this device yet: Google sign-in is needed to show anything. */
   | { kind: 'signin' }
-  | { kind: 'offline'; message: string }
+  /** The copy is old and there's no Google token: offer (never force) an update. */
+  | { kind: 'stale' }
+  /** Google turned the token down while reading: sign in again. */
+  | { kind: 'expired' }
+  | { kind: 'offline' }
   | { kind: 'error'; message: string };
 
 export default function App() {
@@ -37,6 +44,18 @@ export default function App() {
   const usingSample = settings.source === 'sample' || !settings.spreadsheetId;
   const sheetId = usingSample ? '' : settings.spreadsheetId;
   const generation = useRef(0);
+  /** The copy on screen was saved by an earlier version of the app. */
+  const olderCopy = useRef(false);
+  /** The data on screen, for callbacks that shouldn't re-run when it changes. */
+  const dataRef = useRef<SheetData | null>(null);
+  dataRef.current = data;
+  const updateReady = useUpdateReady();
+  // Re-render every minute so "saved 5 min ago" stays true.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   const update = (s: Settings) => {
     setSettings(s);
@@ -57,44 +76,75 @@ export default function App() {
       if (gen !== generation.current) return;
       setData(fresh);
       setStatus({ kind: 'idle' });
+      olderCopy.current = false;
       await writeCache(sheetId, fresh);
       setOfflineNote(`Copy saved ${new Date(fresh.loadedAt).toLocaleString()}.`);
     } catch (e) {
       if (gen !== generation.current) return;
-      if ((e as { status?: number }).status === 401) dropToken();
-      const message = e instanceof Error ? e.message : String(e);
-      setStatus(navigator.onLine === false ? { kind: 'offline', message: 'You are offline.' } : { kind: 'error', message });
+      const hasCopy = !!dataRef.current;
+      if (isPopupDismissed(e)) {
+        // Closing Google's window just leaves things as they were.
+        setStatus(hasCopy ? { kind: 'idle' } : { kind: 'signin' });
+      } else if ((e as { status?: number }).status === 401) {
+        dropToken();
+        setStatus(hasCopy ? { kind: 'expired' } : { kind: 'signin' });
+      } else if (navigator.onLine === false) {
+        setStatus({ kind: 'offline' });
+      } else {
+        setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
+      }
     }
   }, [sheetId]);
+
+  /** Reads the sheet again only when the copy is old enough, and never opens Google's window. */
+  const refreshIfDue = useCallback(() => {
+    const copy = dataRef.current;
+    const plan = planRefresh({
+      hasCopy: !!copy,
+      ageMs: copy ? Date.now() - Date.parse(copy.loadedAt) : 0,
+      tokenValid: hasValidToken(),
+      olderVersion: olderCopy.current,
+    });
+    if (plan === 'refresh') void refresh(false);
+    else if (plan === 'needs-signin') setStatus({ kind: 'signin' });
+    else if (plan === 'stale') setStatus((s) => (s.kind === 'idle' ? { kind: 'stale' } : s));
+  }, [refresh]);
 
   // On launch or when the sheet changes: show the offline copy at once, then refresh.
   useEffect(() => {
     let live = true;
     void (async () => {
       setData(null);
-      if (sheetId) {
-        const cached = await readCache(sheetId);
-        if (!live) return;
-        if (cached) {
-          setData(cached);
-          setOfflineNote(`Copy saved ${new Date(cached.loadedAt).toLocaleString()}.`);
-        } else setOfflineNote('No copy saved on this device yet.');
-      } else setOfflineNote('Sample data is never saved.');
-      // Google's sign-in window only opens from a tap. Opening it on launch
-      // shows a blank white window on some phones and installed apps.
-      if (sheetId && !hasValidToken()) setStatus({ kind: 'signin' });
-      else void refresh(false);
+      dataRef.current = null;
+      setStatus({ kind: 'idle' });
+      if (!sheetId) {
+        setOfflineNote('Sample data is never saved.');
+        void refresh(false);
+        return;
+      }
+      const copy = await readCache(sheetId);
+      if (!live) return;
+      if (copy) {
+        setData(copy.data);
+        dataRef.current = copy.data;
+        olderCopy.current = copy.olderVersion;
+        setOfflineNote(`Copy saved ${new Date(copy.data.loadedAt).toLocaleString()}.`);
+      } else setOfflineNote('No copy saved on this device yet.');
+      // Show the saved copy and only read the sheet if it's due. Google's
+      // sign-in window only ever opens from a tap: opening it on launch shows
+      // a blank white window on some phones and installed apps.
+      refreshIfDue();
     })();
     return () => { live = false; };
-  }, [sheetId, refresh]);
+  }, [sheetId, refresh, refreshIfDue]);
 
-  // Refresh when the app comes back to the foreground, but only while the
-  // Google token is still valid, so switching apps never flashes a popup.
+  // When the app comes back to the screen, read the sheet again only if the
+  // copy is old enough and the Google token is still valid (no popup).
   useEffect(() => {
-    const onVisible = () => document.visibilityState === 'visible' && sheetId && hasValidToken() && void refresh(false);
+    const onVisible = () => document.visibilityState === 'visible' && sheetId && refreshIfDue();
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [refresh, sheetId]);
+  }, [refreshIfDue, sheetId]);
 
   // Sync saved scenarios and ticks through Dropbox (when connected): on launch,
   // when the app comes back, and when it goes to the background.
@@ -129,7 +179,10 @@ export default function App() {
     setOfflineNote('Offline copy cleared. A new one is saved the next time the sheet is read.');
   };
 
-  const cached = status.kind !== 'idle' && status.kind !== 'loading' && data && sheetId;
+  const tokenValid = hasValidToken();
+  const age = data && sheetId ? ageText(Date.now() - Date.parse(data.loadedAt)) : '';
+  const showAge = !!age && status.kind !== 'loading' && status.kind !== 'stale' && status.kind !== 'expired';
+  const signIn = () => void refresh(true);
 
   return (
     <div className="shell">
@@ -137,13 +190,23 @@ export default function App() {
       <main className={`main${hidden ? ' private' : ''}`} id="main">
         <div className="statusbar">
           {usingSample && <span className="banner">Made-up sample data. Connect your sheet in More.</span>}
-          {status.kind === 'loading' && <span className="muted small">Reading the sheet…</span>}
-          {cached && <span className="muted small">Showing the copy saved on this device.</span>}
-          {status.kind === 'signin' && (
-            <span className="small">Sign in to read the latest from your sheet. <button className="small" onClick={() => void refresh(true)}>Sign in with Google</button></span>
+          {updateReady && (
+            <span className="banner update">A new version of the app is ready. <button className="small" onClick={applyUpdate}>Update</button></span>
           )}
+          {status.kind === 'loading' && <span className="muted small">Reading the sheet…</span>}
+          {showAge && <span className="muted small">Saved copy from {age}.</span>}
+          {status.kind === 'signin' && (
+            <span className="small">Sign in with Google to read your sheet on this device. <button className="small" onClick={signIn}>Sign in with Google</button></span>
+          )}
+          {status.kind === 'stale' && (
+            <span className="small">Showing the copy from {age}. <button className="small" onClick={signIn}>Sign in to get the latest</button></span>
+          )}
+          {status.kind === 'expired' && (
+            <span className="small">Google sign-in has expired. Showing the copy from {age}. <button className="small" onClick={signIn}>Sign in again</button></span>
+          )}
+          {status.kind === 'offline' && <span className="muted small">You're offline.</span>}
           {status.kind === 'error' && (
-            <span className="warn small">{status.message} <button className="ghost small" onClick={() => void refresh(true)}>Sign in and retry</button></span>
+            <span className="warn small">Couldn't read the sheet: {status.message} <button className="ghost small" onClick={signIn}>Try again</button></span>
           )}
           <button
             className={`ghost small privacy${hidden ? ' on' : ''}`}
@@ -153,16 +216,23 @@ export default function App() {
           >
             {hidden ? 'Amounts hidden' : 'Hide amounts'}
           </button>
-          {!usingSample && status.kind !== 'loading' && status.kind !== 'signin' && (
-            <button className="ghost small refresh" onClick={() => void refresh(true)} aria-label="Refresh from the sheet">Refresh</button>
+          {!usingSample && (status.kind === 'idle' || status.kind === 'offline') && (
+            <button
+              className="ghost small refresh"
+              onClick={signIn}
+              aria-label="Read the latest from the sheet"
+              title={tokenValid ? 'Read the latest from the sheet' : 'Opens Google sign-in, then reads the latest from the sheet'}
+            >
+              {tokenValid ? 'Refresh' : 'Sign in & refresh'}
+            </button>
           )}
         </div>
 
         {tab === 'more' && (
           <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} onSync={sync} ledger={ledger} fmt={fmt} />
         )}
-        {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && <p className="muted pad">Loading…</p>}
-        {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin') && <p className="muted pad">Nothing to show yet. Sign in to read your sheet, or switch to sample data in More.</p>}
+        {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && status.kind !== 'offline' && <p className="muted pad">Loading…</p>}
+        {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin' || status.kind === 'offline') && <p className="muted pad">Nothing saved on this device yet. Sign in with Google to read your sheet, or switch to sample data in More.</p>}
         {ledger && fmt && data && tab === 'home' && <Home key={syncGen} ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
         {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId + syncGen} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status key={syncGen} ledger={ledger} />}
