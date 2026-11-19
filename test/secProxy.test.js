@@ -43,3 +43,16 @@ describe('ticker lookup pass-through', () => {
     for (const bad of ['', 'x'.repeat(81), 'a\nb', '<x>']) expect(lookupUrl(bad)).toBeNull();
   });
 });
+
+import { fundamentalsUrl } from '../functions/api/fundamentals.js';
+import { yahooTypes } from '../src/model/fundamentals.ts';
+describe('fundamentals pass-through', () => {
+  it('only builds a Yahoo request for a ticker, asking for every series the app reads', () => {
+    const u = new URL(fundamentalsUrl('abc.nz', Date.UTC(2026, 10, 19)));
+    expect(u.host).toBe('query2.finance.yahoo.com');
+    expect(u.pathname).toBe('/ws/fundamentals-timeseries/v1/finance/timeseries/ABC.NZ');
+    const types = u.searchParams.get('type').split(',');
+    for (const t of yahooTypes()) expect(types).toContain(t);
+    for (const bad of ['', '../x', 'A B', 'x'.repeat(20)]) expect(fundamentalsUrl(bad)).toBeNull();
+  });
+});

@@ -82,6 +82,8 @@ Deployments → the latest production deployment → ⋯ → Retry deployment. I
 email address, the drill-down says so instead of showing figures; a 403 means the SEC refused the
 name it was sent. Headlines come from Google News, or from Bing News when Google refuses requests
 from Cloudflare's servers (it often answers those with a 503).
+NZX, ASX and other companies the SEC doesn't cover get their yearly figures from Yahoo Finance
+(`/api/fundamentals`, ticker only), usually the last four years; the same charts and checks apply.
 Share prices (1, 5 or 10 years) come from Yahoo Finance's public chart data through the site's
 `/api/price` function, or Stooq for US tickers if Yahoo refuses. Without a `Ticker`, the app uses the SEC's
 match for US companies, or guesses one from the name with Yahoo Finance's symbol search (`/api/lookup`),

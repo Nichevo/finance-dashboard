@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { SecCompany, WikiSummary } from '../data/companyData';
-import { guessTicker, news, priceHistory, secCompany, wikiSummary } from '../data/companyData';
+import { guessTicker, news, priceHistory, secCompany, wikiSummary, yahooFinancials } from '../data/companyData';
 import type { Fmt } from '../format';
-import type { CheckArea } from '../model/company';
+import type { CheckArea, Financials } from '../model/company';
 import { checks, companyChecks, latestChanges } from '../model/company';
 import type { NewsItem } from '../model/news';
 import type { PriceHistory, TickerGuess } from '../model/price';
@@ -27,7 +27,7 @@ function useLoad<T>(f: () => Promise<T>, key: string): Load<T> {
 /** Big amounts in the company's own currency, e.g. "$61.0bn". */
 function big(n: number | undefined, cur: string): string {
   if (n == null || !Number.isFinite(n)) return '–';
-  const sym = cur === 'USD' ? '$' : `${cur} `;
+  const sym = ({ USD: '$', NZD: 'NZ$', AUD: 'A$', '': '' } as Record<string, string>)[cur] ?? `${cur} `;
   const a = Math.abs(n), s = n < 0 ? '−' : '';
   if (a >= 1e9) return `${s}${sym}${(a / 1e9).toFixed(a >= 1e11 ? 0 : 1)}bn`;
   if (a >= 1e6) return `${s}${sym}${(a / 1e6).toFixed(0)}m`;
@@ -37,7 +37,9 @@ const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `$
 
 /** Deeper information on one of the biggest company exposures. */
 export function CompanyDetail({ company, fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note'>; fmt: Fmt; onClose: () => void }) {
-  const sec = useLoad<SecCompany | null>(() => secCompany(company.name, company.ticker), `${company.name}|${company.ticker}`);
+  // The SEC covers US-listed companies; NZX, ASX and other listings get their figures from Yahoo Finance.
+  const outsideSec = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '') || /\.(NZ|AX)$/i.test(company.ticker);
+  const sec = useLoad<SecCompany | null>(() => (outsideSec ? Promise.resolve(null) : secCompany(company.name, company.ticker)), `${company.name}|${company.ticker}`);
   const secName = sec.state === 'done' && sec.value ? sec.value.profile.name : '';
   const wiki = useLoad<WikiSummary | null>(() => wikiSummary(company.name), company.name);
   const headlines = useLoad<NewsItem[]>(() => news(company.name), `news:${company.name}`);
@@ -52,6 +54,10 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
   const q = encodeURIComponent(ticker || company.name);
   const nz = /^(nz|new zealand)$/i.test(company.country ?? '') || /\.NZ$/i.test(ticker);
   const nzCode = /\.NZ$/i.test(ticker) || !ticker.includes('.') ? ticker.replace(/\.NZ$/i, '').toUpperCase() : '';
+  const secFigures = sec.state === 'done' && sec.value && sec.value.financials.years.length ? sec.value : null;
+  const yahooSymbol = priceSymbol(ticker, company.country);
+  const needYahoo = sec.state === 'done' && !secFigures && !tickerWaiting && !!yahooSymbol;
+  const yahoo = useLoad<Financials | null>(() => (needYahoo ? yahooFinancials(yahooSymbol) : Promise.resolve(null)), `fund:${needYahoo}|${yahooSymbol}`);
 
   return (
     <section className="card company" id="company-detail">
@@ -79,17 +85,22 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
       <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} />
 
       <h3>Revenue and profit over time</h3>
-      {sec.state === 'loading' && <p className="muted small">Loading figures from the SEC…</p>}
+      {(sec.state === 'loading' || (!secFigures && sec.state === 'done' && (tickerWaiting || (needYahoo && yahoo.state === 'loading')))) && <p className="muted small">Loading figures…</p>}
       {sec.state === 'error' && <p className="warn small">{sec.message}</p>}
-      {sec.state === 'done' && !sec.value && (
+      {secFigures && <Figures fin={secFigures.financials} name={secFigures.profile.name || secFigures.entry.title} source={`annual reports filed with the SEC (${secFigures.profile.industry || 'industry not given'})`} />}
+      {secFigures && <Checks fin={secFigures.financials} />}
+      {!secFigures && sec.state === 'done' && needYahoo && yahoo.state === 'error' && <p className="warn small">{yahoo.message}</p>}
+      {!secFigures && sec.state === 'done' && needYahoo && yahoo.state === 'done' && yahoo.value && yahoo.value.years.length > 0 && (
+        <>
+          <Figures fin={yahoo.value} name={company.name} source={`Yahoo Finance's yearly figures for ${yahooSymbol}`} />
+          <Checks fin={yahoo.value} />
+        </>
+      )}
+      {!secFigures && sec.state === 'done' && !tickerWaiting && (!needYahoo || (yahoo.state === 'done' && !(yahoo.value && yahoo.value.years.length))) && (
         <p className="muted small">
-          No SEC figures: it isn't listed in the US, or its name doesn't match. Add a <code>Ticker</code> column to your top-companies tab (e.g. NVDA) to match it exactly.
-          For companies listed elsewhere, use the links below.
+          No yearly figures found{yahooSymbol ? ` for ${yahooSymbol}` : ''}. Add a <code>Ticker</code> for it (e.g. NVDA, ABC.NZ or XYZ.AX) to match it exactly, or use the links below.
         </p>
       )}
-      {sec.state === 'done' && sec.value && <Figures c={sec.value} />}
-
-      {sec.state === 'done' && sec.value && <Checks c={sec.value} />}
 
       <h3>Recent announcements</h3>
       {sec.state === 'done' && sec.value?.profile.announcements.length ? (
@@ -138,9 +149,8 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
   );
 }
 
-function Figures({ c }: { c: SecCompany }) {
-  const f = c.financials;
-  if (!f.years.length) return <p className="muted small">The SEC has no yearly figures for {c.profile.name || c.entry.title}.</p>;
+function Figures({ fin: f, name, source }: { fin: Financials; name: string; source: string }) {
+  if (!f.years.length) return <p className="muted small">No yearly figures for {name}.</p>;
   const k = checks(f);
   const cur = f.currency;
   const ys = f.years;
@@ -160,11 +170,11 @@ function Figures({ c }: { c: SecCompany }) {
           { key: 'ni', label: 'Profit', values: ys.map((y) => y.netIncome ?? NaN), colour: 'var(--need)' },
           { key: 'fcf', label: 'Free cash flow', values: ys.map((y) => y.freeCashFlow ?? NaN), colour: 'var(--want)', dashed: true },
         ]}
-        fmtY={(n) => big(n, cur)}
+        fmtY={(n) => big(n, cur === 'USD' ? cur : '')}
         zero={0}
         height={220}
         xEvery={2}
-        label={`Revenue, profit and free cash flow of ${c.profile.name}`}
+        label={`Revenue, profit and free cash flow of ${name}`}
       />
       <div className="hscroll">
         <table className="grid-table fin">
@@ -184,7 +194,7 @@ function Figures({ c }: { c: SecCompany }) {
         </table>
       </div>
       <p className="muted small">
-        From annual reports filed with the SEC ({c.profile.industry || 'industry not given'}), by the calendar year each financial year ends in, in {cur}.
+        From {source}, by the calendar year each financial year ends in{cur ? `, in ${cur}` : ''}.
         {k.lossYears > 0 ? ` Made a loss in ${k.lossYears} of these ${ys.length} years.` : ` Profitable in all ${ys.length} years shown.`}
       </p>
     </>
@@ -194,9 +204,9 @@ function Figures({ c }: { c: SecCompany }) {
 const AREAS: [CheckArea, string][] = [['past', 'Past performance'], ['health', 'Financial health'], ['dividends', 'Dividends']];
 
 /** What changed in the latest annual report, and simple yes/no checks from past figures. */
-function Checks({ c }: { c: SecCompany }) {
-  const list = companyChecks(c.financials);
-  const ch = latestChanges(c.financials);
+function Checks({ fin }: { fin: Financials }) {
+  const list = companyChecks(fin);
+  const ch = latestChanges(fin);
   if (!list.length && !ch) return null;
   return (
     <>
