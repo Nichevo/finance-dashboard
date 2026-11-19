@@ -77,6 +77,9 @@ Key and Value.
 | `target_mix` | Investments → Mix against your target: target share of each holdings asset class, e.g. `Global shares=55; NZ shares=15; Cash / term deposit=30` (percent or fractions; scaled to add up to 100) | none (section hidden) |
 | `drift_alert` | Points off the target mix before Home flags it | 5 |
 | `subscription_ignore` | Spending → Subscriptions: comma list of merchant names never listed | none |
+| `company_top_count` | Investments → Companies: how many of the biggest company exposures (`topcos`) get the drill-down | 10 |
+| `company_platforms` | Investments → Companies: comma list of holdings platforms whose shares get the drill-down, e.g. `IBKR, Sharesies` (only asset classes containing "shares"; write a ticker in brackets in the holding's name, e.g. `Example Co (EXC)`, to match exactly) | none |
+| `company_skip` | Investments → Companies: comma list of company names left out | none |
 
 ### `field`
 
@@ -178,7 +181,7 @@ A block of cells the Investments screen reads from another workbook.
   Optional, each adds a section: `snapshots` (one row per holdings snapshot: date first, then
   any measures; columns with "distance" in the name are drawn over time, "Notes" is shown as text),
   `fundupdates` (quarterly fund figures, date first; see `idx_check_columns`), `topcos`
-  (company, sector, country, …, a `Total…` column, a `% of all…` column and optionally a `Ticker` column used by the company drill-down), `fundmixes`
+  (company, sector, country, …, a `Total…` column, a `% of all…` column and optionally a `Ticker` column used by the company drill-down), `watchlist` (Company, Ticker, Note: companies you follow, for Investments → Companies), `fundmixes`
   (Fund, Platform, Fee, Tax, Shares %, Source, then one column per gap category, named exactly
   as in `gaps`), `hedgechoices` (shown as a table), `hedgeinputs` (key, value, label, source)
   and `hedgeplan` (risk, kind, text; kinds with "protect" or "expos" in them get a coloured edge).

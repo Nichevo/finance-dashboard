@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checks, cikPad, findCompany, normName, readFinancials, readProfile, readTickers } from './company';
+import { checks, cikPad, companyChecks, findCompany, latestChanges, normName, readFinancials, readProfile, readTickers } from './company';
+import { readRss } from './news';
 
 // Made-up companies and figures in the SEC's JSON shapes.
 const tickers = readTickers({
@@ -62,4 +63,86 @@ describe('company drill-down', () => {
     expect(p.industry).toBe('Services-Prepackaged Software');
   });
 
+});
+
+describe('company checks, changes, announcements and news', () => {
+  const year = (y: number, v: Record<string, number>) => ({ year: y, ...v });
+  const healthy = {
+    currency: 'USD',
+    years: [2019, 2020, 2021, 2022, 2023, 2024].map((y, i) => year(y, {
+      revenue: 100 * 1.1 ** i, operatingIncome: 30 * 1.12 ** i, netIncome: 25 * 1.12 ** i, eps: 1 * (i === 5 ? 1.3 : 1.1) ** i,
+      operatingCashFlow: 35, capex: 5, freeCashFlow: 30, assets: 400, assetsCurrent: 150, liabilities: 200, liabilitiesCurrent: 100,
+      equity: 100, longTermDebt: 30 - i, debtCurrent: 5, interest: 2, cash: 50, dps: 0.4 + 0.05 * i,
+    })),
+  };
+
+  it('passes a steady, profitable, lightly indebted company', () => {
+    const cs = companyChecks(healthy);
+    const fails = cs.filter((c) => c.pass === false).map((c) => c.label);
+    expect(fails).toEqual([]);
+    expect(cs.filter((c) => c.area === 'dividends')).toHaveLength(3);
+    expect(cs.find((c) => c.label.startsWith('Return on equity'))!.pass).toBe(true);
+  });
+
+  it('fails what a stretched company fails', () => {
+    const last = healthy.years[5];
+    const stretched = { ...healthy, years: [...healthy.years.slice(0, 5), { ...last, liabilities: 500, longTermDebt: 80, interest: 10, dps: 0.1 }] };
+    const fails = companyChecks(stretched).filter((c) => c.pass === false).map((c) => c.label);
+    expect(fails).toEqual(expect.arrayContaining(['Short-term assets cover long-term liabilities', 'Debt below 40% of equity', 'Debt to equity not up over 5 years', 'No dividend cut of over 10% in 6 years']));
+  });
+
+  it('uses cash runway checks for a loss-making company and leaves unknowns open', () => {
+    const losing = { currency: 'USD', years: [2021, 2022, 2023, 2024].map((y, i) => year(y, { revenue: 10, netIncome: -20, freeCashFlow: -10 * 1.5 ** i, operatingIncome: -18, cash: 50 })) };
+    const cs = companyChecks(losing);
+    expect(cs.find((c) => c.label.startsWith('Cash lasts a year at'))!.pass).toBe(true);
+    expect(cs.find((c) => c.label.startsWith('Cash lasts a year if'))!.pass).toBe(false);
+    expect(cs.find((c) => c.label.startsWith('Short-term assets cover short'))!.pass).toBeNull();
+    expect(cs.some((c) => c.area === 'dividends')).toBe(false);
+  });
+
+  it('says what changed in the latest year', () => {
+    const ch = latestChanges(healthy)!;
+    expect(ch.year).toBe(2024);
+    expect(ch.changes.find((c) => c.label === 'Revenue')).toMatchObject({ text: '+10.0%', good: true });
+    expect(ch.changes.find((c) => c.label === 'Debt')).toMatchObject({ good: true });
+  });
+
+  it('lists recent announcements in plain words', () => {
+    const p = readProfile({ filings: { recent: { form: ['8-K', '10-Q', '8-K'], accessionNumber: ['a-1', 'b', 'c-2'], primaryDocument: ['x.htm', '', 'y.htm'],
+      filingDate: ['2026-10-30', '2026-10-01', '2026-09-01'], items: ['2.02,9.01', '', '5.02'], primaryDocDescription: ['8-K', '', ''] } } }, 5);
+    expect(p.announcements.map((a) => a.about)).toEqual(['Results announced', 'Director or executive change']);
+    expect(p.announcements[0].url).toBe('https://www.sec.gov/Archives/edgar/data/5/a1/x.htm');
+  });
+
+  it('reads news headlines from RSS', () => {
+    const xml = `<rss><channel><item><title>Chipmaker A beats forecasts - Example News</title><link>https://news.example/a</link>
+      <pubDate>Tue, 18 Nov 2026 10:00:00 GMT</pubDate><source url="https://news.example">Example News</source></item>
+      <item><title><![CDATA[R&amp;D spend rises]]></title><link>javascript:alert(1)</link></item></channel></rss>`;
+    expect(readRss(xml)).toEqual([{ title: 'Chipmaker A beats forecasts', link: 'https://news.example/a', source: 'Example News', date: '2026-11-18' }]);
+  });
+});
+
+describe('which companies get the drill-down', () => {
+  it('takes the top ones, the watchlist and shares on chosen platforms, each once', async () => {
+    const { buildLedger } = await import('../data/ledger');
+    const { loadSheet } = await import('../data/load');
+    const { gridSource } = await import('../data/source');
+    const { sampleHoldings } = await import('../sample/sampleHoldings');
+    const { sampleSheet } = await import('../sample/sampleSheet');
+    const { readHoldings } = await import('./invest');
+    const { readTable, readTopCompanies } = await import('./portfolio');
+    const { researchCompanies, readWatchlist } = await import('./watchlist');
+    const data = await loadSheet(gridSource(sampleSheet()), () => new Date('2026-10-05'), () => gridSource(sampleHoldings()));
+    buildLedger(data);
+    const list = researchCompanies(readTopCompanies(readTable(data.datasets.topcos)), data.datasets.watchlist, readHoldings(data.datasets.holdings), data.config);
+    expect(list.filter((c) => c.group === 'top')).toHaveLength(5);
+    // Chipmaker A is in the top list already, so the watchlist only adds the robot maker.
+    expect(list.filter((c) => c.group === 'watch').map((c) => c.name)).toEqual(['Robot maker H']);
+    // "Example Co shares" on the Shares platform is already a top exposure ("Example Co").
+    expect(list.filter((c) => c.group === 'held')).toEqual([]);
+    expect(readWatchlist([['x'], ['Name', 'Symbol'], ['', 'ABC'], ['Foo', '']])).toEqual([{ name: 'ABC', ticker: 'ABC', note: '' }, { name: 'Foo', ticker: '', note: '' }]);
+    data.config.settings.company_skip = 'Example Co';
+    const skipped = researchCompanies(readTopCompanies(readTable(data.datasets.topcos)), data.datasets.watchlist, readHoldings(data.datasets.holdings), data.config);
+    expect(skipped.some((c) => c.name === 'Example Co')).toBe(false);
+  });
 });

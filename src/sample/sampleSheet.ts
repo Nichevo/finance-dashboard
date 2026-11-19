@@ -263,7 +263,7 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note'], ['Robot maker H', 'RBTH', 'Thinking of buying'], ['Chipmaker A', 'CHPA', 'Also in my funds']], Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
 }
 
 /** FAKE list of things owned, with purchase dates and expected life. */
@@ -523,6 +523,9 @@ export function sampleConfig(): Grid {
     ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
+    ['dataset', 'watchlist', '', 'Watchlist', 'A1:C30', '', '', '', '', '', 'Companies to research'],
+    ['setting', 'company_platforms', '', '', '', '', '', '', '', 'Shares', 'Shares held here get the company drill-down'],
+    ['setting', 'company_top_count', '', '', '', '', '', '', '', '5', ''],
     ['dataset', 'tax', '', 'Tax', 'A1:J40', '', '', '', '', '', 'Tax in IRD layout'],
     ['dataset', 'assets', '', 'Purchases', 'A1:J40', '', '', '', '', '', 'Things owned'],
     ['setting', 'partner_from', '', '', '', '', '', '', '', 'Mar/2027', ''],

@@ -10,6 +10,7 @@ import {
 } from '../model/invest';
 import { LineChart } from './LineChart';
 import { COLOURS, Diverging, Tile, nice, p1, pts } from './investUi';
+import { Companies } from './Companies';
 import { Concentration, Currency, FundFitTable, GapHistory, HedgesPlan, IndexCheck, YearByYear } from './InvestmentsMore';
 import { formulaKeys } from '../model/formula';
 import type { Ledger } from '../data/ledger';
@@ -26,6 +27,7 @@ const JUMPS: { id: string; label: string; show: (ds: Datasets, cfg: SheetData['c
   { id: 'inv-returns', label: '12 months', show: (ds) => !!ds.returns12m },
   { id: 'inv-holdings', label: 'Holdings', show: (ds) => !!ds.holdings },
   { id: 'inv-concentration', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
+  { id: 'inv-companies', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
   { id: 'inv-gaps', label: 'World gaps', show: (ds) => !!ds.gaps },
   { id: 'inv-currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
   { id: 'inv-hedges', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
@@ -95,6 +97,7 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
       {holdings.length > 0 && <HoldingsCard holdings={holdings} total={total} cur={cur} fmt={fmt} />}
       {mix && <DriftCard d={mix} fmt={fmt} />}
       <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
+      <Companies topcos={ds.topcos} watchlist={ds.watchlist} holdings={holdings} cfg={cfg} fmt={fmt} />
       {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
       <Currency series={series} holdings={holdings} choices={ds.hedgechoices} cfg={cfg} fmt={fmt} nameOf={nameOf} />
       <HedgesPlan inputs={ds.hedgeinputs} plan={ds.hedgeplan} cfg={cfg} fmt={fmt} />

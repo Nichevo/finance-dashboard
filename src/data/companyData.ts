@@ -8,6 +8,8 @@
  */
 import type { Financials, Profile, TickerEntry } from '../model/company';
 import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '../model/company';
+import type { NewsItem } from '../model/news';
+import { readRss } from '../model/news';
 
 const memo = new Map<string, Promise<unknown>>();
 function once<T>(key: string, f: () => Promise<T>): Promise<T> {
@@ -59,5 +61,14 @@ export function wikiSummary(query: string): Promise<WikiSummary | null> {
       title?: string; description?: string; extract?: string; content_urls?: { desktop?: { page?: string } };
     };
     return { title: p.title ?? title, description: p.description ?? '', extract: p.extract ?? '', url: p.content_urls?.desktop?.page ?? `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}` };
+  });
+}
+
+/** Recent headlines about a company (through this site's /api/news function). */
+export function news(query: string): Promise<NewsItem[]> {
+  return once(`news:${query}`, async () => {
+    const r = await fetch(`/api/news?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(r.status === 404 ? 'News needs the site to be running on Cloudflare.' : `Couldn't load news (${r.status}).`);
+    return readRss(await r.text());
   });
 }
