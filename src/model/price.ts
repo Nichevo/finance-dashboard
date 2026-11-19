@@ -1,0 +1,70 @@
+/** Share price history from Yahoo Finance chart data or a Stooq CSV, and simple figures from it. Pure, so it runs in tests. */
+export interface PriceHistory {
+  symbol: string;
+  currency: string;
+  dates: string[];
+  closes: number[];
+}
+
+const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
+
+/** Yahoo's /v8/finance/chart answer. Days without a close are left out. */
+export function readYahooChart(json: unknown): PriceHistory | null {
+  const res = (json as { chart?: { result?: unknown[] } })?.chart?.result?.[0] as
+    | { meta?: { symbol?: string; currency?: string }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }
+    | undefined;
+  const ts = res?.timestamp, cl = res?.indicators?.quote?.[0]?.close;
+  if (!ts || !cl) return null;
+  const h: PriceHistory = { symbol: res?.meta?.symbol ?? '', currency: res?.meta?.currency ?? '', dates: [], closes: [] };
+  ts.forEach((t, i) => {
+    const c = cl[i];
+    if (typeof c === 'number' && Number.isFinite(c) && c > 0) { h.dates.push(iso(t)); h.closes.push(c); }
+  });
+  return h.closes.length ? h : null;
+}
+
+/** Stooq's CSV: Date,Open,High,Low,Close,Volume. Prices are in US dollars (US tickers only). */
+export function readStooqCsv(csv: string, symbol: string): PriceHistory | null {
+  const rows = csv.trim().split(/\r?\n/);
+  const head = rows.shift()?.split(',').map((x) => x.trim().toLowerCase()) ?? [];
+  const di = head.indexOf('date'), ci = head.indexOf('close');
+  if (di < 0 || ci < 0) return null;
+  const h: PriceHistory = { symbol: symbol.toUpperCase(), currency: 'USD', dates: [], closes: [] };
+  for (const r of rows) {
+    const c = r.split(','), v = Number(c[ci]);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(c[di]) && Number.isFinite(v) && v > 0) { h.dates.push(c[di]); h.closes.push(v); }
+  }
+  return h.closes.length ? h : null;
+}
+
+export interface PriceStats {
+  last: number;
+  lastDate: string;
+  change: number;          // over the whole range, as a fraction
+  yearly: number | null;   // per year over the range (null under a year)
+  high: number;
+  fromHigh: number;        // last against the range's high (≤ 0)
+  low: number;
+}
+
+export function priceStats(h: PriceHistory): PriceStats | null {
+  const n = h.closes.length;
+  if (n < 2) return null;
+  const first = h.closes[0], last = h.closes[n - 1];
+  const years = (Date.parse(h.dates[n - 1]) - Date.parse(h.dates[0])) / (365.25 * 864e5);
+  const high = Math.max(...h.closes), low = Math.min(...h.closes);
+  return {
+    last, lastDate: h.dates[n - 1], change: last / first - 1,
+    yearly: years >= 1 ? (last / first) ** (1 / years) - 1 : null,
+    high, fromHigh: last / high - 1, low,
+  };
+}
+
+/** The ticker to look prices up with: an explicit exchange suffix wins, NZ and Australian companies get .NZ / .AX. */
+export function priceSymbol(ticker: string, country?: string): string {
+  const t = ticker.trim().toUpperCase();
+  if (!t || t.includes('.')) return t;
+  if (/^(nz|new zealand)$/i.test(country ?? '')) return `${t}.NZ`;
+  if (/^(au|australia)$/i.test(country ?? '')) return `${t}.AX`;
+  return t;
+}

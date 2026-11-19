@@ -1,0 +1,50 @@
+/**
+ * Cloudflare Pages Function: share price history for one ticker, for the
+ * company drill-down's price chart. Browsers can't call these sources directly.
+ * Only a ticker symbol and a range are accepted; behind Cloudflare Access.
+ *   /api/price?s=NVDA&r=5y  ->  Yahoo Finance's public chart data,
+ *                               or Stooq's daily CSV (US tickers) if Yahoo refuses.
+ * The answer carries an X-Source header (yahoo or stooq) so the app knows how to read it.
+ */
+
+export const RANGES = { '1y': ['1d', 'd'], '5y': ['1wk', 'w'], '10y': ['1mo', 'm'] };
+
+/** The sources to try for a ticker and range, in order, or null if either isn't acceptable. */
+export function priceUrls(symbol, range) {
+  const s = String(symbol || '').trim().toUpperCase();
+  const r = RANGES[range] ? range : null;
+  if (!r || !/^[A-Z0-9][A-Z0-9.\-]{0,14}$/.test(s)) return null;
+  const [yi, si] = RANGES[r];
+  const out = [{ source: 'yahoo', url: `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${r}&interval=${yi}` }];
+  if (!s.includes('.')) {
+    const from = new Date(Date.now() - parseInt(r, 10) * 366 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+    out.push({ source: 'stooq', url: `https://stooq.com/q/d/l/?s=${encodeURIComponent(s.toLowerCase())}.us&i=${si}&d1=${from}` });
+  }
+  return out;
+}
+
+const HEADERS = { Accept: 'application/json, text/csv;q=0.9, */*;q=0.5', 'User-Agent': 'Mozilla/5.0 (compatible; HomeFinanceDashboard/1.0)' };
+const CACHE = { '200-299': 21600, '400-599': 0 };
+
+export async function onRequestGet(context) {
+  const p = new URL(context.request.url).searchParams;
+  const urls = priceUrls(p.get('s'), p.get('r') || '5y');
+  if (!urls) return new Response('Bad request', { status: 400 });
+  let last = 502;
+  for (const { source, url } of urls) {
+    try {
+      const r = await fetch(url, { headers: HEADERS, cf: { cacheTtlByStatus: CACHE, cacheEverything: true } });
+      const text = r.ok ? await r.text() : '';
+      const good = source === 'yahoo' ? /"timestamp"\s*:/.test(text) : /^Date,/i.test(text.trim());
+      if (good) {
+        return new Response(text, {
+          headers: { 'Content-Type': source === 'yahoo' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8', 'Cache-Control': 'private, max-age=21600', 'X-Source': source },
+        });
+      }
+      last = r.ok ? 404 : r.status;
+    } catch {
+      last = 502;
+    }
+  }
+  return new Response('No price source answered.', { status: last, headers: { 'Cache-Control': 'no-store' } });
+}

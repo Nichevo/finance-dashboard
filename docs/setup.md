@@ -75,6 +75,15 @@ variables, add `SEC_USER_AGENT` = a name and contact email, e.g. `Home dashboard
 (the SEC asks every caller for one), then retry the latest deployment. Add a `Ticker` column to the
 top-companies tab (e.g. `NVDA`) to match companies exactly; otherwise the name is matched.
 
+The variable only reaches the site after a new deployment: after adding or changing it, go to
+Deployments → the latest production deployment → ⋯ → Retry deployment. If it is missing or has no
+email address, the drill-down says so instead of showing figures; a 403 means the SEC refused the
+name it was sent. Headlines come from Google News, or from Bing News when Google refuses requests
+from Cloudflare's servers (it often answers those with a 503).
+Share prices (1, 5 or 10 years) come from Yahoo Finance's public chart data through the site's
+`/api/price` function, or Stooq for US tickers if Yahoo refuses. They need a ticker: give NZX companies
+a `.NZ` ending (or a Country of NZ) and ASX companies `.AX`.
+
 ## Local development
 
 ```sh

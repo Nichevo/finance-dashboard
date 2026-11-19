@@ -119,6 +119,9 @@ describe('company checks, changes, announcements and news', () => {
       <pubDate>Tue, 18 Nov 2026 10:00:00 GMT</pubDate><source url="https://news.example">Example News</source></item>
       <item><title><![CDATA[R&amp;D spend rises]]></title><link>javascript:alert(1)</link></item></channel></rss>`;
     expect(readRss(xml)).toEqual([{ title: 'Chipmaker A beats forecasts', link: 'https://news.example/a', source: 'Example News', date: '2026-11-18' }]);
+    const bing = `<rss xmlns:News="https://www.bing.com/news/search?q=x&amp;format=rss"><channel><item><title>Robot maker H opens plant</title>
+      <link>https://news.example/b</link><pubDate>Wed, 19 Nov 2026 01:00:00 GMT</pubDate><News:Source>Other News</News:Source></item></channel></rss>`;
+    expect(readRss(bing)).toEqual([{ title: 'Robot maker H opens plant', link: 'https://news.example/b', source: 'Other News', date: '2026-11-19' }]);
   });
 });
 

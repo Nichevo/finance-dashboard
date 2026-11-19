@@ -1,4 +1,4 @@
-/** Headlines from an RSS feed (Google News search). Pure, so it runs in tests without a browser. */
+/** Headlines from an RSS feed (Google News or Bing News search). Pure, so it runs in tests without a browser. */
 export interface NewsItem {
   title: string;
   link: string;
@@ -13,9 +13,9 @@ const decode = (s: string) => s
 
 export function readRss(xml: string, max = 8): NewsItem[] {
   const out: NewsItem[] = [];
-  for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+  for (const m of xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/g)) {
     const tag = (t: string) => decode(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`).exec(m[1])?.[1] ?? '');
-    const source = tag('source');
+    const source = tag('source') || tag('News:Source');
     let title = tag('title');
     if (source && title.endsWith(` - ${source}`)) title = title.slice(0, -(source.length + 3));
     const link = tag('link');
