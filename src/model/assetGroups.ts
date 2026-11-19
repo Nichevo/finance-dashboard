@@ -18,14 +18,14 @@ export interface GroupRule {
   words: string[];
 }
 
-/** Built-in groups in match order: name, default useful life in years, words that start a word in the item's name. */
+/** Built-in groups in match order (Computers before Furniture so a Tablet isn't a table): name, default useful life in years, words that start a word in the item's name. */
 const DEFAULT_GROUPS: [string, number, string[]][] = [
   ['Property', 50, ['house', 'flat', 'apartment', 'unit', 'property', 'section', 'roof']],
   ['Vehicles', 12, ['car', 'ute', 'van', 'truck', 'motorbike', 'motorcycle', 'scooter', 'bike', 'bicycle', 'ebike', 'boat', 'trailer', 'caravan']],
+  ['Computers & IT', 5, ['computer', 'pc', 'laptop', 'notebook', 'macbook', 'imac', 'monitor', 'montior', 'screen', 'nas', 'synology', 'server', 'router', 'modem', 'mesh', 'switch', 'hard', 'harddrive', 'ssd', 'drive', 'printer', 'tablet', 'ipad', 'kindle', 'e-reader', 'pencil', 'keyboard', 'mouse', 'webcam']],
   ['Furniture', 15, ['bed', 'mattress', 'couch', 'sofa', 'chair', 'stool', 'table', 'desk', 'bookshel', 'bookcase', 'shelf', 'shelv', 'draw', 'dresser', 'wardrobe', 'cabinet', 'cupboard', 'light', 'lamp', 'rug', 'ottoman']],
   ['Phones & wearables', 3, ['phone', 'iphone', 'mobile', 'smartphone', 'watch', 'ring', 'headphone', 'earphone', 'earbud', 'airpod', 'vr', 'headset']],
   ['Personal care', 5, ['glasses', 'sunglasses', 'reading glasses', 'toothbrush', 'oral', 'waterpik', 'hair', 'shaver', 'razor', 'trimmer', 'epilator']],
-  ['Computers & IT', 5, ['computer', 'pc', 'laptop', 'notebook', 'macbook', 'imac', 'monitor', 'montior', 'screen', 'nas', 'synology', 'server', 'router', 'modem', 'mesh', 'switch', 'hard', 'harddrive', 'ssd', 'drive', 'printer', 'tablet', 'ipad', 'kindle', 'e-reader', 'pencil', 'keyboard', 'mouse', 'webcam']],
   ['TV & audio', 8, ['tv', 'television', 'chrome', 'chromecast', 'homepod', 'speaker', 'soundbar', 'sonos', 'stereo', 'amplifier', 'projector', 'console', 'playstation', 'xbox', 'camera', 'security']],
   ['Kitchen appliances', 8, ['fridge', 'freezer', 'refrigerator', 'oven', 'stove', 'cooktop', 'hob', 'rangehood', 'microwave', 'dishwasher', 'kettle', 'toaster', 'coffee', 'espresso', 'grinder', 'grider', 'frother', 'milk', 'rice', 'waffle', 'sandwich', 'ice', 'blender', 'mixer', 'food processor', 'scale', 'fryer', 'slow cooker', 'pressure cooker']],
   ['Laundry & cleaning', 10, ['washing', 'washer', 'drier', 'dryer', 'vacuum', 'vaccum', 'vacum', 'robot vac', 'iron', 'steam', 'mop']],
@@ -67,11 +67,35 @@ export function groupLives(cfg: AppConfig): Map<string, number> {
 /** Default life for a group (the "Other" life when the group has none). */
 export const lifeOf = (lives: Map<string, number>, group: string) => lives.get(group.toLowerCase()) ?? lives.get(OTHER_GROUP.toLowerCase()) ?? OTHER_LIFE;
 
-/** The first group with a word that starts a word in the item's name (so "Coffee Table" is furniture, "Hairdrier" isn't laundry). */
-export function groupOf(item: string, rules: GroupRule[]): string {
-  const t = ` ${item.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
-  for (const r of rules) if (r.words.some((w) => t.includes(` ${w.replace(/[^a-z0-9]+/g, ' ').trim()}`))) return r.group;
-  return OTHER_GROUP;
+/** Built-in group for things whose name matches nothing, by words in their room. */
+const ROOM_GROUPS: [string, string[]][] = [
+  ['Kitchen appliances', ['kitchen', 'pantry', 'scullery']],
+  ['Laundry & cleaning', ['laundry']],
+  ['Vehicles', ['auto', 'car', 'cars', 'vehicle', 'carport']],
+  ['Garden & tools', ['garden', 'garage', 'outside', 'deck', 'yard', 'shed', 'patio']],
+  ['Computers & IT', ['office', 'study']],
+  ['Personal care', ['bathroom', 'ensuite']],
+  ['Furniture', ['bedroom', 'living', 'lounge', 'dining', 'hallway', 'hall', 'family']],
+];
+
+/** Room fallback rules: setting `asset_room_groups` (e.g. `Extras=Phones & wearables; Garage=Fitness`) first, then the built-in list. */
+export function roomRules(cfg: AppConfig): GroupRule[] {
+  const own = pairs(cfg.settings.asset_room_groups).map(([room, group]) => ({ group, words: [room.toLowerCase()] }));
+  return [...own, ...ROOM_GROUPS.map(([group, words]) => ({ group, words }))];
+}
+
+const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
+const firstMatch = (text: string, rules: GroupRule[]) => {
+  const t = words(text);
+  return rules.find((r) => r.words.some((w) => t.includes(words(w))))?.group;
+};
+
+/**
+ * The first group with a word that starts a word in the item's name (so "Coffee Table" is
+ * furniture, "Hairdrier" isn't laundry); when the name matches nothing, a group from its room.
+ */
+export function groupOf(item: string, rules: GroupRule[], room = '', rooms: GroupRule[] = []): string {
+  return firstMatch(item, rules) ?? (room ? firstMatch(room, rooms) : undefined) ?? OTHER_GROUP;
 }
 
 /** Groups left out of the curves and replacement plan (setting `asset_skip_groups`, default Property). */
@@ -203,6 +227,7 @@ export interface GroupSummary {
 
 export interface EndedItem {
   group: string;
+  room: string;
   /** Years it was in use. */
   lasted: number;
   /** Its expected life, if known. */
