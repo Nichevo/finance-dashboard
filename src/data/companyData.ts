@@ -1,0 +1,63 @@
+/**
+ * Fetches public company information for the drill-down. Only the company's
+ * name or ticker leaves the device, never amounts or holdings:
+ * - SEC figures and filings through this site's own /api/sec function
+ *   (functions/api/sec), because the SEC doesn't allow browsers to call it.
+ * - A short description from Wikipedia's public API.
+ * Results are kept in memory for the session.
+ */
+import type { Financials, Profile, TickerEntry } from '../model/company';
+import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '../model/company';
+
+const memo = new Map<string, Promise<unknown>>();
+function once<T>(key: string, f: () => Promise<T>): Promise<T> {
+  if (!memo.has(key)) memo.set(key, f().catch((e) => { memo.delete(key); throw e; }));
+  return memo.get(key) as Promise<T>;
+}
+
+async function getJson(url: string): Promise<unknown> {
+  const r = await fetch(url, { credentials: 'same-origin' });
+  if (r.status === 404 && url.startsWith('/api/')) throw new Error('Company figures need the site to be running on Cloudflare (not available in local preview).');
+  if (!r.ok) throw new Error(`Couldn't load company data (${r.status}).`);
+  return r.json();
+}
+
+const tickers = () => once('tickers', async () => readTickers(await getJson('/api/sec/tickers')));
+
+export interface SecCompany {
+  entry: TickerEntry;
+  profile: Profile;
+  financials: Financials;
+}
+
+/** The SEC's figures for a company, or null when it doesn't file with the SEC (or can't be matched). */
+export function secCompany(name: string, ticker?: string): Promise<SecCompany | null> {
+  return once(`sec:${name}|${ticker ?? ''}`, async () => {
+    const entry = findCompany(await tickers(), name, ticker);
+    if (!entry) return null;
+    const id = cikPad(entry.cik);
+    const [subs, facts] = await Promise.all([getJson(`/api/sec/submissions/${id}`), getJson(`/api/sec/facts/${id}`).catch(() => ({}))]);
+    return { entry, profile: readProfile(subs, entry.cik), financials: readFinancials(facts) };
+  });
+}
+
+export interface WikiSummary {
+  title: string;
+  description: string;
+  extract: string;
+  url: string;
+}
+
+/** A short "what they do" from Wikipedia: the best search hit for the company, then its summary. */
+export function wikiSummary(query: string): Promise<WikiSummary | null> {
+  return once(`wiki:${query}`, async () => {
+    const q = new URLSearchParams({ action: 'query', list: 'search', srsearch: `${query} company`, srlimit: '1', format: 'json', origin: '*' });
+    const s = (await (await fetch(`https://en.wikipedia.org/w/api.php?${q}`)).json()) as { query?: { search?: { title: string }[] } };
+    const title = s.query?.search?.[0]?.title;
+    if (!title) return null;
+    const p = (await (await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`)).json()) as {
+      title?: string; description?: string; extract?: string; content_urls?: { desktop?: { page?: string } };
+    };
+    return { title: p.title ?? title, description: p.description ?? '', extract: p.extract ?? '', url: p.content_urls?.desktop?.page ?? `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}` };
+  });
+}

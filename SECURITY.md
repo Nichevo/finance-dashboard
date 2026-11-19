@@ -63,8 +63,13 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   "Sign out and forget this device's settings".
 - The app only reads the columns listed in the `AppConfig` tab, not the whole spreadsheet.
 - Response headers (`public/_headers`) set a strict Content-Security-Policy that only allows
-  connections to Google sign-in, the Sheets API and (for the optional sync) the Dropbox API, and tell
+  connections to Google sign-in, the Sheets API, Wikipedia (company descriptions) and (for the optional sync) the Dropbox API, and tell
   search engines not to index the site.
+- Investments → company drill-down looks up public information by the company's name or ticker only
+  (never amounts): SEC figures and annual reports through the site's own `/api/sec` function
+  (`functions/api/sec`, a pass-through limited to three SEC endpoints, behind Cloudflare Access), and a
+  description from Wikipedia's public API. The SEC asks callers to identify themselves: set the Pages
+  variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.
 - The optional Dropbox sync uses App folder access only. Its refresh token is kept in that device's
   localStorage; More → Disconnect (or signing out and forgetting the device) revokes and removes it.
 - Privacy mode (Hide amounts, top of every screen) hides dollar amounts on screen for showing the app

@@ -64,6 +64,15 @@ the Google sign-in never go to Dropbox.
 
 The app syncs when it opens, when you come back to it, and when you switch away. More → Disconnect removes the sign-in from that device.
 
+## 6. Company drill-down (about 1 minute)
+
+Investments → Concentration → tap a company shows what it does, its revenue and profit over the years
+and links to its annual reports. Figures come from the SEC (US-listed companies and others that file
+there), through the site's own `/api/sec` function. In Cloudflare Pages → Settings → Environment
+variables, add `SEC_USER_AGENT` = a name and contact email, e.g. `Home dashboard you@example.com`
+(the SEC asks every caller for one), then retry the latest deployment. Add a `Ticker` column to the
+top-companies tab (e.g. `NVDA`) to match companies exactly; otherwise the name is matched.
+
 ## Local development
 
 ```sh
