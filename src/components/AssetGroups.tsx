@@ -18,13 +18,17 @@ interface Picks {
   off: string[] | null;
   /** First year on the value chart (0 = from the oldest purchase). */
   from: number;
+  /** Group by kind of thing (from its name or room) or simply by room. */
+  by: 'kind' | 'room';
+  /** Rooms left out when grouping by room (lower case). */
+  offRooms: string[];
 }
 
 function loadPicks(): Picks {
   try {
-    return { off: null, from: 0, ...(JSON.parse(localStorage.getItem(PICK_KEY) ?? '{}') as Partial<Picks>) };
+    return { off: null, from: 0, by: 'kind', offRooms: [], ...(JSON.parse(localStorage.getItem(PICK_KEY) ?? '{}') as Partial<Picks>) };
   } catch {
-    return { off: null, from: 0 };
+    return { off: null, from: 0, by: 'kind', offRooms: [] };
   }
 }
 
@@ -41,7 +45,7 @@ function loadSaved(): Assumptions {
  * roughly what that costs. `shown` is the filtered list (so a room or search
  * narrows it); groups can be switched off (default from setting asset_skip_groups).
  */
-export function AssetGroups({ shown, ended, skip, fmt, today }: { shown: Asset[]; ended: EndedItem[]; skip: Set<string>; fmt: Fmt; today: Date }) {
+export function AssetGroups({ list, endedList, skip, fmt, today }: { list: Asset[]; endedList: EndedItem[]; skip: Set<string>; fmt: Fmt; today: Date }) {
   const [x, setX] = useState<Assumptions>(loadSaved);
   const [picks, setPicks] = useState<Picks>(loadPicks);
   useEffect(() => {
@@ -52,14 +56,17 @@ export function AssetGroups({ shown, ended, skip, fmt, today }: { shown: Asset[]
       /* private mode: nothing saved */
     }
   }, [x, picks]);
-  const off = useMemo(() => new Set(picks.off ?? [...skip]), [picks.off, skip]);
+  const byRoom = picks.by === 'room';
+  const shown = useMemo(() => (byRoom ? list.map((a) => ({ ...a, group: a.room || 'No room' })) : list), [list, byRoom]);
+  const ended = useMemo(() => (byRoom ? endedList.map((e) => ({ ...e, group: e.room || 'No room' })) : endedList), [endedList, byRoom]);
+  const off = useMemo(() => new Set(byRoom ? picks.offRooms : picks.off ?? [...skip]), [byRoom, picks.offRooms, picks.off, skip]);
   const allGroups = useMemo(() => [...new Set(shown.map((a) => a.group))].sort((a, b) => a.localeCompare(b)), [shown]);
   const items = useMemo(() => shown.filter((a) => !off.has(a.group.toLowerCase())), [shown, off]);
   const toggle = (g: string) => {
     const next = new Set(off);
     if (next.has(g.toLowerCase())) next.delete(g.toLowerCase());
     else next.add(g.toLowerCase());
-    setPicks({ ...picks, off: [...next] });
+    setPicks(byRoom ? { ...picks, offRooms: [...next] } : { ...picks, off: [...next] });
   };
   const thisYear = today.getUTCFullYear();
   const oldest = firstYear(shown, today);
@@ -74,6 +81,13 @@ export function AssetGroups({ shown, ended, skip, fmt, today }: { shown: Asset[]
     return (
       <section className="card">
         <h2>Groups: value and replacing</h2>
+        <div className="select">
+          <span>Group by</span>
+          <div className="segmented" role="group" aria-label="Group by">
+            <button aria-pressed={!byRoom} onClick={() => setPicks({ ...picks, by: 'kind' })}>Kind of thing</button>
+            <button aria-pressed={byRoom} onClick={() => setPicks({ ...picks, by: 'room' })}>Room</button>
+          </div>
+        </div>
         <div className="chips" role="group" aria-label="Groups counted">
           {allGroups.map((g) => (
             <label key={g} className="chip"><input type="checkbox" checked={false} onChange={() => toggle(g)} /> {g}</label>
@@ -99,9 +113,16 @@ export function AssetGroups({ shown, ended, skip, fmt, today }: { shown: Asset[]
       <section className="card">
         <h2>Groups: value and replacing</h2>
         <p className="muted small">
-          Related things grouped together (kitchen appliances, computers, furniture…), from a Category column if your list has one, else from words in each item's name.
+          Related things grouped together (kitchen appliances, computers, furniture…), from a Category column if your list has one, else from the item's name, then its room. Or group by room alone.
           Untick groups that don't lose value or that you won't replace.
         </p>
+        <div className="select">
+          <span>Group by</span>
+          <div className="segmented" role="group" aria-label="Group by">
+            <button aria-pressed={!byRoom} onClick={() => setPicks({ ...picks, by: 'kind' })}>Kind of thing</button>
+            <button aria-pressed={byRoom} onClick={() => setPicks({ ...picks, by: 'room' })}>Room</button>
+          </div>
+        </div>
         <div className="chips" role="group" aria-label="Groups counted">
           {allGroups.map((g) => (
             <label key={g} className={`chip${off.has(g.toLowerCase()) ? '' : ' on'}`}>

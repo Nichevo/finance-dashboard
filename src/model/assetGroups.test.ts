@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseConfig } from '../config/appConfig';
 import { purchasesTab, sampleSheet } from '../sample/sampleSheet';
 import {
-  ASSET_DEFS, costNow, firstYear, groupLives, groupOf, groupRules, groupSummaries, itemValueAt, lifeOf, replacements, replacementsByYear,
+  ASSET_DEFS, costNow, firstYear, groupLives, groupOf, groupRules, roomRules, groupSummaries, itemValueAt, lifeOf, replacements, replacementsByYear,
   sinkingFund, skippedGroups, valueCurves, valueShare,
 } from './assetGroups';
 import type { Asset } from './extras';
@@ -32,8 +32,20 @@ describe('asset groups', () => {
     expect(groupOf('Fan/Heater/Purifier', rules)).toBe('Heating & air');
     expect(groupOf('Air purifier', rules)).toBe('Heating & air');
     expect(groupOf('Office Chair', rules)).toBe('Furniture');
+    expect(groupOf('Tablet - 10 inch', rules)).toBe('Computers & IT');
     expect(groupOf('Car', rules)).toBe('Vehicles');
     expect(groupOf('Mystery box', rules)).toBe('Other');
+  });
+
+  it('falls back to the room when the name matches nothing', () => {
+    const rooms = roomRules(cfg);
+    expect(groupOf('Mystery box', rules, 'Kitchen', rooms)).toBe('Kitchen appliances');
+    expect(groupOf('Mystery box', rules, 'Auto', rooms)).toBe('Vehicles');
+    expect(groupOf('Mystery box', rules, 'Attic', rooms)).toBe('Other');
+    // The name wins over the room.
+    expect(groupOf('Fan', rules, 'Living Room', rooms)).toBe('Heating & air');
+    const own = roomRules(withSettings(['asset_room_groups', 'Extras=Phones & wearables']));
+    expect(groupOf('Gadget', rules, 'Extras', own)).toBe('Phones & wearables');
   });
 
   it('lets the settings add groups and change default lives', () => {
@@ -57,7 +69,7 @@ describe('asset groups', () => {
   it('works out how long past things lasted', () => {
     const ended = readEndedAssets(purchasesTab(), cfg);
     expect(ended).toHaveLength(1);
-    expect(ended[0].group).toBe('Laundry & cleaning');
+    expect(ended[0]).toMatchObject({ group: 'Laundry & cleaning', room: 'Laundry' });
     expect(ended[0].lasted).toBeCloseTo((Date.UTC(2020, 4, 20) - Date.UTC(2012, 2, 1)) / (365.25 * 864e5), 6);
   });
 });

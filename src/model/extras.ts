@@ -12,7 +12,7 @@ import type { Ledger } from '../data/ledger';
 import { fromMonthIndex, monthIndex, monthRows, parseMonthLabel } from '../data/ledger';
 import { toNumber } from '../data/types';
 import type { EndedItem } from './assetGroups';
-import { groupLives, groupOf, groupRules, lifeOf } from './assetGroups';
+import { groupLives, groupOf, groupRules, lifeOf, roomRules } from './assetGroups';
 import { evalFormula } from './formula';
 import type { Plan } from './future';
 import type { RefRow, Reference } from './reference';
@@ -99,12 +99,13 @@ function assetRows(grid: Grid | undefined, cfg: AppConfig): AssetRow[] {
   const get = (r: string[], k: string) => (c[k] >= 0 ? (r[c[k]] ?? '').trim() : '');
   const goneWords = /died|replaced|sold|gone|given|broken|dead/i;
   const rules = groupRules(cfg);
+  const rooms = roomRules(cfg);
   const lives = groupLives(cfg);
   const out: AssetRow[] = [];
   for (const r of grid.slice(hi + 1)) {
     const item = get(r, 'item');
     if (!item || item.toLowerCase() === map.item.toLowerCase()) continue;
-    const group = get(r, 'group') || groupOf(item, rules);
+    const group = get(r, 'group') || groupOf(item, rules, get(r, 'room'), rooms);
     const given = toNumber(get(r, 'life'));
     const lifeGuessed = !(Number.isFinite(given) && given > 0);
     const replace = toNumber(get(r, 'replace'));
@@ -156,7 +157,7 @@ export function readEndedAssets(grid: Grid | undefined, cfg: AppConfig): EndedIt
   for (const r of assetRows(grid, cfg)) {
     if (!r.gone) continue;
     const lasted = Number.isFinite(r.ended) && Number.isFinite(r.bought) ? (r.ended - r.bought) / YEAR_MS : r.years;
-    if (Number.isFinite(lasted) && lasted > 0) out.push({ group: r.group, lasted, life: r.lifeGuessed ? NaN : r.life });
+    if (Number.isFinite(lasted) && lasted > 0) out.push({ group: r.group, room: r.room, lasted, life: r.lifeGuessed ? NaN : r.life });
   }
   return out;
 }

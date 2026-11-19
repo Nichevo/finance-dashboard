@@ -118,7 +118,7 @@ export function AssetsPage({ ledger, fmt }: { ledger: Ledger; fmt: Fmt }) {
           </label>
         </div>
       </section>
-      <AssetGroups shown={list} ended={ended} skip={skip} fmt={fmt} today={today} />
+      <AssetGroups list={list} endedList={ended} skip={skip} fmt={fmt} today={today} />
       <section className="card">
         <h2>Totals by room</h2>
         {filtered && <p className="muted small">For the {list.length} of {items.length} items shown.</p>}

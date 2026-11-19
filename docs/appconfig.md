@@ -66,6 +66,7 @@ Key and Value.
 | `asset_due_share` | Share of expected life at which an item counts as due | 0.9 |
 | `asset_groups` | More → Home assets: your own groups, checked before the built-in ones, as `Group=word, word; …` (a word matches the start of a word in the item's name), e.g. `Bikes=bike, helmet; Camping=tent` | built-in: Property, Vehicles, Furniture, Phones & wearables, Personal care, Computers & IT, TV & audio, Kitchen appliances, Laundry & cleaning, Heating & air, Garden & tools, Fitness, Other |
 | `asset_life` | Usual life in years for a group, used when an item has no Expected Life, e.g. `Computers & IT=4; Bikes=6` | Property 50, Vehicles 12, Furniture 15, Phones & wearables 3, Personal care 5, Computers & IT 5, TV & audio 8, Kitchen appliances 8, Laundry & cleaning 10, Heating & air 12, Garden & tools 8, Fitness 10, Other 8 |
+| `asset_room_groups` | Group for things whose name matches no group, by room, e.g. `Extras=Phones & wearables; Garage=Fitness` | Kitchen → Kitchen appliances, Laundry → Laundry & cleaning, Auto → Vehicles, Garden/Garage/Outside/Deck → Garden & tools, Office → Computers & IT, Bathroom → Personal care, Bedroom/Living/Dining/Hallway → Furniture |
 | `asset_skip_groups` | Comma list of groups left out of the group value curves and replacement plan until changed on a device (set it blank to count everything) | Property |
 | `partner_label`, `partner_ref_group` | More → partner section: its name, and the reference Group shown in it | `Partner`, the label |
 | `partner_from` | Month two people start being modelled, e.g. `Sep/2027` (else reference `partner_from`) | none |
@@ -206,7 +207,8 @@ A block of cells the Investments screen reads from another workbook.
   `assets` (More → Home assets): your list of things owned, one row each, found by the Item header.
   Paid gives a straight-line value now and depreciation a year; Replacement Cost (else Market Price) gives the cost to replace.
   The page filters by room, search text and wear, sorts several ways, and totals each room.
-  Groups (a `Category` column, header set with `asset_columns` key `group`, else words in the item's name)
+  Groups (a `Category` column, header set with `asset_columns` key `group`, else words in the item's name, then its room;
+  or switch the page to group by room alone)
   get value curves over time and a replacement plan: when each thing is due and its cost with a yearly price rise.
   Groups can be ticked on or off and the chart's start year picked on each device.
   `spend_track` (Spending → Against budget): one row per month, the month in the first column,
