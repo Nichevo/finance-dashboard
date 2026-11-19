@@ -96,6 +96,10 @@ export function distanceHistory(t: Table): { dates: string[]; lines: { label: st
 
 export interface Company {
   name: string;
+  /** From an optional Ticker (or Symbol) column, for the drill-down. */
+  ticker: string;
+  sector: string;
+  country: string;
   detail: string;
   total: number;
   share: number;
@@ -109,8 +113,9 @@ export function readTopCompanies(t: Table): Company[] {
     return i >= 0 ? i : fb;
   };
   const ti = find(/^total/i, n - 3), si = find(/% of all/i, n - 2);
+  const tk = t.head.findIndex((h) => /^(ticker|symbol)$/i.test(h));
   return t.rows
-    .map((r) => ({ name: r[0], detail: [r[1], r[2]].filter(Boolean).join(' · '), total: num(r[ti]), share: num(r[si]) }))
+    .map((r) => ({ name: r[0], ticker: tk >= 0 ? (r[tk] ?? '').trim() : '', sector: r[1] ?? '', country: r[2] ?? '', detail: [r[1], r[2]].filter(Boolean).join(' · '), total: num(r[ti]), share: num(r[si]) }))
     .filter((c) => c.name && Number.isFinite(c.share))
     .sort((a, b) => b.share - a.share);
 }

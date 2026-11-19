@@ -178,7 +178,7 @@ A block of cells the Investments screen reads from another workbook.
   Optional, each adds a section: `snapshots` (one row per holdings snapshot: date first, then
   any measures; columns with "distance" in the name are drawn over time, "Notes" is shown as text),
   `fundupdates` (quarterly fund figures, date first; see `idx_check_columns`), `topcos`
-  (company, sector, country, …, a `Total…` column and a `% of all…` column), `fundmixes`
+  (company, sector, country, …, a `Total…` column, a `% of all…` column and optionally a `Ticker` column used by the company drill-down), `fundmixes`
   (Fund, Platform, Fee, Tax, Shares %, Source, then one column per gap category, named exactly
   as in `gaps`), `hedgechoices` (shown as a table), `hedgeinputs` (key, value, label, source)
   and `hedgeplan` (risk, kind, text; kinds with "protect" or "expos" in them get a coloured edge).

@@ -1,5 +1,6 @@
 /** Investments, part 2: index check, year by year, concentration, fund fit, currency and hedges. */
 import { useMemo, useState } from 'react';
+import { CompanyDetail } from './CompanyDetail';
 import type { AppConfig } from '../config/appConfig';
 import { toNumber } from '../data/types';
 import type { Fmt } from '../format';
@@ -61,6 +62,8 @@ export function Concentration({ snapshots, topcos, fmt }: { snapshots?: Grid; to
   const snapT = useMemo(() => readTable(snapshots), [snapshots]);
   const snap = latestSnapshot(snapT);
   const cos = useMemo(() => readTopCompanies(readTable(topcos)), [topcos]);
+  const [open, setOpen] = useState<string | null>(null);
+  const picked = cos.find((c) => c.name === open) ?? null;
   if (!snap && !cos.length) return null;
   const maxShare = Math.max(...cos.map((c) => c.share), 1e-9);
   const cards = snap?.measures.filter((m) => !/distance/i.test(m.label)) ?? [];
@@ -89,13 +92,17 @@ export function Concentration({ snapshots, topcos, fmt }: { snapshots?: Grid; to
           <ul className="bars-list">
             {cos.map((c) => (
               <li key={c.name}>
-                <span className="name">{c.name}<small>{c.detail}</small></span>
+                <button className="name link-button" aria-expanded={open === c.name} onClick={() => {
+                  setOpen(open === c.name ? null : c.name);
+                  if (open !== c.name) setTimeout(() => document.getElementById('company-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+                }}>{c.name}<small>{c.detail}</small></button>
                 <Bar value={c.share} max={maxShare} />
                 <span className="num">{p1(c.share)}<small className="muted"> {Number.isFinite(c.total) ? fmt.money(c.total) : ''}</small></span>
               </li>
             ))}
           </ul>
-          <p className="muted small">Top {cos.length} together: {p1(cos.reduce((s, c) => s + c.share, 0))} of all investments, through funds and direct shares.</p>
+          <p className="muted small">Top {cos.length} together: {p1(cos.reduce((s, c) => s + c.share, 0))} of all investments, through funds and direct shares. Tap a company for what it does, its revenue and profit over the years, and its annual reports.</p>
+          {picked && <CompanyDetail company={picked} fmt={fmt} onClose={() => setOpen(null)} />}
         </>
       )}
       {snapT.rows.length > 1 && (
