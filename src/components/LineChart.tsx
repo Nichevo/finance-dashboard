@@ -10,7 +10,7 @@ export interface Line {
 }
 
 /** A small dependency-free line chart, drawn at its real width so text stays readable. */
-export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick, defaultAt }: {
+export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick, defaultAt, futureFrom }: {
   dates: string[];
   lines: Line[];
   fmtY: (n: number) => string;
@@ -25,6 +25,8 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   xTick?: (d: string) => string;
   /** Index the legend shows when not hovering (default the last). */
   defaultAt?: number;
+  /** Index from which every line is a projection: drawn dashed after it, with a "Now" marker. */
+  futureFrom?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(360);
@@ -69,9 +71,19 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
         ))}
         {zero != null && <line x1={padL} x2={W - padR} y1={y(zero)} y2={y(zero)} style={{ stroke: 'var(--muted)', strokeDasharray: '2 3' }} />}
         {years.map(([yr, i]) => <text key={yr} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : 'middle'} className="axis">{yr}</text>)}
-        {lines.map((l) => (
-          <path key={l.key} d={path(l.values)} style={{ fill: 'none', stroke: l.colour, strokeWidth: l.bold ? 2.5 : 1.6, strokeDasharray: l.dashed ? '5 4' : undefined }} />
-        ))}
+        {futureFrom != null && futureFrom > 0 && <line x1={x(futureFrom)} x2={x(futureFrom)} y1={padT} y2={H - padB} style={{ stroke: 'var(--grid)', strokeDasharray: '2 3' }} />}
+        {lines.map((l) => {
+          const style = { fill: 'none', stroke: l.colour, strokeWidth: l.bold ? 2.5 : 1.6 };
+          if (futureFrom == null) return <path key={l.key} d={path(l.values)} style={{ ...style, strokeDasharray: l.dashed ? '5 4' : undefined }} />;
+          const past = l.values.map((v, i) => (i <= futureFrom ? v : NaN));
+          const ahead = l.values.map((v, i) => (i >= futureFrom ? v : NaN));
+          return (
+            <g key={l.key}>
+              <path d={path(past)} style={style} />
+              <path d={path(ahead)} style={{ ...style, strokeDasharray: '5 4' }} />
+            </g>
+          );
+        })}
         {hover != null && <line x1={x(at)} x2={x(at)} y1={padT} y2={H - padB} style={{ stroke: 'var(--muted)' }} />}
       </svg>
       <div className="legend">

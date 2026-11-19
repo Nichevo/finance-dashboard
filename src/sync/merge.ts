@@ -17,6 +17,8 @@ export const SYNCED_KEYS = [
   'dashboard.jobloss.v1',
   'dashboard.csp.whatif.v1',
   'dashboard.afford.v1',
+  'dashboard.assets.whatif.v1',
+  'dashboard.assets.groups.v1',
 ] as const;
 
 export type Store = Record<string, string | null>;
