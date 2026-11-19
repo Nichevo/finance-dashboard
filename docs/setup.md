@@ -66,8 +66,10 @@ The app syncs when it opens, when you come back to it, and when you switch away.
 
 ## 6. Company drill-down (about 1 minute)
 
-Investments → Concentration → tap a company shows what it does, its revenue and profit over the years
-and links to its annual reports. Figures come from the SEC (US-listed companies and others that file
+Investments → Companies → tap a company shows what it does, its revenue and profit over the years,
+simple checks, what changed in the latest year, recent announcements and news, and links to its annual
+reports. Which companies appear is up to you: see `company_top_count`, `company_platforms` and the
+`watchlist` dataset in `docs/appconfig.md`. Figures come from the SEC (US-listed companies and others that file
 there), through the site's own `/api/sec` function. In Cloudflare Pages → Settings → Environment
 variables, add `SEC_USER_AGENT` = a name and contact email, e.g. `Home dashboard you@example.com`
 (the SEC asks every caller for one), then retry the latest deployment. Add a `Ticker` column to the

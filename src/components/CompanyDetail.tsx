@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { SecCompany, WikiSummary } from '../data/companyData';
-import { secCompany, wikiSummary } from '../data/companyData';
+import { news, secCompany, wikiSummary } from '../data/companyData';
 import type { Fmt } from '../format';
-import { checks } from '../model/company';
-import type { Company } from '../model/portfolio';
+import type { CheckArea } from '../model/company';
+import { checks, companyChecks, latestChanges } from '../model/company';
+import type { NewsItem } from '../model/news';
+import type { ResearchCompany } from '../model/watchlist';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
@@ -32,11 +34,14 @@ function big(n: number | undefined, cur: string): string {
 const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 
 /** Deeper information on one of the biggest company exposures. */
-export function CompanyDetail({ company, fmt, onClose }: { company: Company; fmt: Fmt; onClose: () => void }) {
+export function CompanyDetail({ company, fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note'>; fmt: Fmt; onClose: () => void }) {
   const sec = useLoad<SecCompany | null>(() => secCompany(company.name, company.ticker), `${company.name}|${company.ticker}`);
   const secName = sec.state === 'done' && sec.value ? sec.value.profile.name : '';
   const wiki = useLoad<WikiSummary | null>(() => wikiSummary(company.name), company.name);
   const q = encodeURIComponent(company.ticker || company.name);
+  const headlines = useLoad<NewsItem[]>(() => news(company.name), `news:${company.name}`);
+  const nz = /^(nz|new zealand)$/i.test(company.country ?? '') || /\.NZ$/i.test(company.ticker);
+  const nzCode = company.ticker.replace(/\.NZ$/i, '').toUpperCase();
 
   return (
     <section className="card company" id="company-detail">
@@ -46,7 +51,8 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Company; fmt
       </div>
       <p className="muted small">
         {[company.sector, company.country, sec.state === 'done' && sec.value ? sec.value.entry.ticker : company.ticker].filter(Boolean).join(' · ')}
-        {' · '}Your exposure: {fmt.pct(company.share)}{Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}
+        {company.note ? ` · ${company.note}` : ''}
+        {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
 
       <h3>What they do</h3>
@@ -71,6 +77,38 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Company; fmt
       )}
       {sec.state === 'done' && sec.value && <Figures c={sec.value} />}
 
+      {sec.state === 'done' && sec.value && <Checks c={sec.value} />}
+
+      <h3>Recent announcements</h3>
+      {sec.state === 'done' && sec.value?.profile.announcements.length ? (
+        <ul className="changes">
+          {sec.value.profile.announcements.map((a) => (
+            <li key={a.url}>
+              <div><a href={a.url} target="_blank" rel="noreferrer"><strong>{a.about}</strong></a><span className="muted small">{a.form} filed {a.filed}</span></div>
+            </li>
+          ))}
+        </ul>
+      ) : sec.state === 'loading' ? <p className="muted small">Loading…</p> : (
+        <p className="muted small">
+          {nz && nzCode
+            ? <>See its <a href={`https://www.nzx.com/companies/${nzCode}/announcements`} target="_blank" rel="noreferrer">NZX announcements</a>.</>
+            : nz ? <>Add its NZX code in a <code>Ticker</code> column (e.g. ABC.NZ) for a link to its NZX announcements.</> : 'None from the SEC.'}
+        </p>
+      )}
+
+      <h3>In the news</h3>
+      {headlines.state === 'loading' && <p className="muted small">Loading…</p>}
+      {headlines.state === 'error' && <p className="muted small">{headlines.message}</p>}
+      {headlines.state === 'done' && (headlines.value.length ? (
+        <ul className="changes">
+          {headlines.value.map((n) => (
+            <li key={n.link}>
+              <div><a href={n.link} target="_blank" rel="noreferrer">{n.title}</a><span className="muted small">{[n.source, n.date].filter(Boolean).join(' · ')}</span></div>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted small">No recent headlines found.</p>)}
+
       <h3>Annual reports and more</h3>
       <ul className="link-list small">
         {sec.state === 'done' && sec.value?.profile.annual.map((f) => (
@@ -79,6 +117,7 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Company; fmt
         {sec.state === 'done' && sec.value && <li><a href={sec.value.profile.filingsUrl} target="_blank" rel="noreferrer">All annual reports on the SEC site</a></li>}
         {sec.state === 'done' && sec.value?.profile.website && <li><a href={sec.value.profile.website.startsWith('http') ? sec.value.profile.website : `https://${sec.value.profile.website}`} target="_blank" rel="noreferrer">Company website</a></li>}
         <li><a href={`https://www.google.com/search?q=${encodeURIComponent(`simply wall st ${company.ticker || secName || company.name}`)}`} target="_blank" rel="noreferrer">Simply Wall St analysis (search)</a></li>
+        {nz && nzCode && <li><a href={`https://www.nzx.com/instruments/${nzCode}`} target="_blank" rel="noreferrer">NZX page (price, reports, announcements)</a></li>}
         <li><a href={`https://www.google.com/finance?q=${q}`} target="_blank" rel="noreferrer">Share price (Google Finance)</a></li>
         <li><a href={`https://www.google.com/search?q=${encodeURIComponent(`${secName || company.name} investor relations annual report`)}`} target="_blank" rel="noreferrer">Investor relations and annual report (search)</a></li>
       </ul>
@@ -136,6 +175,51 @@ function Figures({ c }: { c: SecCompany }) {
         From annual reports filed with the SEC ({c.profile.industry || 'industry not given'}), by the calendar year each financial year ends in, in {cur}.
         {k.lossYears > 0 ? ` Made a loss in ${k.lossYears} of these ${ys.length} years.` : ` Profitable in all ${ys.length} years shown.`}
       </p>
+    </>
+  );
+}
+
+const AREAS: [CheckArea, string][] = [['past', 'Past performance'], ['health', 'Financial health'], ['dividends', 'Dividends']];
+
+/** What changed in the latest annual report, and simple yes/no checks from past figures. */
+function Checks({ c }: { c: SecCompany }) {
+  const list = companyChecks(c.financials);
+  const ch = latestChanges(c.financials);
+  if (!list.length && !ch) return null;
+  return (
+    <>
+      {ch && ch.changes.length > 0 && (
+        <>
+          <h3>What changed in {ch.year}</h3>
+          <ul className="changes">
+            {ch.changes.map((x) => (
+              <li key={x.label}><div><strong>{x.label}</strong></div><span className={`delta ${x.good == null ? 'neutral' : x.good ? 'good' : 'bad'}`}>{x.text}</span></li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>Checks</h3>
+      <div className="check-areas">
+        {AREAS.map(([area, label]) => {
+          const cs = list.filter((x) => x.area === area);
+          if (!cs.length) return null;
+          const known = cs.filter((x) => x.pass != null);
+          return (
+            <div key={area}>
+              <h4>{label} <span className="muted small">{known.filter((x) => x.pass).length} of {known.length} pass</span></h4>
+              <ul className="checks">
+                {cs.map((x) => (
+                  <li key={x.label} className={x.pass == null ? 'na' : x.pass ? 'pass' : 'fail'}>
+                    <i aria-hidden="true">{x.pass == null ? '–' : x.pass ? '✓' : '✗'}</i>
+                    <span>{x.label}<small>{x.detail}</small></span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted small">Rules of thumb from past annual figures only, without share prices or forecasts. A fail is a prompt to look closer, not a verdict.</p>
     </>
   );
 }
