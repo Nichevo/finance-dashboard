@@ -50,7 +50,11 @@ export async function onRequestGet(context) {
       headers: { 'User-Agent': ua, Accept: 'application/json', 'Accept-Encoding': 'gzip, deflate' },
       cf: { cacheTtlByStatus: SEC_CACHE, cacheEverything: true },
     });
-    if (!r.ok) return text(`The SEC answered ${r.status} for ${new URL(target).pathname}.`, r.status, `sec-${r.status}`);
+    if (!r.ok) {
+      // Say which address failed and what the SEC's page says (e.g. "Undeclared Automated Tool"), as plain text.
+      const page = (await r.text().catch(() => '')).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+      return text(`The SEC answered ${r.status} for ${new URL(target).host}${new URL(target).pathname}${page ? `: "${page}"` : ''}`, r.status, `sec-${r.status}`);
+    }
     return new Response(r.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=86400' } });
   } catch (e) {
     return text(`Couldn't reach the SEC: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), 502, 'sec-unreachable');
