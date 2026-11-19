@@ -14,6 +14,11 @@ export interface SheetData {
   /** When this copy was read from the sheet (ISO time). */
   loadedAt: string;
   config: AppConfig;
+  /**
+   * The AppConfig tab as read, so an offline copy can be re-read with a newer
+   * version of the app's rules instead of being thrown away after an update.
+   */
+  configGrid?: string[][];
   /** Field key -> that column's cells; index 0 is sheet row 1. */
   columns: Record<string, string[]>;
   /** Field key -> where it was found, such as 'Plan'!F (shown in sheet health). */
@@ -83,7 +88,7 @@ export async function loadSheet(source: SheetSource, now: () => Date = () => new
     found[l.key] = `${quoteTab(l.tab)}!${l.col}`;
   });
   const datasets = await loadDatasets(source, config, missing, open);
-  return { loadedAt: now().toISOString(), config, columns, found, missing, datasets };
+  return { loadedAt: now().toISOString(), config, configGrid: cfgGrid, columns, found, missing, datasets };
 }
 
 async function loadDatasets(main: SheetSource, config: AppConfig, missing: SheetData['missing'], open?: OpenWorkbook) {

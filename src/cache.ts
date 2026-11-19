@@ -3,6 +3,7 @@
  * app opens without a connection. Settings → "Clear offline data" removes it.
  * Nothing here is ever sent anywhere.
  */
+import { parseConfig } from './config/appConfig';
 import type { SheetData } from './data/load';
 
 const DB = 'dashboard-offline';
@@ -43,10 +44,28 @@ export interface Cached {
   data: SheetData;
 }
 
-export async function readCache(sheetId: string): Promise<SheetData | null> {
+export interface Copy {
+  data: SheetData;
+  /** Saved by an earlier version of the app: shown, and read again at the next quiet chance. */
+  olderVersion: boolean;
+}
+
+/**
+ * Picks up a saved copy. A copy from an earlier app version is kept: its
+ * settings tab is parsed again with the current rules, so updating the app
+ * never throws the copy away (and so never forces a Google sign-in). Only very
+ * old copies saved without the raw settings tab are dropped.
+ */
+export function reviveCopy(c: Cached | undefined, sheetId: string, build: string = BUILD): Copy | null {
+  if (!c || c.sheetId !== sheetId) return null;
+  if (c.build === build) return { data: c.data, olderVersion: false };
+  if (!c.data.configGrid) return null;
+  return { data: { ...c.data, config: parseConfig(c.data.configGrid) }, olderVersion: true };
+}
+
+export async function readCache(sheetId: string): Promise<Copy | null> {
   try {
-    const c = await run<Cached | undefined>('readonly', (s) => s.get(KEY));
-    return c && c.sheetId === sheetId && c.build === BUILD ? c.data : null;
+    return reviveCopy(await run<Cached | undefined>('readonly', (s) => s.get(KEY)), sheetId);
   } catch {
     return null;
   }

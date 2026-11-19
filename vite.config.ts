@@ -4,12 +4,14 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   // Changes with every build, so an offline copy saved by an older version of
-  // the app (whose settings-tab parsing may differ) is dropped, not shown.
+  // the app has its settings tab parsed again with the current rules.
   define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // A new version waits for a tap on "Update" (see src/appUpdate.ts)
+      // instead of reloading the app by itself mid-use.
+      registerType: 'prompt',
       // Cloudflare Access sits in front of the site, so the manifest request
       // must carry the Access cookie.
       useCredentials: true,
