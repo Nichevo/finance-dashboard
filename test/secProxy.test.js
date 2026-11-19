@@ -9,6 +9,7 @@ describe('SEC pass-through', () => {
     expect(secAgent(' Home dashboard me@example.com ')).toBe('Home dashboard me@example.com');
     expect(secAgent('Personal finance dashboard')).toBeNull();
     expect(secAgent(undefined)).toBeNull();
+    expect(secAgent('Home dashboard\nme@example.com')).toBe('Home dashboard me@example.com');
     expect(secAgent('\u201CHome dashboard m\u0101 me@example.com\u201D')).toBe('Home dashboard m me@example.com');
     expect(SEC_CACHE['400-599']).toBe(0);
     for (const bad of ['', 'facts/CIK12', 'submissions/../../x', 'https://evil.example', 'facts/CIK0000002222/x']) expect(secUrl(bad)).toBeNull();

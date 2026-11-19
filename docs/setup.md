@@ -75,6 +75,8 @@ variables, add `SEC_USER_AGENT` = a name and contact email, e.g. `Home dashboard
 (the SEC asks every caller for one), then retry the latest deployment. Add a `Ticker` column to the
 top-companies tab (e.g. `NVDA`) to match companies exactly; otherwise the name is matched.
 
+The SEC refuses requests for its company list from Cloudflare's shared servers, so the build saves a
+copy of that list (`scripts/sec-tickers.mjs`, using the same variable) and the app reads that instead.
 The variable only reaches the site after a new deployment: after adding or changing it, go to
 Deployments → the latest production deployment → ⋯ → Retry deployment. If it is missing or has no
 email address, the drill-down says so instead of showing figures; a 403 means the SEC refused the
