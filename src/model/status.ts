@@ -81,6 +81,45 @@ export function taskDue(t: TaskDef, p: Period): boolean {
   return t.months.includes(p.month);
 }
 
+const daysIn = (p: Period) => new Date(p.year, p.month, 0).getDate();
+
+/** The date a reminder with a day falls due in a period (the 31st means the last day in short months). */
+export function taskDate(t: TaskDef, p: Period): Date {
+  return new Date(p.year, p.month - 1, Math.min(t.day ?? 1, daysIn(p)));
+}
+
+/**
+ * The period a reminder is open for today, or null when it isn't due now.
+ * Without a day: last month's figures, in the months it applies to.
+ * With a day (e.g. the 21st): the latest due date on or before today, so it stays
+ * open until ticked and moves on at the next due date.
+ */
+export function taskPeriod(t: TaskDef, today: Date): Period | null {
+  if (t.day == null) {
+    const due = duePeriod(today);
+    return taskDue(t, due) ? due : null;
+  }
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let i = monthIndex(today.getFullYear(), today.getMonth() + 1);
+  for (let n = 0; n < 13; n++, i--) {
+    const p = fromMonthIndex(i);
+    if (taskDue(t, p) && taskDate(t, p) <= start) return p;
+  }
+  return null;
+}
+
+/** The next due date after the open one, for reminders with a day. */
+export function nextTaskDate(t: TaskDef, today: Date): Date | null {
+  if (t.day == null) return null;
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let i = monthIndex(today.getFullYear(), today.getMonth() + 1);
+  for (let n = 0; n < 13; n++, i++) {
+    const p = fromMonthIndex(i);
+    if (taskDue(t, p) && taskDate(t, p) > start) return taskDate(t, p);
+  }
+  return null;
+}
+
 /** Key for remembering a ticked reminder on this device. */
 export const tickKey = (t: TaskDef, p: Period) => `${t.key}:${p.year}-${String(p.month).padStart(2, '0')}`;
 
@@ -177,11 +216,15 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Spending: subscriptions and bills', state: 'done', detail: 'Regular charges found in the bank data, price rises and ones that stopped.' },
   { title: 'Investments: mix against your target', state: 'done', detail: 'Drift from a target mix, what to buy or sell, and a Home alert.' },
   { title: 'Sync between devices', state: 'done', detail: 'Saved scenarios, ticks and what-if settings through a Dropbox app folder (optional).' },
+  { title: 'Investments: Returns, Holdings, Risk and Currency', state: 'done', detail: 'Each holding with its share and gain or loss, flags when one company, platform, sector or currency is too big, and reminders on a set day.' },
+  { title: 'PC helper for holdings updates', state: 'later', detail: 'Reads provider exports from a folder and updates the holdings workbook, history and snapshot.' },
 ];
 
 /** How many things are left to update this period (checks plus unticked reminders). */
 export function openCount(ledger: Ledger, today: Date, ticks: Record<string, boolean>): number {
-  const due = duePeriod(today);
   return updateChecks(ledger, today).filter((c) => c.level !== 'ok').length
-    + ledger.data.config.tasks.filter((t) => taskDue(t, due) && !ticks[tickKey(t, due)]).length;
+    + ledger.data.config.tasks.filter((t) => {
+      const p = taskPeriod(t, today);
+      return p && !ticks[tickKey(t, p)];
+    }).length;
 }

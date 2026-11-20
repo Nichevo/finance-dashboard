@@ -328,3 +328,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .checks li.na { color: var(--muted); }
 .checks li small { display: block; color: var(--muted); font-size: 12px; }
 .banner.update { color: var(--text, inherit); border-style: solid; border-color: var(--accent); }
+
+/* Investments → Holdings */
+.view-switch { margin: 4px 0 12px; }
+.hold-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.hold-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; gap: 10px; align-items: baseline; }
+.hold-name { min-width: 0; overflow-wrap: anywhere; }
+.hold-list small { display: block; font-size: 12px; margin-top: 2px; }
+.hold-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.more-link { background: none; border: none; color: var(--accent); font-weight: 600; padding: 4px 0; min-height: 0; }

@@ -189,10 +189,23 @@ export interface Holding {
   date: string;
   assetClass: string;
   currency: string;
+  /** Optional columns, found by their header (NaN or '' when the column isn't there or is blank). */
+  units?: number;
+  /** What you paid in total, in your currency. */
+  cost?: number;
+  /** Yearly fee as a fraction. */
+  fee?: number;
+  sector?: string;
+  region?: string;
 }
 
+/** The first six columns by position; Units, Cost, Fees, sector and region by their header. */
 export function readHoldings(grid: Grid | undefined): Holding[] {
   if (!grid?.length) return [];
+  const head = grid[0].map((h) => (h ?? '').trim());
+  const at = (re: RegExp) => head.findIndex((h, i) => i > 5 && re.test(h));
+  const ui = at(/^(units?|shares|quantity)\b/i), ci = at(/^cost\b/i), fi = at(/^fees?\b/i), si = at(/sector/i), ri = at(/region/i);
+  const opt = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
   return grid.slice(1)
     .map((r) => ({
       platform: (r[0] ?? '').trim(),
@@ -201,6 +214,14 @@ export function readHoldings(grid: Grid | undefined): Holding[] {
       date: (r[3] ?? '').trim(),
       assetClass: (r[4] ?? '').trim(),
       currency: (r[5] ?? '').trim(),
+      units: toNumber(opt(r, ui)),
+      cost: toNumber(opt(r, ci)),
+      fee: (() => {
+        const n = toNumber(opt(r, fi));
+        return n > 0.2 ? n / 100 : n; // "0.55" typed without a % sign
+      })(),
+      sector: opt(r, si),
+      region: opt(r, ri),
     }))
     .filter((h) => h.platform && Number.isFinite(h.value));
 }

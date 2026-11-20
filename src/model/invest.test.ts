@@ -59,10 +59,10 @@ describe('investments on the sample', () => {
   it('splits holdings and currency, and reads returns and gaps', async () => {
     const d = await load();
     const hs = readHoldings(d.datasets.holdings);
-    expect(hs).toHaveLength(9);
+    expect(hs).toHaveLength(13);
     const c = currencySplit(hs, d.config);
     expect(c.hedged).toBe(41000);
-    expect(c.unhedged).toBe(41000 + 25000 + 7000);
+    expect(c.unhedged).toBe(41000 + 25000 + 7000 + 2400 + 1500);
     const r = readReturns(d.datasets.returns12m);
     expect(r.rows[0].holding).toBe('US index fund');
     expect(r.note).toMatch(/benchmark/);
