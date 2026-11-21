@@ -10,6 +10,8 @@ import { toNumber } from '../data/types';
 import { modelCompare, spendVsIncome, targets } from './budget';
 import type { Plan } from './future';
 import { readHoldings, time } from './invest';
+import { exposures, flags, limitDefaults } from './holdings';
+import type { Assumptions } from './scenario';
 import type { JobContext } from './jobloss';
 import { grossAnnualPay, jobLossDefs, lockedNow, readInputs, safePoint } from './jobloss';
 import { balanceAt } from './home';
@@ -70,7 +72,7 @@ export function safeAges(ledger: Ledger, plan: Plan): SafeAges | null {
   return { none: safePoint(plan, a, cfg, ctx, 3, ages), part: safePoint(plan, a, cfg, ctx, 2, ages) };
 }
 
-export function homeAlerts(ledger: Ledger, today: Date, safe: SafeAges | null, seen: SafeAges | null): Alert[] {
+export function homeAlerts(ledger: Ledger, today: Date, safe: SafeAges | null, seen: SafeAges | null, limits?: Assumptions): Alert[] {
   const out: Alert[] = [];
   const ds = ledger.data.datasets ?? {};
   const cfg = ledger.data.config;
@@ -125,6 +127,17 @@ export function homeAlerts(ledger: Ledger, today: Date, safe: SafeAges | null, s
         tab: 'investments',
       });
     }
+  }
+
+  const over = flags(exposures(holdings, limits ?? limitDefaults(cfg), cfg));
+  if (over.length) {
+    const w = over[0];
+    out.push({
+      level: 'warn',
+      title: `${w.kind === 'company' ? w.name : `${w.name} (${w.kind})`} is ${pct(w.share)} of your investments, over your ${pct(w.limit)} limit`,
+      detail: over.length > 1 ? `${over.length - 1} more over the limit. See Investments → Risk.` : 'See Investments → Risk.',
+      tab: 'investments',
+    });
   }
 
   const d = drift(holdings, cfg);

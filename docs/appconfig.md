@@ -73,6 +73,9 @@ Key and Value.
 | `partner_food` | Formula for food, compared in the 12 months before and after `partner_from` | none |
 | `upcoming` | More → Coming up: comma list of `amount field \| note field \| label` | `oneoff \| oneoff_comment \| Planned` |
 | `holdings_stale_days` | Home: holdings older than this are flagged | 45 |
+| `limit_company` | Investments → Risk: flag one company (shares held directly) above this share of all investments; each device can change it with a slider | 10% |
+| `limit_group` | Investments → Risk: flag one platform, sector or foreign currency above this share | 25% |
+| `home_currency` | Your own currency, left out of the currency flags | NZD |
 | `returns_exclude` | Investments → your returns: comma list of balance keys left out (e.g. crypto) | none |
 | `payroll_balance` | Balance key that payroll retirement contributions go into (added to its money in for its own return) | none |
 | `payroll_contribution_rate` | Share of gross pay paid in by payroll, which the sheet counts as growth; overrides reference `ks_payroll_rate` | reference, else 0 |
@@ -166,7 +169,10 @@ A reminder shown on the Status screen (More → Status and checklist) in the mon
 
 - **Key**: a short id; **Label**: what to do, e.g. "Paste the card statement".
 - **Group**: `monthly`, `quarterly` (due in Jan, Apr, Jul and Oct) or `yearly`.
-- **Value**: for yearly tasks, the month(s) it is due, e.g. `Apr` or `4, 10`.
+- **Value**: for yearly tasks, the month(s) it is due, e.g. `Apr` or `4, 10`. Optionally the day of
+  the month it falls due: `21` (monthly or quarterly), `1st`, `Apr 1st`, `4, 10 day 15`. A reminder with
+  a day opens on that day and stays open until ticked; then it shows the next due date. Without a day,
+  a reminder is for last month's figures, as before.
 - **Notes**: optional extra detail.
 
 Ticks are kept on each device, per month. The Status screen also checks on its own whether
@@ -180,7 +186,10 @@ A block of cells the Investments screen reads from another workbook.
 - **Key**: which data it is: `series` (monthly index columns, first column the date),
   `funds` (growth of 100 per fund, same dates), `subjects` (picker list: id, label, group,
   method, show), `holdings` (platform, holding, value, value date, asset class, currency
-  exposure), `returns12m` (12-month return by holding; a last text-only row becomes the note)
+  exposure; then optional columns found by their header: `Units`, `Cost (NZD)` (what you paid in
+  total, for gain or loss), `Fees`, a header containing `sector` and one containing `region`. Write
+  the ticker in brackets in the holding's name, e.g. `Example Co (EXC) – 10 shares`, so lines for the
+  same company are added together), `returns12m` (12-month return by holding; a last text-only row becomes the note)
   or `gaps` (category, kind Sector/Region/Adjustment, your $, your %, market %, gap).
   Optional, each adds a section: `snapshots` (one row per holdings snapshot: date first, then
   any measures; columns with "distance" in the name are drawn over time, "Notes" is shown as text),

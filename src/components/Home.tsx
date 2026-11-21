@@ -3,6 +3,7 @@ import type { Ledger } from '../data/ledger';
 import type { Fmt } from '../format';
 import { change } from '../format';
 import { openCount } from '../model/status';
+import { loadLimits } from './HoldingsView';
 import { loadTicks } from '../ticks';
 import { homeSummary, monthName } from '../model/home';
 import { readPlan } from '../model/future';
@@ -50,7 +51,7 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
     const ref = readReference(ds.reference);
     const safe = plan ? safeAges(ledger, plan) : null;
     return {
-      alerts: homeAlerts(ledger, new Date(), safe, trackSafe(safe)),
+      alerts: homeAlerts(ledger, new Date(), safe, trackSafe(safe), loadLimits(ledger.data.config)),
       insights: worthALook(ledger, plan, ref),
       track: plan ? onTrack(ledger, plan) : null,
     };

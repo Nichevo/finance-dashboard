@@ -17,20 +17,29 @@ import type { Ledger } from '../data/ledger';
 import { readReference } from '../model/reference';
 import { investReturns } from '../model/returns';
 import { MyReturns } from './MyReturns';
+import { ConcentrationFlags, HoldingsTiles, LiveHoldings } from './HoldingsView';
 
 type Datasets = Record<string, string[][] | undefined>;
-const JUMPS: { id: string; label: string; show: (ds: Datasets, cfg: SheetData['config']) => boolean }[] = [
-  { id: 'inv-yours', label: 'Your returns', show: () => true },
-  { id: 'inv-compare', label: 'Compare', show: (ds) => !!ds.subjects },
-  { id: 'inv-index', label: 'Index check', show: (ds, cfg) => !!ds.fundupdates && !!cfg.settings.idx_check_columns },
-  { id: 'inv-steps', label: 'The gap', show: (_, cfg) => cfg.gapSteps.length > 0 },
-  { id: 'inv-returns', label: '12 months', show: (ds) => !!ds.returns12m },
-  { id: 'inv-holdings', label: 'Holdings', show: (ds) => !!ds.holdings },
-  { id: 'inv-concentration', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
-  { id: 'inv-companies', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
-  { id: 'inv-gaps', label: 'World gaps', show: (ds) => !!ds.gaps },
-  { id: 'inv-currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
-  { id: 'inv-hedges', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
+type View = 'returns' | 'holdings' | 'risk' | 'currency';
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'returns', label: 'Returns' }, { id: 'holdings', label: 'Holdings' }, { id: 'risk', label: 'Risk' }, { id: 'currency', label: 'Currency' },
+];
+const VIEW_KEY = 'fd.invest.view';
+const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: SheetData['config']) => boolean }[] = [
+  { id: 'inv-yours', view: 'returns', label: 'Your returns', show: () => true },
+  { id: 'inv-compare', view: 'returns', label: 'Compare', show: (ds) => !!ds.subjects },
+  { id: 'inv-index', view: 'returns', label: 'Index check', show: (ds, cfg) => !!ds.fundupdates && !!cfg.settings.idx_check_columns },
+  { id: 'inv-steps', view: 'returns', label: 'The gap', show: (_, cfg) => cfg.gapSteps.length > 0 },
+  { id: 'inv-returns', view: 'returns', label: '12 months', show: (ds) => !!ds.returns12m },
+  { id: 'inv-live', view: 'holdings', label: 'Each holding', show: (ds) => !!ds.holdings },
+  { id: 'inv-holdings', view: 'holdings', label: 'By platform', show: (ds) => !!ds.holdings },
+  { id: 'inv-mix', view: 'holdings', label: 'Target mix', show: (ds, cfg) => !!ds.holdings && !!cfg.settings.target_mix },
+  { id: 'inv-flags', view: 'risk', label: 'Flags', show: (ds) => !!ds.holdings },
+  { id: 'inv-concentration', view: 'risk', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
+  { id: 'inv-companies', view: 'risk', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
+  { id: 'inv-gaps', view: 'risk', label: 'World gaps', show: (ds) => !!ds.gaps },
+  { id: 'inv-currency', view: 'currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
+  { id: 'inv-hedges', view: 'currency', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
 ];
 
 export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Ledger; fmt: Fmt }) {
@@ -45,6 +54,23 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
   const nameOf = (k: string) => cfg.benchmarks.find((b) => b.key === k)?.label ?? subjects.find((s) => s.id === k)?.label ?? k;
   const holdings = useMemo(() => readHoldings(ds.holdings), [ds.holdings]);
   const steps = useMemo(() => gapSteps(cfg, series), [cfg, series]);
+  const [view, setView] = useState<View>(() => {
+    try {
+      const v = localStorage.getItem(VIEW_KEY);
+      return VIEWS.some((x) => x.id === v) ? (v as View) : 'returns';
+    } catch {
+      return 'returns';
+    }
+  });
+  const pick = (v: View) => {
+    setView(v);
+    window.scrollTo(0, 0);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* private mode */
+    }
+  };
 
   if (!cfg.datasets.length && !mine) {
     return (
@@ -66,46 +92,86 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
     <div className="screen">
       <h1>Investments</h1>
       {missing.length > 0 && <p className="warn small">Couldn't read: {missing.map((m) => `${m.key} (${m.reason})`).join('; ')}.</p>}
-      {steps && start && (
-        <p className="lead">
-          {nameOf(steps.to.key)} grew <strong>{p1(steps.to.value)}</strong> a year since {nice(start)}, against {p1(steps.from.value)} for {nameOf(steps.from.key).toLowerCase()}.
-          {' '}The biggest part of the gap: {(() => {
-            const big = [...steps.steps].sort((a, b) => Math.abs(b.value) - Math.abs(a.value))[0];
-            return <>{big.label.toLowerCase()} ({pts(big.value)} a year)</>;
-          })()}.
-        </p>
-      )}
-
-      <div className="tiles">
-        {holdings.length > 0 && <Tile label="Total investments" value={fmt.money(total)} sub={`${holdings.length} holdings`} />}
-        {steps && <Tile label={nameOf(steps.to.key)} value={`${p1(steps.to.value)} a year`} sub={`since ${nice(start)}`} />}
-        {benches[0] && <Tile label={nameOf(benches[0].key)} value={`${p1(annualised(series, benches[0].key))} a year`} sub={`last 12 months ${p1(last12(series, benches[0].key))}`} />}
-        {cur.overseas > 0 && <Tile label="Overseas shares hedged" value={p1(cur.hedged / cur.overseas)} sub={`${fmt.money(cur.hedged)} of ${fmt.money(cur.overseas)}`} />}
+      <div className="segmented view-switch" role="tablist" aria-label="Investments">
+        {VIEWS.map((v) => (
+          <button key={v.id} role="tab" aria-selected={view === v.id} aria-pressed={view === v.id} onClick={() => pick(v.id)}>{v.label}</button>
+        ))}
       </div>
 
-      <nav className="jump" aria-label="Sections">
-        {JUMPS.filter((j) => (j.id === 'inv-yours' ? !!mine : j.show(ds, cfg))).map((j) => (
-          <button key={j.id} onClick={() => document.getElementById(j.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{j.label}</button>
-        ))}
-      </nav>
+      {view === 'returns' && (
+        <>
+          {steps && start && (
+            <p className="lead">
+              {nameOf(steps.to.key)} grew <strong>{p1(steps.to.value)}</strong> a year since {nice(start)}, against {p1(steps.from.value)} for {nameOf(steps.from.key).toLowerCase()}.
+              {' '}The biggest part of the gap: {(() => {
+                const big = [...steps.steps].sort((a, b) => Math.abs(b.value) - Math.abs(a.value))[0];
+                return <>{big.label.toLowerCase()} ({pts(big.value)} a year)</>;
+              })()}.
+            </p>
+          )}
+          <div className="tiles">
+            {holdings.length > 0 && <Tile label="Total investments" value={fmt.money(total)} sub={`${holdings.length} holdings`} />}
+            {steps && <Tile label={nameOf(steps.to.key)} value={`${p1(steps.to.value)} a year`} sub={`since ${nice(start)}`} />}
+            {benches[0] && <Tile label={nameOf(benches[0].key)} value={`${p1(annualised(series, benches[0].key))} a year`} sub={`last 12 months ${p1(last12(series, benches[0].key))}`} />}
+          </div>
+          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
+          {mine && <MyReturns r={mine} planReturn={planReturn} fmt={fmt} />}
+          {subjects.length > 0 && <Compare series={series} subjects={subjects} benches={benches.map((b) => b.key)} nameOf={nameOf} />}
+          {ds.fundupdates && <IndexCheck grid={ds.fundupdates} cfg={cfg} />}
+          {steps && <Steps steps={steps} nameOf={nameOf} series={series} cfg={cfg} />}
+          {ds.returns12m && <Returns grid={ds.returns12m} fmt={fmt} />}
+        </>
+      )}
 
-      {mine && <MyReturns r={mine} planReturn={planReturn} fmt={fmt} />}
-      {subjects.length > 0 && <Compare series={series} subjects={subjects} benches={benches.map((b) => b.key)} nameOf={nameOf} />}
-      {ds.fundupdates && <IndexCheck grid={ds.fundupdates} cfg={cfg} />}
-      {steps && <Steps steps={steps} nameOf={nameOf} series={series} cfg={cfg} />}
-      {ds.returns12m && <Returns grid={ds.returns12m} fmt={fmt} />}
-      {holdings.length > 0 && <HoldingsCard holdings={holdings} total={total} cur={cur} fmt={fmt} />}
-      {mix && <DriftCard d={mix} fmt={fmt} />}
-      <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
-      <Companies topcos={ds.topcos} watchlist={ds.watchlist} holdings={holdings} cfg={cfg} fmt={fmt} />
-      {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
-      <Currency series={series} holdings={holdings} choices={ds.hedgechoices} cfg={cfg} fmt={fmt} nameOf={nameOf} />
-      <HedgesPlan inputs={ds.hedgeinputs} plan={ds.hedgeplan} cfg={cfg} fmt={fmt} />
+      {view === 'holdings' && (
+        <>
+          {holdings.length > 0 ? <HoldingsTiles holdings={holdings} fmt={fmt} /> : <p className="muted">No holdings dataset is set up yet.</p>}
+          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
+          {holdings.length > 0 && <LiveHoldings holdings={holdings} fmt={fmt} />}
+          {holdings.length > 0 && <HoldingsCard holdings={holdings} total={total} cur={cur} fmt={fmt} />}
+          {mix && <div id="inv-mix"><DriftCard d={mix} fmt={fmt} /></div>}
+        </>
+      )}
+
+      {view === 'risk' && (
+        <>
+          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
+          {holdings.length > 0 && <ConcentrationFlags holdings={holdings} cfg={cfg} fmt={fmt} />}
+          <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
+          <Companies topcos={ds.topcos} watchlist={ds.watchlist} holdings={holdings} cfg={cfg} fmt={fmt} />
+          {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
+        </>
+      )}
+
+      {view === 'currency' && (
+        <>
+          {cur.overseas > 0 && (
+            <div className="tiles">
+              <Tile label="Overseas shares hedged" value={p1(cur.hedged / cur.overseas)} sub={`${fmt.money(cur.hedged)} of ${fmt.money(cur.overseas)}`} />
+            </div>
+          )}
+          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
+          <Currency series={series} holdings={holdings} choices={ds.hedgechoices} cfg={cfg} fmt={fmt} nameOf={nameOf} />
+          <HedgesPlan inputs={ds.hedgeinputs} plan={ds.hedgeplan} cfg={cfg} fmt={fmt} />
+        </>
+      )}
       <p className="muted small">All figures come from your holdings workbook and are before tax. Growth lines show how today's mix would have done, not money-weighted returns.</p>
     </div>
   );
 }
 
+
+function Jumps({ ds, cfg, mine, view }: { ds: Datasets; cfg: SheetData['config']; mine: boolean; view: View }) {
+  const list = JUMPS.filter((j) => j.view === view && (j.id === 'inv-yours' ? mine : j.show(ds, cfg)));
+  if (list.length < 2) return null;
+  return (
+    <nav className="jump" aria-label="Sections">
+      {list.map((j) => (
+        <button key={j.id} onClick={() => document.getElementById(j.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{j.label}</button>
+      ))}
+    </nav>
+  );
+}
 
 function Compare({ series, subjects, benches, nameOf }: {
   series: ReturnType<typeof joinSeries>; subjects: ReturnType<typeof readSubjects>; benches: string[]; nameOf: (k: string) => string;

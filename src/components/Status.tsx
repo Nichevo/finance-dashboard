@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import { MONTH_NAMES } from '../data/ledger';
-import type { Level, StatusItem } from '../model/status';
+import type { Level, Period, StatusItem } from '../model/status';
 import { loadTicks, saveTicks } from '../ticks';
-import { duePeriod, missingChecks, ROADMAP, taskDue, tickKey, updateChecks } from '../model/status';
+import { duePeriod, missingChecks, nextTaskDate, ROADMAP, taskDate, taskPeriod, tickKey, updateChecks } from '../model/status';
+import type { TaskDef } from '../config/appConfig';
 
 const MARK: Record<Level, string> = { ok: 'Done', due: 'To do', missing: 'Missing', info: 'Note' };
 
@@ -13,8 +14,8 @@ export function Status({ ledger, today = new Date() }: { ledger: Ledger; today?:
   const due = duePeriod(today);
   const checks = useMemo(() => updateChecks(ledger, today), [ledger, today]);
   const missing = useMemo(() => missingChecks(ledger, today), [ledger, today]);
-  const tasks = cfg.tasks.filter((t) => taskDue(t, due));
-  const later = cfg.tasks.filter((t) => !taskDue(t, due));
+  const tasks = cfg.tasks.map((t) => ({ t, p: taskPeriod(t, today) })).filter((x): x is { t: TaskDef; p: Period } => !!x.p);
+  const later = cfg.tasks.filter((t) => !taskPeriod(t, today));
   const [ticks, setTicks] = useState(loadTicks);
   const toggle = (k: string) => {
     const next = { ...ticks, [k]: !ticks[k] };
@@ -22,7 +23,7 @@ export function Status({ ledger, today = new Date() }: { ledger: Ledger; today?:
     setTicks(next);
     saveTicks(next);
   };
-  const open = checks.filter((c) => c.level !== 'ok').length + tasks.filter((t) => !ticks[tickKey(t, due)]).length;
+  const open = checks.filter((c) => c.level !== 'ok').length + tasks.filter(({ t, p }) => !ticks[tickKey(t, p)]).length;
   const period = `${MONTH_NAMES[due.month - 1]} ${due.year}`;
 
   return (
@@ -38,15 +39,16 @@ export function Status({ ledger, today = new Date() }: { ledger: Ledger; today?:
         <Items items={checks} />
         {tasks.length > 0 && (
           <ul className="status-list">
-            {tasks.map((t) => {
-              const k = tickKey(t, due);
+            {tasks.map(({ t, p }) => {
+              const k = tickKey(t, p);
+              const next = ticks[k] ? nextTaskDate(t, today) : null;
               return (
                 <li key={k} className={ticks[k] ? 'ok' : 'due'}>
                   <label className="check">
                     <input type="checkbox" checked={!!ticks[k]} onChange={() => toggle(k)} />
                     <span>
                       {t.label}
-                      <small>{t.every === 'monthly' ? 'Every month' : t.every === 'quarterly' ? 'Every quarter' : 'Once a year'}{t.notes ? ` · ${t.notes}` : ''}</small>
+                      <small>{when(t, p, next)}{t.notes ? ` · ${t.notes}` : ''}</small>
                     </span>
                   </label>
                 </li>
@@ -56,12 +58,12 @@ export function Status({ ledger, today = new Date() }: { ledger: Ledger; today?:
         )}
         <p className="muted small">
           {cfg.tasks.length
-            ? 'Ticks are kept on this device for this month only.'
-            : 'Add your own reminders as "task" rows in the settings tab: Key, Label, Group (monthly, quarterly or yearly), Value (the month, for yearly ones), Notes.'}
+            ? 'Ticks are kept on this device until the reminder is next due.'
+            : 'Add your own reminders as "task" rows in the settings tab: Key, Label, Group (monthly, quarterly or yearly), Value (the day it is due, e.g. 21, and the month for yearly ones), Notes.'}
         </p>
         {later.length > 0 && (
           <details>
-            <summary className="muted small">Not due this month ({later.length})</summary>
+            <summary className="muted small">Not due now ({later.length})</summary>
             <ul className="plain">{later.map((t) => <li key={t.key}>{t.label} <span className="muted small">({t.every}{t.every === 'yearly' ? `, ${t.months.map((m) => MONTH_NAMES[m - 1].slice(0, 3)).join(', ')}` : ''})</span></li>)}</ul>
           </details>
         )}
@@ -98,4 +100,13 @@ function Items({ items }: { items: StatusItem[] }) {
       ))}
     </ul>
   );
+}
+
+const short = (d: Date) => `${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0, 3)}`;
+
+/** "Due 21 Nov", "Done · next 21 Dec" or how often it repeats. */
+function when(t: TaskDef, p: Period, next: Date | null): string {
+  const every = t.every === 'monthly' ? 'Every month' : t.every === 'quarterly' ? 'Every quarter' : 'Once a year';
+  if (t.day == null) return every;
+  return next ? `Done · next ${short(next)}` : `Due ${short(taskDate(t, p))} · ${every.toLowerCase()}`;
 }

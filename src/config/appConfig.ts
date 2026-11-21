@@ -93,6 +93,8 @@ export interface TaskDef {
   every: 'monthly' | 'quarterly' | 'yearly';
   /** For yearly tasks: the month numbers (1-12) it is due in. Quarterly tasks are due in Jan, Apr, Jul and Oct. */
   months: number[];
+  /** Day of the month it falls due (e.g. 21), or null for the old behaviour: due for last month's figures. */
+  day: number | null;
   notes: string;
 }
 
@@ -240,12 +242,12 @@ export function parseConfig(grid: Grid): AppConfig {
       case 'task': {
         const g = cell(row, 'group').toLowerCase();
         const every = g.startsWith('q') ? 'quarterly' : g.startsWith('y') || g.startsWith('a') ? 'yearly' : 'monthly';
-        const months = cell(row, 'value').split(/[,\s]+/).map(monthNumber).filter((m): m is number => m != null);
+        const { months, day } = taskWhen(cell(row, 'value'), every);
         if (every === 'yearly' && !months.length) {
           cfg.problems.push(`${where}: yearly task "${key}" needs the month it is due in Value (e.g. 4 or Apr).`);
           return;
         }
-        cfg.tasks.push({ key, label: label || key, every, months, notes: cell(row, 'notes') });
+        cfg.tasks.push({ key, label: label || key, every, months, day, notes: cell(row, 'notes') });
         break;
       }
       case 'dataset':
@@ -330,6 +332,27 @@ export function headerRow(cfg: AppConfig, tab: string): number {
 
 export function listSetting(cfg: AppConfig, key: string): string[] {
   return (cfg.settings[key] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * A task's Value: the month(s) for yearly tasks and an optional day of the month,
+ * e.g. `21` (monthly), `21st`, `day 1`, `Apr 21st`, `4, 10 day 15`.
+ * For monthly and quarterly tasks a bare number is the day.
+ */
+export function taskWhen(value: string, every: TaskDef['every']): { months: number[]; day: number | null } {
+  let day: number | null = null;
+  const rest = value.replace(/\bday\s*(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)\b/gi, (_, a, b) => {
+    day = Number(a ?? b);
+    return ' ';
+  });
+  const tokens = rest.split(/[,\s]+/).filter(Boolean);
+  if (every !== 'yearly' && day == null) {
+    const bare = tokens.find((s) => /^\d{1,2}$/.test(s));
+    if (bare) day = Number(bare);
+  }
+  const months = every === 'yearly' ? tokens.map(monthNumber).filter((m): m is number => m != null) : [];
+  const d = day as number | null;
+  return { months, day: d != null && d >= 1 && d <= 31 ? d : null };
 }
 
 const MONTH_ABBR = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
