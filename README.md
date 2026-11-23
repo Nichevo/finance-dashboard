@@ -20,6 +20,7 @@ and [docs/setup.md](docs/setup.md) to set up Google, hosting and install the app
   (`home.ts`), and the scenario engine for the Future tab (`scenario.ts`).
 - `src/charts/sankey.ts` lays out the money flow; `src/components/` draws the screens.
 - `src/cache.ts` keeps one offline copy per device (More → Clear offline data).
+- `src/data/load.ts` reads the sheet in three round trips the first time; after that it asks for everything in one round trip using the columns found last time, and only reads step by step again if the AppConfig tab or a header row changed. An unchanged sheet does not redraw the screens.
 
 ## Commands
 

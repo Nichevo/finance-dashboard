@@ -38,6 +38,16 @@ function canonical(range: string): string {
   return quoteTab(p.tab) + rest;
 }
 
+/**
+ * A spreadsheet read through the Sheets API.
+ *
+ * Speed matters more than anything else here, because every request is a
+ * round trip to Google that can take most of a second on a phone:
+ *  - ranges are asked for straight away, without first listing the tabs; only
+ *    if Google turns a request down (a tab named in AppConfig doesn't exist)
+ *    is the tab list read, and the request sent again without that tab;
+ *  - large requests are split into chunks that are sent at the same time.
+ */
 export function googleSource(spreadsheetId: string, accessToken: string): SheetSource {
   const id = encodeURIComponent(spreadsheetId);
   let tabList: Promise<string[]> | null = null;
@@ -47,27 +57,44 @@ export function googleSource(spreadsheetId: string, accessToken: string): SheetS
       accessToken,
     ).then((m) => m.sheets.map((s) => s.properties.title)));
 
+  const fetchChunk = async (ranges: string[], dimension: Dimension): Promise<Grid[]> => {
+    const params = new URLSearchParams({
+      valueRenderOption: 'FORMATTED_VALUE',
+      majorDimension: dimension,
+      fields: 'valueRanges.values',
+    });
+    for (const r of ranges) params.append('ranges', r);
+    const data = await get<{ valueRanges?: { values?: Grid }[] }>(`${API}/${id}/values:batchGet?${params}`, accessToken);
+    return ranges.map((_, j) =>
+      (data.valueRanges?.[j]?.values ?? []).map((row) => row.map((c) => (c == null ? '' : String(c)))),
+    );
+  };
+
+  /** Reads the ranges whose tabs exist; the others come back empty. */
+  const readExisting = async (ranges: string[], dimension: Dimension, existing: Set<string> | null): Promise<Grid[]> => {
+    const out: Grid[] = ranges.map(() => []);
+    const wanted = ranges.map((r, i) => ({ r, i })).filter(({ r }) => !existing || existing.has(parseRange(r).tab));
+    const parts: (typeof wanted)[] = [];
+    for (let k = 0; k < wanted.length; k += CHUNK) parts.push(wanted.slice(k, k + CHUNK));
+    await Promise.all(parts.map(async (part) => {
+      const grids = await fetchChunk(part.map((p) => p.r), dimension);
+      part.forEach(({ i }, j) => { out[i] = grids[j]; });
+    }));
+    return out;
+  };
+
   return {
     tabs,
     async batchGet(ranges: string[], dimension: Dimension): Promise<Grid[]> {
-      const existing = new Set(await tabs());
-      const out: Grid[] = ranges.map(() => []);
-      const wanted = ranges
-        .map((r, i) => ({ r: canonical(r), i }))
-        .filter(({ r }) => existing.has(parseRange(r).tab));
-      for (let k = 0; k < wanted.length; k += CHUNK) {
-        const part = wanted.slice(k, k + CHUNK);
-        const params = new URLSearchParams({ valueRenderOption: 'FORMATTED_VALUE', majorDimension: dimension });
-        for (const { r } of part) params.append('ranges', r);
-        const data = await get<{ valueRanges: { values?: Grid }[] }>(
-          `${API}/${id}/values:batchGet?${params}`,
-          accessToken,
-        );
-        part.forEach(({ i }, j) => {
-          out[i] = (data.valueRanges[j]?.values ?? []).map((row) => row.map((c) => (c == null ? '' : String(c))));
-        });
+      if (!ranges.length) return [];
+      const canon = ranges.map(canonical);
+      try {
+        return await readExisting(canon, dimension, null);
+      } catch (e) {
+        // 400 is Google's answer when a range names a tab that doesn't exist.
+        if ((e as { status?: number }).status !== 400) throw e;
+        return readExisting(canon, dimension, new Set(await tabs()));
       }
-      return out;
     },
   };
 }

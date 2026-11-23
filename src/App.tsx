@@ -35,6 +35,13 @@ type Status =
   | { kind: 'offline' }
   | { kind: 'error'; message: string };
 
+/** "Last read took 1.2 s (quick check)." for More, so slow reads are easy to spot. */
+function readNote(d: SheetData): string {
+  if (!d.stats) return '';
+  const secs = (d.stats.ms / 1000).toFixed(1);
+  return `Last read took ${secs} s${d.stats.quick ? ' (quick check: sheet layout unchanged)' : ' (full read)'}.`;
+}
+
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
   const [data, setData] = useState<SheetData | null>(null);
@@ -72,13 +79,18 @@ export default function App() {
     setStatus({ kind: 'loading' });
     try {
       const token = await getAccessToken(interactive);
-      const fresh = await loadSheet(googleSource(sheetId, token), undefined, (id) => googleSource(id, token));
+      const previous = dataRef.current;
+      const fresh = await loadSheet(googleSource(sheetId, token), undefined, (id) => googleSource(id, token), previous);
       if (gen !== generation.current) return;
-      setData(fresh);
+      // Nothing changed in the sheet: keep what's on screen (same charts, same
+      // scroll and choices) and only note the time it was checked.
+      const unchanged = !!previous?.signature && previous.signature === fresh.signature;
+      const shown = unchanged ? { ...previous, loadedAt: fresh.loadedAt, stats: fresh.stats } : fresh;
+      setData(shown);
       setStatus({ kind: 'idle' });
       olderCopy.current = false;
-      await writeCache(sheetId, fresh);
-      setOfflineNote(`Copy saved ${new Date(fresh.loadedAt).toLocaleString()}.`);
+      await writeCache(sheetId, shown);
+      setOfflineNote(`Copy saved ${new Date(shown.loadedAt).toLocaleString()}. ${readNote(shown)}`);
     } catch (e) {
       if (gen !== generation.current) return;
       const hasCopy = !!dataRef.current;
@@ -128,7 +140,7 @@ export default function App() {
         setData(copy.data);
         dataRef.current = copy.data;
         olderCopy.current = copy.olderVersion;
-        setOfflineNote(`Copy saved ${new Date(copy.data.loadedAt).toLocaleString()}.`);
+        setOfflineNote(`Copy saved ${new Date(copy.data.loadedAt).toLocaleString()}. ${readNote(copy.data)}`);
       } else setOfflineNote('No copy saved on this device yet.');
       // Show the saved copy and only read the sheet if it's due. Google's
       // sign-in window only ever opens from a tap: opening it on launch shows
@@ -161,7 +173,9 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [sync]);
 
-  const ledger = useMemo(() => (data ? buildLedger(data) : null), [data]);
+  // Rebuilt only when the sheet's content changes, not when it was merely re-checked.
+  const contentKey = data ? (data.signature ?? data.loadedAt) : '';
+  const ledger = useMemo(() => (data ? buildLedger(data) : null), [contentKey, data?.config]);
   const hidden = !!settings.hidden;
   const fmt = useMemo(() => (data ? makeFmt(data.config, { hidden }) : null), [data, hidden]);
   usePrivacyMask('main', hidden);
@@ -234,10 +248,10 @@ export default function App() {
         {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && status.kind !== 'offline' && <p className="muted pad">Loading…</p>}
         {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin' || status.kind === 'offline') && <p className="muted pad">Nothing saved on this device yet. Sign in with Google to read your sheet, or switch to sample data in More.</p>}
         {ledger && fmt && data && tab === 'home' && <Home key={syncGen} ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
-        {ledger && fmt && tab === 'spending' && <Spending key={data!.loadedAt + sheetId + syncGen} ledger={ledger} fmt={fmt} />}
+        {ledger && fmt && tab === 'spending' && <Spending key={contentKey + sheetId + syncGen} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status key={syncGen} ledger={ledger} />}
-        {data && ledger && fmt && tab === 'future' && <Future key={data.loadedAt + sheetId + syncGen} data={data} ledger={ledger} fmt={fmt} />}
-        {data && ledger && fmt && tab === 'investments' && <Investments key={data.loadedAt + sheetId + syncGen} data={data} ledger={ledger} fmt={fmt} />}
+        {data && ledger && fmt && tab === 'future' && <Future key={contentKey + sheetId + syncGen} data={data} ledger={ledger} fmt={fmt} />}
+        {data && ledger && fmt && tab === 'investments' && <Investments key={contentKey + sheetId + syncGen} data={data} ledger={ledger} fmt={fmt} />}
       </main>
     </div>
   );
