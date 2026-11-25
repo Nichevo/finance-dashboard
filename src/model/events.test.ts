@@ -87,7 +87,8 @@ describe('company notes', () => {
     expect(isoDate('soon')).toBe('');
   });
   it('reads the Follow column of the watchlist', () => {
-    expect(readWatchlist([['Company', 'Ticker', 'Follow'], ['A', 'AA', 'yes'], ['B', 'BB', ''], ['C', 'CC', '✓']]).map((w) => w.follow)).toEqual([true, false, true]);
+    expect(readWatchlist([['Company', 'Ticker', 'Follow'], ['A', 'AA', 'yes'], ['B', 'BB', 'no'], ['C', 'CC', '']]).map((w) => w.follow)).toEqual([true, false, true]);
+    expect(readWatchlist([['Company'], ['A']])[0].follow).toBe(true);
   });
 });
 

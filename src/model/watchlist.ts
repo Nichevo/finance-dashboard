@@ -3,10 +3,9 @@
  *
  * - The biggest company exposures (dataset `topcos`), the top `company_top_count` (default 10).
  * - A watchlist (dataset `watchlist`): columns Company (or Name), Ticker (or Symbol), an
- *   optional Note (or Why / Platform) and an optional Follow column: "yes" (or y, x, ✓, true) marks a
- *   company you follow closely, which gets notes from its annual reports (see `companynotes`).
- *   One row per company you want to research. Followed companies can be in the top list or held
- *   shares too: the Follow mark is added to them wherever they appear.
+ *   optional Note (or Why / Platform) and an optional Follow column. Every company here, in the top
+ *   list or held directly is followed (gets notes from its annual reports, see `companynotes`)
+ *   unless its Follow cell says "no" (or n, false, 0, -), wherever else it appears.
  * - Shares held directly on the platforms in setting `company_platforms` (e.g. "IBKR, Sharesies"),
  *   from the holdings dataset. Funds and cash on those platforms can be left out with
  *   `company_skip` (comma list of names), or by asset class: only classes with "shares" count.
@@ -36,7 +35,7 @@ export interface ResearchCompany {
 
 type Grid = string[][];
 
-const YES = /^(y|yes|x|✓|✔|true|1|follow|following)$/i;
+const NO = /^(n|no|false|0|-|–|skip|don't|dont)$/i;
 
 export function readWatchlist(grid: Grid | undefined): { name: string; ticker: string; note: string; follow: boolean }[] {
   if (!grid?.length) return [];
@@ -46,7 +45,7 @@ export function readWatchlist(grid: Grid | undefined): { name: string; ticker: s
   const at = (re: RegExp) => head.findIndex((h) => re.test(h));
   const ci = at(/^(company|name)$/), ti = at(/^(ticker|symbol|code)$/), ni = at(/^(note|notes|why|platform)$/), fi = at(/^(follow|follow closely|following|closely)$/);
   return grid.slice(hi + 1)
-    .map((r) => ({ name: (r[ci] ?? '').trim(), ticker: ti >= 0 ? (r[ti] ?? '').trim() : '', note: ni >= 0 ? (r[ni] ?? '').trim() : '', follow: fi >= 0 && YES.test((r[fi] ?? '').trim()) }))
+    .map((r) => ({ name: (r[ci] ?? '').trim(), ticker: ti >= 0 ? (r[ti] ?? '').trim() : '', note: ni >= 0 ? (r[ni] ?? '').trim() : '', follow: !(fi >= 0 && NO.test((r[fi] ?? '').trim())) }))
     .filter((x) => x.name || x.ticker)
     .map((x) => ({ ...x, name: x.name || x.ticker }));
 }
@@ -80,11 +79,13 @@ export function researchCompanies(top: Company[], watch: Grid | undefined, holdi
     const { name, ticker } = fromHolding(h);
     add({ name, ticker, note: h.platform, total: h.value, share: total ? h.value / total : undefined, group: 'held' });
   }
-  // A followed company found first in another group keeps its Follow mark (and the watchlist's ticker if it had none).
-  for (const w of wl.filter((x) => x.follow)) {
+  // Everything is followed unless the watchlist says "no" for it; a company found first in another
+  // group takes the watchlist's Follow choice (and its ticker if it had none).
+  for (const c of out) c.follow ??= true;
+  for (const w of wl) {
     const t = w.ticker.toUpperCase();
     const hit = out.find((c) => (t && c.ticker.toUpperCase() === t) || normName(c.name) === normName(w.name));
-    if (hit) { hit.follow = true; if (!hit.ticker && w.ticker) hit.ticker = w.ticker; }
+    if (hit) { hit.follow = w.follow; if (!hit.ticker && w.ticker) hit.ticker = w.ticker; }
   }
   return out;
 }
