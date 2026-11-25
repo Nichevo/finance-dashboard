@@ -15,7 +15,7 @@ export function priceUrls(symbol, range) {
   const r = RANGES[range] ? range : null;
   if (!r || !/^[A-Z0-9][A-Z0-9.\-]{0,14}$/.test(s)) return null;
   const [yi, si] = RANGES[r];
-  const out = [{ source: 'yahoo', url: `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${r}&interval=${yi}` }];
+  const out = [{ source: 'yahoo', url: `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${r}&interval=${yi}&events=div%2Csplits` }];
   if (!s.includes('.')) {
     const from = new Date(Date.now() - parseInt(r, 10) * 366 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     out.push({ source: 'stooq', url: `https://stooq.com/q/d/l/?s=${encodeURIComponent(s.toLowerCase())}.us&i=${si}&d1=${from}` });

@@ -3,11 +3,14 @@ import type { SecCompany, WikiSummary } from '../data/companyData';
 import { guessTicker, news, priceHistory, secCompany, wikiSummary, yahooFinancials } from '../data/companyData';
 import type { Fmt } from '../format';
 import type { CheckArea, Financials } from '../model/company';
+import type { CompanyEvent, CompanyNote } from '../model/events';
+import { bigMoves, noteEvents, placeEvents, priceEvents, secEvents } from '../model/events';
 import { checks, companyChecks, latestChanges } from '../model/company';
 import type { NewsItem } from '../model/news';
 import type { PriceHistory, TickerGuess } from '../model/price';
 import { priceStats, priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
+import { CompanyForecast, CompanyNotes, EventList, chartMarkers, useEventFilter } from './CompanyInsights';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
@@ -36,7 +39,7 @@ function big(n: number | undefined, cur: string): string {
 const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 
 /** Deeper information on one of the biggest company exposures. */
-export function CompanyDetail({ company, fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note'>; fmt: Fmt; onClose: () => void }) {
+export function CompanyDetail({ company, notes = [], fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; fmt: Fmt; onClose: () => void }) {
   // The SEC covers US-listed companies; NZX, ASX and other listings get their figures from Yahoo Finance.
   const outsideSec = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '') || /\.(NZ|AX)$/i.test(company.ticker);
   const sec = useLoad<SecCompany | null>(() => (outsideSec ? Promise.resolve(null) : secCompany(company.name, company.ticker)), `${company.name}|${company.ticker}`);
@@ -58,6 +61,10 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
   const yahooSymbol = priceSymbol(ticker, company.country);
   const needYahoo = sec.state === 'done' && !secFigures && !tickerWaiting && !!yahooSymbol;
   const yahoo = useLoad<Financials | null>(() => (needYahoo ? yahooFinancials(yahooSymbol) : Promise.resolve(null)), `fund:${needYahoo}|${yahooSymbol}`);
+  const fin = secFigures ? secFigures.financials : yahoo.state === 'done' && yahoo.value?.years.length ? yahoo.value : null;
+  const today = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(yahooSymbol, '1y') : Promise.resolve(null)), `today:${yahooSymbol}|${tickerWaiting}`);
+  const lastPrice = today.state === 'done' && today.value?.closes.length ? today.value.closes[today.value.closes.length - 1] : null;
+  const events: CompanyEvent[] = [...(sec.state === 'done' && sec.value ? secEvents(sec.value.profile) : []), ...noteEvents(notes)];
 
   return (
     <section className="card company" id="company-detail">
@@ -82,7 +89,9 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
         </>
       ) : <p className="muted small">No description found.</p>)}
 
-      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} />
+      <CompanyNotes notes={notes} follow={!!company.follow} />
+
+      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={events} />
 
       <h3>Revenue and profit over time</h3>
       {(sec.state === 'loading' || (!secFigures && sec.state === 'done' && (tickerWaiting || (needYahoo && yahoo.state === 'loading')))) && <p className="muted small">Loading figures…</p>}
@@ -101,6 +110,8 @@ export function CompanyDetail({ company, fmt, onClose }: { company: Pick<Researc
           No yearly figures found{yahooSymbol ? ` for ${yahooSymbol}` : ''}. Add a <code>Ticker</code> for it (e.g. NVDA, ABC.NZ or XYZ.AX) to match it exactly, or use the links below.
         </p>
       )}
+
+      {fin && <CompanyForecast fin={fin} price={lastPrice} priceCurrency={today.state === 'done' && today.value ? today.value.currency : ''} />}
 
       <h3>Recent announcements</h3>
       {sec.state === 'done' && sec.value?.profile.announcements.length ? (
@@ -253,9 +264,19 @@ const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice
 const price = (n: number, cur: string) => `${cur === 'USD' ? '$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 
 /** Share price over 1, 5 or 10 years, with the change, yearly growth and distance from the high. */
-function SharePrice({ symbol, waiting, guessed }: { symbol: string; waiting: boolean; guessed: boolean }) {
+function SharePrice({ symbol, waiting, guessed, events }: { symbol: string; waiting: boolean; guessed: boolean; events: CompanyEvent[] }) {
   const [range, setRange] = useState<Range>('5y');
+  const [flash, setFlash] = useState<number | null>(null);
   const h = useLoad<PriceHistory | null>(() => (symbol ? priceHistory(symbol, range) : Promise.resolve(null)), `${symbol}|${range}`);
+  const hist = h.state === 'done' ? h.value : null;
+  const all = hist ? [...events, ...priceEvents(hist), ...bigMoves(hist)] : events;
+  const { shown, chips } = useEventFilter(all);
+  const markers = hist ? placeEvents(shown, hist.dates) : [];
+  const tapMarker = (n: number) => {
+    setFlash(n);
+    document.getElementById(`event-${n}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setTimeout(() => setFlash((f) => (f === n ? null : f)), 1500);
+  };
   if (waiting) return <><h3>Share price</h3><p className="muted small">Loading…</p></>;
   if (!symbol) {
     return (
@@ -295,9 +316,15 @@ function SharePrice({ symbol, waiting, guessed }: { symbol: string; waiting: boo
             xFormat={monthYear}
             {...(range === '1y' ? { xEvery: Math.max(1, Math.ceil(h.value.dates.length / 4)), xTick: (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` } : {})}
             label={`Share price of ${symbol}`}
+            markers={chartMarkers(markers)}
+            onMarker={tapMarker}
           />
+          <h4>Key events</h4>
+          {chips}
+          <EventList markers={markers} flash={flash} />
           <p className="muted small">
             Closing prices{cur ? ` in ${cur}` : ''}, not adjusted for dividends. Past prices don't predict future ones.
+            {' '}Events come from SEC filings, the price data (dividend changes, splits and the biggest moves) and Event rows in your <code>Company notes</code> tab. Tap a number on the chart to find it in the list.
             {guessed && <> The ticker {symbol} was guessed from the name: if it's the wrong company, add a <code>Ticker</code> for it.</>}
           </p>
         </>

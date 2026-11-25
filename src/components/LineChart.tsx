@@ -9,8 +9,16 @@ export interface Line {
   bold?: boolean;
 }
 
+/** A numbered event marker at one x index; `text` shows in the legend when that point is hovered or tapped. */
+export interface ChartMarker {
+  i: number;
+  n: number;
+  text: string;
+  tone?: 'good' | 'bad';
+}
+
 /** A small dependency-free line chart, drawn at its real width so text stays readable. */
-export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick, defaultAt, futureFrom }: {
+export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xFormat, xEvery, xTick, defaultAt, futureFrom, markers, onMarker }: {
   dates: string[];
   lines: Line[];
   fmtY: (n: number) => string;
@@ -27,6 +35,10 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   defaultAt?: number;
   /** Index from which every line is a projection: drawn dashed after it, with a "Now" marker. */
   futureFrom?: number;
+  /** Numbered event markers along the top. */
+  markers?: ChartMarker[];
+  /** Called with a marker's number when it is tapped. */
+  onMarker?: (n: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(360);
@@ -39,7 +51,15 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
     return () => ro.disconnect();
   }, []);
   if (!dates.length || !lines.length) return null;
-  const padL = 52, padR = 12, padT = 10, padB = 24, H = height;
+  const padL = 52, padR = 12, padB = 24, H = height;
+  // Markers too close to the one before go on a second row (then back to the first).
+  const plotW = W - padL - padR;
+  const rowOf: number[] = [];
+  (markers ?? []).forEach((m, k, a) => {
+    const near = k > 0 && (plotW * (m.i - a[k - 1].i)) / Math.max(1, dates.length - 1) < 18;
+    rowOf.push(near ? 1 - rowOf[k - 1] : 0);
+  });
+  const padT = !markers?.length ? 10 : rowOf.includes(1) ? 44 : 26;
   const all = lines.flatMap((l) => l.values.filter(Number.isFinite));
   let lo = Math.min(...all, zero ?? Infinity), hi = Math.max(...all, zero ?? -Infinity);
   if (hi === lo) { hi += 1; lo -= 1; }
@@ -62,7 +82,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   const at = hover ?? Math.min(dates.length - 1, Math.max(0, defaultAt ?? dates.length - 1));
   return (
     <div ref={box} className="linechart">
-      <svg width={W} height={H} role="img" aria-label={label} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+      <svg width={W} height={H} role="img" aria-label={label} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} style={{ stroke: 'var(--grid)' }} />
@@ -84,6 +104,14 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
             </g>
           );
         })}
+        {markers?.map((m, k) => (
+          <g key={m.n} className={`marker${m.tone ? ` ${m.tone}` : ''}`} onPointerDown={() => onMarker?.(m.n)} style={{ cursor: onMarker ? 'pointer' : undefined }}>
+            <line x1={x(m.i)} x2={x(m.i)} y1={19 + rowOf[k] * 18} y2={H - padB} style={{ stroke: 'var(--grid)', strokeDasharray: '1 3' }} />
+            <circle cx={x(m.i)} cy={10 + rowOf[k] * 18} r={8} />
+            <text x={x(m.i)} y={13.5 + rowOf[k] * 18} textAnchor="middle">{m.n}</text>
+            <title>{m.text}</title>
+          </g>
+        ))}
         {hover != null && <line x1={x(at)} x2={x(at)} y1={padT} y2={H - padB} style={{ stroke: 'var(--muted)' }} />}
       </svg>
       <div className="legend">
@@ -92,6 +120,9 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
           <span key={l.key}><i style={{ background: l.colour }} />{l.label}: <strong>{Number.isFinite(l.values[at]) ? fmtY(l.values[at]) : '–'}</strong></span>
         ))}
       </div>
+      {hover != null && markers?.filter((m) => Math.abs(m.i - at) <= Math.max(1, Math.round(dates.length / 80))).map((m) => (
+        <p key={m.n} className="marker-note small"><b>{m.n}</b> {m.text}</p>
+      ))}
     </div>
   );
 }

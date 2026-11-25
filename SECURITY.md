@@ -69,7 +69,7 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   (never amounts): SEC figures and annual reports through the site's own `/api/sec` function
   (`functions/api/sec`, a pass-through limited to three SEC endpoints, behind Cloudflare Access), and a
   description from Wikipedia's public API, and headlines from Google News' (or, as a fallback, Bing News') public RSS search through
-  the site's `/api/news` function (a short search phrase only), and share prices from Yahoo Finance (or Stooq)
+  the site's `/api/news` function (a short search phrase only), and share prices (with dividends and splits) from Yahoo Finance (or Stooq)
   through the site's `/api/price` function (a ticker and a range only), Yahoo's yearly company figures through `/api/fundamentals` (a ticker only),
   and Yahoo's symbol search through
   `/api/lookup` (the company name only) to guess a missing ticker. The SEC asks callers to identify themselves: set the Pages
