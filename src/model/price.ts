@@ -4,6 +4,9 @@ export interface PriceHistory {
   currency: string;
   dates: string[];
   closes: number[];
+  /** Dividends paid (per share) and share splits in the range, when the source gives them (Yahoo does). */
+  dividends?: { date: string; amount: number }[];
+  splits?: { date: string; ratio: number }[];
 }
 
 const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
@@ -11,7 +14,10 @@ const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
 /** Yahoo's /v8/finance/chart answer. Days without a close are left out. */
 export function readYahooChart(json: unknown): PriceHistory | null {
   const res = (json as { chart?: { result?: unknown[] } })?.chart?.result?.[0] as
-    | { meta?: { symbol?: string; currency?: string }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }
+    | {
+        meta?: { symbol?: string; currency?: string }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] };
+        events?: { dividends?: Record<string, { amount?: number; date?: number }>; splits?: Record<string, { numerator?: number; denominator?: number; date?: number }> };
+      }
     | undefined;
   const ts = res?.timestamp, cl = res?.indicators?.quote?.[0]?.close;
   if (!ts || !cl) return null;
@@ -20,6 +26,14 @@ export function readYahooChart(json: unknown): PriceHistory | null {
     const c = cl[i];
     if (typeof c === 'number' && Number.isFinite(c) && c > 0) { h.dates.push(iso(t)); h.closes.push(c); }
   });
+  const divs = Object.values(res?.events?.dividends ?? {})
+    .filter((d) => typeof d.date === 'number' && typeof d.amount === 'number' && Number.isFinite(d.amount))
+    .map((d) => ({ date: iso(d.date as number), amount: d.amount as number }));
+  const splits = Object.values(res?.events?.splits ?? {})
+    .filter((s) => typeof s.date === 'number' && (s.numerator ?? 0) > 0 && (s.denominator ?? 0) > 0)
+    .map((s) => ({ date: iso(s.date as number), ratio: (s.numerator as number) / (s.denominator as number) }));
+  if (divs.length) h.dividends = divs.sort((a, b) => a.date.localeCompare(b.date));
+  if (splits.length) h.splits = splits.sort((a, b) => a.date.localeCompare(b.date));
   return h.closes.length ? h : null;
 }
 

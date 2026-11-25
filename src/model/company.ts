@@ -174,6 +174,8 @@ export interface Announcement {
   /** What it's about, from the 8-K item numbers or the filing's own description. */
   about: string;
   url: string;
+  /** The 8-K item numbers, e.g. ["2.02", "9.01"] (empty for 6-K). */
+  items?: string[];
 }
 
 /** 8-K item numbers in plain words. */
@@ -223,12 +225,14 @@ export function readProfile(json: unknown, cik: number): Profile {
     if (!/^(8-K|6-K)$/.test(form) || announcements.length >= 10) return;
     const acc = (r.accessionNumber?.[i] ?? '').replace(/-/g, '');
     if (!acc) return;
-    const items = (r.items?.[i] ?? '').split(',').map((x) => x.trim()).filter((x) => ITEMS[x]);
+    const all = (r.items?.[i] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    const items = all.filter((x) => ITEMS[x]);
     const desc = (r.primaryDocDescription?.[i] ?? '').trim();
     announcements.push({
       form, filed: r.filingDate?.[i] ?? '',
       about: items.length ? items.map((x) => ITEMS[x]).join(' · ') : desc && !/^(8-K|6-K|form)/i.test(desc) ? desc : 'Announcement',
       url: `https://www.sec.gov/Archives/edgar/data/${cik}/${acc}/${r.primaryDocument?.[i] ?? ''}`,
+      items: all,
     });
   });
   return {

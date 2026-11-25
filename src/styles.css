@@ -337,3 +337,17 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .hold-list small { display: block; font-size: 12px; margin-top: 2px; }
 .hold-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 button.more-link { background: none; border: none; color: var(--accent); font-weight: 600; padding: 4px 0; min-height: 0; }
+
+/* Event markers on the share price chart */
+.linechart .marker circle { fill: var(--accent); stroke: var(--card, #fff); stroke-width: 1.5; }
+.linechart .marker.good circle { fill: var(--good); }
+.linechart .marker.bad circle { fill: var(--bad); }
+.linechart .marker text { font-size: 10px; font-weight: 700; fill: #fff; pointer-events: none; }
+.marker-note { margin: 4px 0 0; }
+.marker-note b, .events .num { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; margin-right: 6px; }
+.events .num.good { background: var(--good); }
+.events .num.bad { background: var(--bad); }
+.events li.flash { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.notes-section ul { margin: 4px 0 10px; padding-left: 18px; }
+.notes-section li { margin: 4px 0; }
+.follow-star { color: var(--accent); margin-right: 2px; }

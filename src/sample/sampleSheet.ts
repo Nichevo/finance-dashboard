@@ -263,7 +263,23 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note'], ['Robot maker H', 'RBTH', 'Thinking of buying'], ['Chipmaker A', 'CHPA', 'Also in my funds']], Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', 'yes'], ['Chipmaker A', 'CHPA', 'Also in my funds', '']], 'Company notes': companyNotesTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+}
+
+/** FAKE notes on a made-up company, as Claude or a local model would write them from its annual report. */
+export function companyNotesTab(): Grid {
+  const src = 'https://example.com/annual-report-2025.pdf';
+  return [
+    ['Company', 'Ticker', 'Date', 'Kind', 'Headline', 'Detail', 'Source', 'Period', 'Written by'],
+    ['Robot maker H', 'RBTH', '2025-08-27', 'Summary', 'Growth came back after a flat year', 'Orders for warehouse robots picked up in the second half; a new service plan now brings in a fifth of revenue.', src, 'FY2025', 'Claude'],
+    ['Robot maker H', 'RBTH', '2025-08-27', 'Change', 'More of its revenue repeats every year', 'Service revenue rose from 12% to 20% of the total.', src, 'FY2025', 'Claude'],
+    ['Robot maker H', 'RBTH', '2025-08-27', 'Change', 'Took on debt to build a second factory', 'Borrowing rose from nothing to about a third of equity.', src, 'FY2025', 'Claude'],
+    ['Robot maker H', 'RBTH', '2025-08-27', 'Outlook', 'Expects revenue growth of 10–15% next year', 'Guidance given with the results; assumes the second factory opens on time.', src, 'FY2025', 'Claude'],
+    ['Robot maker H', 'RBTH', '2025-08-27', 'Risk', 'Two customers are 40% of sales', 'Up from 30% the year before.', src, 'FY2025', 'Claude'],
+    ['Robot maker H', 'RBTH', '2025-09-10', 'View', 'Analysts see the service plan as the main reason to own it', 'A summary of public commentary after the results; views differ on the debt.', 'https://example.com/analysis', 'FY2025', 'Claude'],
+    ['Robot maker H', 'RBTH', '2025-03-03', 'Event', 'New chief executive started', 'Came from a logistics software company.', 'https://example.com/ceo', '', 'Me'],
+    ['Robot maker H', 'RBTH', '2024-08-29', 'Summary', 'A flat year', 'Customers delayed orders while interest rates were high.', src, 'FY2024', 'Claude'],
+  ];
 }
 
 /** FAKE list of things owned, with purchase dates and expected life. */
@@ -523,7 +539,8 @@ export function sampleConfig(): Grid {
     ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
-    ['dataset', 'watchlist', '', 'Watchlist', 'A1:C30', '', '', '', '', '', 'Companies to research'],
+    ['dataset', 'watchlist', '', 'Watchlist', 'A1:D30', '', '', '', '', '', 'Companies to research'],
+    ['dataset', 'companynotes', '', 'Company notes', 'A1:I500', '', '', '', '', '', 'Notes from annual reports and other sources, for followed companies'],
     ['setting', 'company_platforms', '', '', '', '', '', '', '', 'Shares', 'Shares held here get the company drill-down'],
     ['setting', 'company_top_count', '', '', '', '', '', '', '', '5', ''],
     ['dataset', 'tax', '', 'Tax', 'A1:J40', '', '', '', '', '', 'Tax in IRD layout'],
