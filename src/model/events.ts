@@ -158,10 +158,12 @@ export function notesFor(notes: CompanyNote[], name: string, ticker: string): Co
   return notes.filter((x) => (t && x.ticker && bare(x.ticker) === t) || (n && x.company && normName(x.company) === n));
 }
 
-/** Notes with Kind "Event" (or "Key event") and a date become chart events. */
+const PEOPLE = /people|management|leadership|board|executive|director/i;
+
+/** Notes with Kind "Event" (or "Key event") or "People" (management changes) and a date become chart events. */
 export function noteEvents(notes: CompanyNote[]): CompanyEvent[] {
   return notes
-    .filter((x) => /event/i.test(x.kind) && x.date)
+    .filter((x) => (/event/i.test(x.kind) || PEOPLE.test(x.kind)) && x.date)
     .map((x) => ({ date: x.date, kind: 'note' as const, title: x.title || x.detail, detail: x.title ? x.detail || undefined : undefined, url: x.url || undefined }));
 }
 
@@ -173,6 +175,7 @@ export interface NoteSection {
 
 const SECTIONS: [string, string, RegExp][] = [
   ['summary', "What's going on", /summary|overview|going on/i],
+  ['people', 'Management changes', PEOPLE],
   ['change', 'What changed from the year before', /chang/i],
   ['outlook', 'Outlook and plans', /outlook|guidance|forecast|plan|strategy/i],
   ['risk', 'Risks and things to watch', /risk|watch|concern/i],

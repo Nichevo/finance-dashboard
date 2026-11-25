@@ -4,11 +4,12 @@
  * Financials shape as the SEC figures, so the same charts and checks apply. Pure.
  */
 import type { Financials, YearFigures } from './company';
+import { fillGross } from './company';
 
 type Field = Exclude<keyof YearFigures, 'year' | 'dps'>;
 
 /** Yahoo series used for each figure (first one present wins). */
-export const YAHOO_SERIES: Record<Field, string[]> = {
+export const YAHOO_SERIES: Partial<Record<Field, string[]>> = {
   revenue: ['annualTotalRevenue', 'annualOperatingRevenue'],
   operatingIncome: ['annualOperatingIncome'],
   netIncome: ['annualNetIncomeCommonStockholders', 'annualNetIncome'],
@@ -26,10 +27,17 @@ export const YAHOO_SERIES: Record<Field, string[]> = {
   interest: ['annualInterestExpense'],
   cash: ['annualCashAndCashEquivalents'],
   shortInvestments: ['annualOtherShortTermInvestments'],
+  costOfRevenue: ['annualCostOfRevenue'],
+  grossProfit: ['annualGrossProfit'],
+  rnd: ['annualResearchAndDevelopment'],
+  sga: ['annualSellingGeneralAndAdministration'],
+  sbc: ['annualStockBasedCompensation'],
+  inventory: ['annualInventory'],
+  shares: ['annualDilutedAverageShares'],
 };
 /** Also fetched, to work out dividends per share. */
 export const YAHOO_EXTRA = ['annualCashDividendsPaid', 'annualDilutedAverageShares'];
-export const yahooTypes = () => [...new Set([...Object.values(YAHOO_SERIES).flat(), ...YAHOO_EXTRA])];
+export const yahooTypes = () => [...new Set([...Object.values(YAHOO_SERIES).flatMap((x) => x ?? []), ...YAHOO_EXTRA])];
 
 type Point = { asOfDate?: string; currencyCode?: string; reportedValue?: { raw?: number } } | null;
 
@@ -53,13 +61,16 @@ export function readYahooFundamentals(json: unknown, keep = 10): Financials {
   const rows = new Map<number, YearFigures>();
   const row = (y: number) => rows.get(y) ?? rows.set(y, { year: y }).get(y)!;
   for (const [field, names] of Object.entries(YAHOO_SERIES) as [Field, string[]][]) {
-    const s = names.map((n) => series.get(n)).find(Boolean);
+    const s = (names ?? []).map((n) => series.get(n)).find(Boolean);
     if (s) for (const [y, v] of s) row(y)[field] = v;
   }
   const paid = series.get('annualCashDividendsPaid'), shares = series.get('annualDilutedAverageShares');
   if (paid && shares) for (const [y, v] of paid) { const n = shares.get(y); if (n && n > 0 && v !== 0) row(y).dps = Math.abs(v) / n; }
   const years = [...rows.values()].filter((r) => r.revenue != null || r.netIncome != null).sort((a, b) => a.year - b.year).slice(-keep);
-  for (const r of years) if (r.freeCashFlow == null && r.operatingCashFlow != null && r.capex != null) r.freeCashFlow = r.operatingCashFlow - Math.abs(r.capex);
+  for (const r of years) {
+    if (r.freeCashFlow == null && r.operatingCashFlow != null && r.capex != null) r.freeCashFlow = r.operatingCashFlow - Math.abs(r.capex);
+    fillGross(r);
+  }
   const currency = [...curCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   return { currency, years };
 }

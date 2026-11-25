@@ -138,7 +138,7 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
           <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
           {holdings.length > 0 && <ConcentrationFlags holdings={holdings} cfg={cfg} fmt={fmt} />}
           <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
-          <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} holdings={holdings} cfg={cfg} fmt={fmt} />
+          <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} />
           {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
         </>
       )}

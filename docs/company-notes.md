@@ -6,6 +6,15 @@ Investments → Risk → Companies shows, for each company you follow closely:
   before, its outlook and plans, risks to watch, and other public views of it, with earlier years
   behind a button.
 - **Key events** on its share price chart, numbered, with a list underneath.
+- **Margins and costs**: gross, operating, net and free cash flow margins over the years, and
+  what cost of sales, R&D, selling and admin, and share-based pay take out of revenue, plus stock
+  on hand (inventory) in days and the change in the share count. Worked out automatically from
+  the SEC or Yahoo yearly figures; nothing to type in.
+- **More from the annual reports**: staff numbers, revenue by market and by segment, and any other
+  figure a report highlights (order backlog, customers, stores…), from the `Company figures` tab.
+  Single figures are listed with their change and drawn as a line once there are three periods;
+  figures split by market or segment are drawn as bars with each part's share and change.
+- **Management changes** (notes with Kind `People`) in their own section and on the price chart.
 - **Forecast**: revenue, profit, free cash flow and earnings per share for up to 10 years,
   worked out on the device from the company's own past figures, with sliders.
 
@@ -29,16 +38,36 @@ Headers (found by name, any order):
 | `Company` | The company's name, as in the watchlist. |
 | `Ticker` | Optional; matches with or without `.NZ` / `.AX`. |
 | `Date` | When it was published or happened (`2025-08-27`, `27/08/2025` or `27 Aug 2025`). |
-| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), or `Event`. |
+| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), or `Event`. |
 | `Headline` | One short sentence. |
 | `Detail` | One to three sentences, with figures where they help. |
 | `Source` | A link to where it came from (the report, the announcement, the article). |
 | `Period` | The report it belongs to, e.g. `FY2025`. Notes are grouped by this; the newest is shown first. |
 | `Written by` | `Claude`, `Local model`, `Me`, … shown under the notes. |
 
-Rows with Kind `Event` and a date are drawn on the share price chart alongside the automatic
+Rows with Kind `Event` or `People` and a date are drawn on the share price chart alongside the automatic
 events (annual reports and notable announcements from the SEC, dividend rises and cuts, share
 splits, and the biggest price moves in the range).
+
+## The `Company figures` tab
+
+Add it as dataset `companyfigures` in `AppConfig` (e.g. range `A1:J2000`). One row per number.
+Headers (found by name, any order):
+
+| Column | What goes in it |
+| --- | --- |
+| `Company` | The company's name, as in the watchlist. |
+| `Ticker` | Optional; matches with or without `.NZ` / `.AX`. |
+| `Period` | The report it comes from, e.g. `FY2025` or `HY2026` (a half year sorts before its full year). |
+| `Metric` | What it is, worded the same way every time: `Employees`, `Revenue by market`, `Revenue by segment`, `Order backlog`, `Customers`, `Stores`… |
+| `Group` | For a split, the part: `North America`, `Europe`, `Hospital`, `Homecare`… Blank for a single figure. |
+| `Value` | The number only: `164000`, `12.4`, `38.5`. |
+| `Unit` | `people`, `USD m`, `NZD m`, `%`, `customers`… The same unit for every row of a metric. |
+| `Source` | A link to the report page or table it came from. |
+| `Written by` | `Claude`, `Local model`, `Me`, … |
+
+Margins, cost of sales, R&D, share-based pay, inventory and share count come from the SEC or
+Yahoo automatically, so they don't need rows here unless a company isn't covered by either.
 
 ## Instructions for the writer
 
@@ -60,11 +89,19 @@ These are the same whoever writes the notes.
    - 1–3 `Risk`: new or growing risks, including ones the company flags itself.
    - 0–3 `View`: summaries of public analysis or commentary from other sources (analysts,
      reputable financial press, research sites), each with a link, saying whose view it is.
+   - `People` rows (with the date) for changes of chief executive, finance chief, chair or
+     other senior managers, saying who left, who came in and from where.
    - `Event` rows for dated events worth marking on the chart that the SEC data won't show
-     (e.g. NZX/ASX announcements, a new CEO, an acquisition, a profit warning, a capital raise).
+     (e.g. NZX/ASX announcements, an acquisition, a profit warning, a capital raise).
+   - In the `Company figures` tab, for the same report: `Employees` (staff at year end),
+     `Revenue by market` (by region or country, as the report splits it), `Revenue by segment`
+     (by business or product line), and up to three other figures the report highlights. Give the
+     year before too when the report shows it, so changes can be worked out. Use the report's own
+     currency and say so in `Unit`. Skip a company whose latest `Period` already has figure rows.
 4. Every row gets a `Source` link and `Written by`. State facts from the source; mark opinions
    as such. Don't recommend buying or selling.
 5. Append rows; don't change or delete rows someone else wrote.
+6. Never copy amounts from your own sheets into either tab: only public figures from the reports.
 
 ## Switching writers
 

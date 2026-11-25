@@ -263,7 +263,7 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no']], 'Company notes': companyNotesTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
 }
 
 /** FAKE notes on a made-up company, as Claude or a local model would write them from its annual report. */
@@ -280,6 +280,23 @@ export function companyNotesTab(): Grid {
     ['Robot maker H', 'RBTH', '2025-03-03', 'Event', 'New chief executive started', 'Came from a logistics software company.', 'https://example.com/ceo', '', 'Me'],
     ['Robot maker H', 'RBTH', '2024-08-29', 'Summary', 'A flat year', 'Customers delayed orders while interest rates were high.', src, 'FY2024', 'Claude'],
   ];
+}
+
+/** FAKE figures from annual reports: staff numbers and revenue by market, for the sample company. */
+export function companyFiguresTab(): Grid {
+  const src = 'https://example.com/annual-report-2025.pdf';
+  const rows: Grid = [['Company', 'Ticker', 'Period', 'Metric', 'Group', 'Value', 'Unit', 'Source', 'Written by']];
+  const staff: [string, number][] = [['FY2022', 1850], ['FY2023', 2010], ['FY2024', 1980], ['FY2025', 2240]];
+  for (const [p, v] of staff) rows.push(['Robot maker H', 'RBTH', p, 'Employees', '', String(v), 'people', src, 'Claude']);
+  const markets: [string, [string, number][]][] = [
+    ['FY2024', [['North America', 410], ['Europe', 260], ['Asia Pacific', 150], ['Other', 40]]],
+    ['FY2025', [['North America', 470], ['Europe', 270], ['Asia Pacific', 210], ['Other', 45]]],
+  ];
+  for (const [p, parts] of markets) for (const [g, v] of parts) rows.push(['Robot maker H', 'RBTH', p, 'Revenue by market', g, String(v), 'USD m', src, 'Claude']);
+  rows.push(['Robot maker H', 'RBTH', 'FY2025', 'Revenue by segment', 'Robots', '760', 'USD m', src, 'Claude']);
+  rows.push(['Robot maker H', 'RBTH', 'FY2025', 'Revenue by segment', 'Service plans', '235', 'USD m', src, 'Claude']);
+  rows.push(['Robot maker H', 'RBTH', 'FY2025', 'Order backlog', '', '1300', 'USD m', src, 'Claude']);
+  return rows;
 }
 
 /** FAKE list of things owned, with purchase dates and expected life. */
@@ -541,6 +558,7 @@ export function sampleConfig(): Grid {
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
     ['dataset', 'watchlist', '', 'Watchlist', 'A1:D30', '', '', '', '', '', 'Companies to research'],
     ['dataset', 'companynotes', '', 'Company notes', 'A1:I500', '', '', '', '', '', 'Notes from annual reports and other sources, for followed companies'],
+    ['dataset', 'companyfigures', '', 'Company figures', 'A1:J2000', '', '', '', '', '', 'Figures from annual reports: staff, revenue by market or segment, other numbers'],
     ['setting', 'company_platforms', '', '', '', '', '', '', '', 'Shares', 'Shares held here get the company drill-down'],
     ['setting', 'company_top_count', '', '', '', '', '', '', '', '5', ''],
     ['dataset', 'tax', '', 'Tax', 'A1:J40', '', '', '', '', '', 'Tax in IRD layout'],
