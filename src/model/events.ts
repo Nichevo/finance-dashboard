@@ -188,7 +188,8 @@ const SECTIONS: [string, string, RegExp][] = [
  * Older periods are returned too, newest first, for an "earlier years" list.
  */
 export function noteSections(notes: CompanyNote[]): { period: string; date: string; sections: NoteSection[] }[] {
-  const text = notes.filter((x) => !/event/i.test(x.kind));
+  // Event rows go on the chart and Peer rows into the comparison, not into the notes.
+  const text = notes.filter((x) => !/event/i.test(x.kind) && !/peer|compar|competitor|rival/i.test(x.kind));
   if (!text.length) return [];
   const periods: { period: string; date: string; rows: CompanyNote[]; order: number }[] = [];
   text.forEach((x, i) => {

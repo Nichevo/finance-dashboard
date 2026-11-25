@@ -15,6 +15,11 @@ Investments → Risk → Companies shows, for each company you follow closely:
   Single figures are listed with their change and drawn as a line once there are three periods;
   figures split by market or segment are drawn as bars with each part's share and change.
 - **Management changes** (notes with Kind `People`) in their own section and on the price chart.
+- **Compared with similar companies**: the company beside up to six comparable companies, with
+  revenue change and yearly growth, operating margin and its change, net margin, profit and EPS
+  change, free cash flow and gross margin over the last 3 or 5 years, and any one measure year by
+  year. Comparison companies come from `Peer` rows in the notes tab; with none, Yahoo Finance's
+  list of similar companies is used. Their figures load from the SEC or Yahoo like the company's own.
 - **Forecast**: revenue, profit, free cash flow and earnings per share for up to 10 years,
   worked out on the device from the company's own past figures, with sliders.
 
@@ -38,7 +43,7 @@ Headers (found by name, any order):
 | `Company` | The company's name, as in the watchlist. |
 | `Ticker` | Optional; matches with or without `.NZ` / `.AX`. |
 | `Date` | When it was published or happened (`2025-08-27`, `27/08/2025` or `27 Aug 2025`). |
-| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), or `Event`. |
+| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), or `Event`. |
 | `Headline` | One short sentence. |
 | `Detail` | One to three sentences, with figures where they help. |
 | `Source` | A link to where it came from (the report, the announcement, the article). |
@@ -91,6 +96,10 @@ These are the same whoever writes the notes.
      reputable financial press, research sites), each with a link, saying whose view it is.
    - `People` rows (with the date) for changes of chief executive, finance chief, chair or
      other senior managers, saying who left, who came in and from where.
+   - 3–6 `Peer` rows, once per company (skip if it already has them): listed companies in the
+     same industry and of a similar kind, with the ticker in brackets in the Headline (`.NZ` /
+     `.AX` for NZX and ASX listings) and one line on why they compare. Prefer peers the company
+     itself names as competitors.
    - `Event` rows for dated events worth marking on the chart that the SEC data won't show
      (e.g. NZX/ASX announcements, an acquisition, a profit warning, a capital raise).
    - In the `Company figures` tab, for the same report: `Employees` (staff at year end),

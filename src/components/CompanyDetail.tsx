@@ -12,6 +12,7 @@ import { priceStats, priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
 import type { CompanyFigure } from '../model/companyFigures';
 import { MarginsAndCosts, ReportFigures } from './CompanyFigures';
+import { CompanyCompare } from './CompanyCompare';
 import { CompanyForecast, CompanyNotes, EventList, chartMarkers, useEventFilter } from './CompanyInsights';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
@@ -115,6 +116,9 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
 
       {fin && <MarginsAndCosts fin={fin} />}
       <ReportFigures figures={figures} />
+      {!tickerWaiting && (fin || notes.length > 0 || !!yahooSymbol) && (
+        <CompanyCompare name={secName || company.name} ticker={ticker} symbol={yahooSymbol} fin={fin} notes={notes} />
+      )}
 
       {fin && <CompanyForecast fin={fin} price={lastPrice} priceCurrency={today.state === 'done' && today.value ? today.value.currency : ''} />}
 
