@@ -142,9 +142,11 @@ describe('which companies get the drill-down', () => {
     // Chipmaker A is in the top list already, so the watchlist only adds the robot maker.
     expect(list.filter((c) => c.group === 'watch').map((c) => c.name)).toEqual(['Robot maker H']);
     expect(list.find((c) => c.name === 'Robot maker H')?.follow).toBe(true);
+    expect(list.find((c) => c.name === 'Chipmaker A')?.follow).toBe(false);
+    expect(list.filter((c) => c.group === 'top' && c.name !== 'Chipmaker A').every((c) => c.follow)).toBe(true);
     // "Example Co shares" on the Shares platform is already a top exposure ("Example Co").
     expect(list.filter((c) => c.group === 'held')).toEqual([]);
-    expect(readWatchlist([['x'], ['Name', 'Symbol'], ['', 'ABC'], ['Foo', '']])).toEqual([{ name: 'ABC', ticker: 'ABC', note: '', follow: false }, { name: 'Foo', ticker: '', note: '', follow: false }]);
+    expect(readWatchlist([['x'], ['Name', 'Symbol'], ['', 'ABC'], ['Foo', '']])).toEqual([{ name: 'ABC', ticker: 'ABC', note: '', follow: true }, { name: 'Foo', ticker: '', note: '', follow: true }]);
     data.config.settings.company_skip = 'Example Co';
     const skipped = researchCompanies(readTopCompanies(readTable(data.datasets.topcos)), data.datasets.watchlist, readHoldings(data.datasets.holdings), data.config);
     expect(skipped.some((c) => c.name === 'Example Co')).toBe(false);

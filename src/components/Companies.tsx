@@ -25,7 +25,7 @@ export function Companies({ topcos, watchlist, notes, holdings, cfg, fmt }: { to
   return (
     <section className="card" id="inv-companies">
       <h2>Companies</h2>
-      <p className="muted small">Tap one for what it does, its revenue and profit over the years with a forecast, simple health checks, key events on its share price and its annual reports. ★ marks companies you follow closely, which also get notes from their annual reports.</p>
+      <p className="muted small">Tap one for what it does, its revenue and profit over the years with a forecast, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
       {GROUPS.map(([g, label]) => {
         const cs = list.filter((c) => c.group === g);
         if (!cs.length) return null;
@@ -35,7 +35,6 @@ export function Companies({ topcos, watchlist, notes, holdings, cfg, fmt }: { to
             <div className="chips">
               {cs.map((c) => (
                 <button key={c.name} className={`chip${open === c.name ? ' on' : ''}`} aria-expanded={open === c.name} onClick={() => pick(c)}>
-                  {(c.follow || notesFor(allNotes, c.name, c.ticker).length > 0) && <span className="follow-star" aria-label="followed closely">★</span>}
                   {c.name}{c.ticker ? <small> {c.ticker}</small> : null}
                 </button>
               ))}

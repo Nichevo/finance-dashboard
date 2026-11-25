@@ -13,11 +13,11 @@ The notes come from a `Company notes` tab in the sheet. The app only reads it. W
 rows (Claude, a local model on your own computer, or you) follows the same format and the same
 instructions below, so the writer can be swapped without changing the app.
 
-## Marking companies you follow closely
+## Which companies are followed
 
-Add a `Follow` column to the watchlist tab and put `yes` (or `y`, `x`, `✓`) against each company.
-Followed companies get a ★ in the Companies list, and the writer only writes notes for them.
-A company with notes in the tab also gets a ★, even if it isn't marked.
+Every company in the Companies list is followed: your biggest exposures, the watchlist, and
+shares held directly on the platforms in `company_platforms`. To leave one out, put `no` in the
+watchlist's `Follow` column against it (add a row for it if it isn't on the watchlist).
 
 ## The `Company notes` tab
 
@@ -44,8 +44,11 @@ splits, and the biggest price moves in the range).
 
 These are the same whoever writes the notes.
 
-1. Read the watchlist tab and take the companies with `Follow` set. Use only their names and
-   tickers. **Never read or send holdings, amounts or anything else from the sheet.**
+1. Make the list of companies: the watchlist tab, shares held directly on the platforms in
+   `company_platforms` (from the holdings tab, names and tickers only) and the top
+   `company_top_count` companies in the top-companies tab, minus any whose watchlist `Follow`
+   cell says `no`. Skip funds, cash and term deposits. Use only names and tickers.
+   **Never copy holdings, amounts or anything else from the sheet into notes or searches.**
 2. For each company, find its latest annual report (and the half-year report if it is newer)
    from the company's investor relations page, the SEC, the NZX or the ASX. Skip a company whose
    latest report already has rows (same `Period`) unless asked to redo it.
