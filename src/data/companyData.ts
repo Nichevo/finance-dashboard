@@ -13,6 +13,7 @@ import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '.
 import type { NewsItem } from '../model/news';
 import { readRss } from '../model/news';
 import { readYahooFundamentals } from '../model/fundamentals';
+import { readYahooPeers } from '../model/peers';
 import type { PriceHistory, TickerGuess } from '../model/price';
 import { pickTicker, readStooqCsv, readYahooChart } from '../model/price';
 
@@ -117,6 +118,29 @@ export function guessTicker(name: string, country?: string): Promise<TickerGuess
     const r = await fetch(`/api/lookup?q=${encodeURIComponent(name)}`, { credentials: 'same-origin' });
     if (!r.ok) return null;
     return pickTicker(await r.json(), country);
+  });
+}
+
+/** Similar companies' tickers from Yahoo Finance (through /api/peers). */
+export function similarTickers(symbol: string): Promise<string[]> {
+  return once(`peers:${symbol}`, async () => {
+    const r = await fetch(`/api/peers?s=${encodeURIComponent(symbol)}`, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load similar companies (${r.status}).`);
+    return readYahooPeers(await r.json());
+  });
+}
+
+/** Yearly figures for any company: from the SEC when it files there (and isn't an NZX or ASX listing), else Yahoo. */
+export function anyFinancials(name: string, ticker: string): Promise<{ fin: Financials | null; source: 'sec' | 'yahoo' | '' }> {
+  return once(`anyfin:${name}|${ticker}`, async () => {
+    const abroad = /\.(NZ|AX)$/i.test(ticker);
+    if (!abroad) {
+      const sec = await secCompany(name, ticker).catch(() => null);
+      if (sec && sec.financials.years.length) return { fin: sec.financials, source: 'sec' as const };
+    }
+    if (!ticker) return { fin: null, source: '' as const };
+    const y = await yahooFinancials(ticker).catch(() => null);
+    return y && y.years.length ? { fin: y, source: 'yahoo' as const } : { fin: null, source: '' as const };
   });
 }
 

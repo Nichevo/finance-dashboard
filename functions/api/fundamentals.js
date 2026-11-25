@@ -11,6 +11,8 @@ const TYPES = [
   'annualCurrentAssets', 'annualTotalLiabilitiesNetMinorityInterest', 'annualCurrentLiabilities', 'annualStockholdersEquity',
   'annualCommonStockEquity', 'annualLongTermDebt', 'annualCurrentDebt', 'annualInterestExpense', 'annualCashAndCashEquivalents',
   'annualOtherShortTermInvestments', 'annualCashDividendsPaid', 'annualDilutedAverageShares',
+  'annualCostOfRevenue', 'annualGrossProfit', 'annualResearchAndDevelopment', 'annualSellingGeneralAndAdministration',
+  'annualStockBasedCompensation', 'annualInventory',
 ];
 
 /** The Yahoo URL for a ticker, or null if it isn't a plausible ticker. */

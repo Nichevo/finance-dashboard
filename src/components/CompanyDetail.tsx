@@ -10,6 +10,9 @@ import type { NewsItem } from '../model/news';
 import type { PriceHistory, TickerGuess } from '../model/price';
 import { priceStats, priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
+import type { CompanyFigure } from '../model/companyFigures';
+import { MarginsAndCosts, ReportFigures } from './CompanyFigures';
+import { CompanyCompare } from './CompanyCompare';
 import { CompanyForecast, CompanyNotes, EventList, chartMarkers, useEventFilter } from './CompanyInsights';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
@@ -39,7 +42,7 @@ function big(n: number | undefined, cur: string): string {
 const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 
 /** Deeper information on one of the biggest company exposures. */
-export function CompanyDetail({ company, notes = [], fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; fmt: Fmt; onClose: () => void }) {
+export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; fmt: Fmt; onClose: () => void }) {
   // The SEC covers US-listed companies; NZX, ASX and other listings get their figures from Yahoo Finance.
   const outsideSec = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '') || /\.(NZ|AX)$/i.test(company.ticker);
   const sec = useLoad<SecCompany | null>(() => (outsideSec ? Promise.resolve(null) : secCompany(company.name, company.ticker)), `${company.name}|${company.ticker}`);
@@ -109,6 +112,12 @@ export function CompanyDetail({ company, notes = [], fmt, onClose }: { company: 
         <p className="muted small">
           No yearly figures found{yahooSymbol ? ` for ${yahooSymbol}` : ''}. Add a <code>Ticker</code> for it (e.g. NVDA, ABC.NZ or XYZ.AX) to match it exactly, or use the links below.
         </p>
+      )}
+
+      {fin && <MarginsAndCosts fin={fin} />}
+      <ReportFigures figures={figures} />
+      {!tickerWaiting && (fin || notes.length > 0 || !!yahooSymbol) && (
+        <CompanyCompare name={secName || company.name} ticker={ticker} symbol={yahooSymbol} fin={fin} notes={notes} />
       )}
 
       {fin && <CompanyForecast fin={fin} price={lastPrice} priceCurrency={today.state === 'done' && today.value ? today.value.currency : ''} />}

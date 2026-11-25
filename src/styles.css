@@ -350,3 +350,8 @@ button.more-link { background: none; border: none; color: var(--accent); font-we
 .events li.flash { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .notes-section ul { margin: 4px 0 10px; padding-left: 18px; }
 .notes-section li { margin: 4px 0; }
+.grid-table.compare tr.self th, .grid-table.compare tr.self td { background: var(--grid); }
+.grid-table.compare td.good { color: var(--good, #2a9d8f); }
+.grid-table.compare td.bad { color: var(--bad, #c0392b); }
+.grid-table.compare th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card, var(--bg)); text-align: left; }
+.grid-table.compare tr.self th:first-child { background: var(--grid); }

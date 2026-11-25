@@ -62,6 +62,19 @@ export interface YearFigures {
   cash?: number;
   shortInvestments?: number;
   dps?: number;
+  /** Cost of sales (cost of goods or services sold). */
+  costOfRevenue?: number;
+  grossProfit?: number;
+  /** Research and development spending. */
+  rnd?: number;
+  /** Selling, general and administrative costs. */
+  sga?: number;
+  /** Share-based pay: the cost of shares and options given to staff. */
+  sbc?: number;
+  /** Stock on hand (inventory) at the year end. */
+  inventory?: number;
+  /** Average number of shares (diluted), to see buybacks or dilution. */
+  shares?: number;
 }
 
 export interface Financials {
@@ -91,6 +104,14 @@ const CONCEPTS: Record<Exclude<keyof YearFigures, 'year' | 'freeCashFlow'>, stri
   cash: ['us-gaap:CashAndCashEquivalentsAtCarryingValue', 'us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents', 'ifrs-full:CashAndCashEquivalents'],
   shortInvestments: ['us-gaap:ShortTermInvestments', 'us-gaap:MarketableSecuritiesCurrent', 'us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
   dps: ['us-gaap:CommonStockDividendsPerShareDeclared', 'us-gaap:CommonStockDividendsPerShareCashPaid'],
+  costOfRevenue: ['us-gaap:CostOfRevenue', 'us-gaap:CostOfGoodsAndServicesSold', 'us-gaap:CostOfGoodsSold', 'us-gaap:CostOfServices', 'ifrs-full:CostOfSales'],
+  grossProfit: ['us-gaap:GrossProfit', 'ifrs-full:GrossProfit'],
+  rnd: ['us-gaap:ResearchAndDevelopmentExpense', 'us-gaap:ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost', 'ifrs-full:ResearchAndDevelopmentExpense'],
+  sga: ['us-gaap:SellingGeneralAndAdministrativeExpense', 'ifrs-full:SellingGeneralAndAdministrativeExpense'],
+  sbc: ['us-gaap:ShareBasedCompensation', 'us-gaap:AllocatedShareBasedCompensationExpense'],
+  inventory: ['us-gaap:InventoryNet', 'ifrs-full:Inventories'],
+  shares: ['us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding', 'us-gaap:WeightedAverageNumberOfSharesOutstandingBasic', 'ifrs-full:WeightedAverageNumberOfSharesOutstandingDiluted'],
+
 };
 
 const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 864e5;
@@ -128,8 +149,18 @@ export function readFinancials(json: unknown, keep = 10): Financials {
     }
   }
   const years = [...rows.values()].filter((r) => r.revenue != null || r.netIncome != null).sort((a, b) => a.year - b.year).slice(-keep);
-  for (const r of years) if (r.operatingCashFlow != null && r.capex != null) r.freeCashFlow = r.operatingCashFlow - Math.abs(r.capex);
+  for (const r of years) {
+    if (r.operatingCashFlow != null && r.capex != null) r.freeCashFlow = r.operatingCashFlow - Math.abs(r.capex);
+    fillGross(r);
+  }
   return { currency: currency.split('/')[0] || 'USD', years };
+}
+
+/** Gross profit from revenue less cost of sales, or the other way round, when only one is given. */
+export function fillGross(r: YearFigures): void {
+  if (r.revenue == null) return;
+  if (r.grossProfit == null && r.costOfRevenue != null) r.grossProfit = r.revenue - Math.abs(r.costOfRevenue);
+  else if (r.costOfRevenue == null && r.grossProfit != null) r.costOfRevenue = r.revenue - r.grossProfit;
 }
 
 export interface Checks {
