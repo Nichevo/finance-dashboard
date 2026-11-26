@@ -65,12 +65,13 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 - Response headers (`public/_headers`) set a strict Content-Security-Policy that only allows
   connections to Google sign-in, the Sheets API, Wikipedia (company descriptions) and (for the optional sync) the Dropbox API, and tell
   search engines not to index the site.
-- Investments → company drill-down looks up public information by the company's name or ticker only
+- Investments → Companies drill-down looks up public information by the company's name or ticker only
   (never amounts): SEC figures and annual reports through the site's own `/api/sec` function
   (`functions/api/sec`, a pass-through limited to three SEC endpoints, behind Cloudflare Access), and a
   description from Wikipedia's public API, and headlines from Google News' (or, as a fallback, Bing News') public RSS search through
   the site's `/api/news` function (a short search phrase only), and share prices (with dividends and splits) from Yahoo Finance (or Stooq)
-  through the site's `/api/price` function (a ticker and a range only), Yahoo's yearly company figures through `/api/fundamentals` (a ticker only),
+  through the site's `/api/price` function (a ticker and a range only; Investments → Companies → Market update and the Home
+  "big share price moves" alert use the same function for index, exchange-rate and company symbols), Yahoo's yearly company figures through `/api/fundamentals` (a ticker only),
   and Yahoo's symbol search through
   `/api/lookup` (the company name only) to guess a missing ticker. The SEC asks callers to identify themselves: set the Pages
   variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.

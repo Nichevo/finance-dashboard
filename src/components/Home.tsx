@@ -12,6 +12,7 @@ import { homeAlerts, safeAges, worthALook } from '../model/insights';
 import { readReference } from '../model/reference';
 import { onTrack } from '../model/onTrack';
 import { OnTrackCard } from './OnTrackCard';
+import { BigMoves } from './BigMoves';
 
 const SAFE_KEY = 'dashboard.safe.v1';
 
@@ -100,6 +101,8 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
           </ul>
         </section>
       )}
+
+      <BigMoves data={ledger.data} onOpen={() => onOpen('investments')} />
 
       {h.asOf && (
         <div className="tiles three">

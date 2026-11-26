@@ -32,7 +32,10 @@ describe('price pass-through', () => {
     expect(u[0]).toEqual({ source: 'yahoo', url: 'https://query1.finance.yahoo.com/v8/finance/chart/CHPA?range=5y&interval=1wk&events=div%2Csplits' });
     expect(u[1].url).toMatch(/^https:\/\/stooq\.com\/q\/d\/l\/\?s=chpa\.us&i=w&d1=\d{8}$/);
     expect(priceUrls('ABC.NZ', '1y')).toHaveLength(1);
-    for (const [s, r] of [['', '5y'], ['CHPA', '2d'], ['../x', '5y'], ['A B', '1y'], ['x'.repeat(20), '1y']]) expect(priceUrls(s, r)).toBeNull();
+    expect(priceUrls('^nz50', '1y')).toEqual([{ source: 'yahoo', url: 'https://query1.finance.yahoo.com/v8/finance/chart/%5ENZ50?range=1y&interval=1d&events=div%2Csplits' }]);
+    expect(priceUrls('NZDUSD=X', '1y')).toHaveLength(1);
+    expect(priceUrls('GC=F', '1y')).toHaveLength(1);
+    for (const [s, r] of [['', '5y'], ['CHPA', '2d'], ['../x', '5y'], ['A B', '1y'], ['x'.repeat(20), '1y'], ['^^X', '1y'], ['X^', '1y']]) expect(priceUrls(s, r)).toBeNull();
   });
 });
 

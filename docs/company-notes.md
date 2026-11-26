@@ -1,6 +1,6 @@
 # Company notes: annual report insights and key events
 
-Investments → Risk → Companies shows, for each company you follow closely:
+Investments → Companies shows, for each company you follow closely:
 
 - **What's going on**: a short summary of its latest annual report, what changed from the year
   before, its outlook and plans, risks to watch, and other public views of it, with earlier years
