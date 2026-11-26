@@ -78,6 +78,12 @@ Headers (found by name, any order):
 Margins, cost of sales, R&D, share-based pay, inventory and share count come from the SEC or
 Yahoo automatically, so they don't need rows here unless a company isn't covered by either.
 
+Rows named `Revenue`, `Operating profit`, `Net profit`, `EPS`, `Free cash flow` or `Dividend per share`
+(no Group) also fill the years the SEC or Yahoo don't have in Revenue and profit over time, the
+margins and the forecast, and rows with Period `HY2025` (or `H1 2025`, `H2 2025`) give the half-year
+view. The figures from the SEC or Yahoo win where both have a year. Units like `NZD m`, `USD bn`
+and `cents` are read as such.
+
 ## Instructions for the writer
 
 These are the same whoever writes the notes.
@@ -121,6 +127,14 @@ These are the same whoever writes the notes.
      (by business or product line), and up to three other figures the report highlights. Give the
      year before too when the report shows it, so changes can be worked out. Use the report's own
      currency and say so in `Unit`. Skip a company whose latest `Period` already has figure rows.
+   - Also in the `Company figures` tab, for companies outside the SEC (NZX, ASX and other
+     listings, where Yahoo keeps only about four years): the history the app charts, one row per
+     figure per period, with metrics named exactly `Revenue`, `Operating profit`, `Net profit`,
+     `EPS` and `Dividend per share` (blank Group). Go back 10 financial years (`FY2016`…), using
+     the multi-year summary most annual reports carry, once per company; then add each new year.
+     Add the half-year results too, with Period `HY2026` for the six months, so the app can show
+     first and second halves (it works out the second half from the full year). Put amounts in
+     `NZD m` / `AUD m` (or the report's currency) and EPS and dividends in `cents` or the currency.
 4. Every row gets a `Source` link and `Written by`. State facts from the source; mark opinions
    as such. Don't recommend buying or selling.
 5. Append rows; don't change or delete rows someone else wrote.

@@ -49,6 +49,8 @@ describe('ticker lookup pass-through', () => {
 
 import { fundamentalsUrl } from '../functions/api/fundamentals.js';
 import { yahooTypes } from '../src/model/fundamentals.ts';
+import { YAHOO_HALF_SERIES } from '../src/model/halves.ts';
+const yahooHalfTypes = () => Object.values(YAHOO_HALF_SERIES).flat();
 describe('fundamentals pass-through', () => {
   it('only builds a Yahoo request for a ticker, asking for every series the app reads', () => {
     const u = new URL(fundamentalsUrl('abc.nz', Date.UTC(2026, 10, 19)));
@@ -57,5 +59,9 @@ describe('fundamentals pass-through', () => {
     const types = u.searchParams.get('type').split(',');
     for (const t of yahooTypes()) expect(types).toContain(t);
     for (const bad of ['', '../x', 'A B', 'x'.repeat(20)]) expect(fundamentalsUrl(bad)).toBeNull();
+    const half = new URL(fundamentalsUrl('ABC.NZ', Date.UTC(2026, 10, 19), 'half')).searchParams.get('type').split(',');
+    for (const t of yahooHalfTypes()) expect(half).toContain(t);
+    expect(new URL(fundamentalsUrl('ABC.NZ', Date.UTC(2026, 10, 19), 'value')).searchParams.get('type')).toContain('trailingPeRatio');
+    expect(fundamentalsUrl('ABC.NZ', 0, 'other')).toBeNull();
   });
 });

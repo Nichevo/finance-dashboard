@@ -4,6 +4,7 @@ import type { CompanyFigure, FigureSeries, FigureSplit, MarginYear } from '../mo
 import { changeFrom, figureTables, margins } from '../model/companyFigures';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
+import { YearTable } from './YearTable';
 
 const pct = (x: number | null | undefined, dp = 1) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(dp)}%`);
 const pts = (x: number | null) => (x == null || !Number.isFinite(x) ? undefined : `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)} pts on the year before`);
@@ -64,16 +65,15 @@ export function MarginsAndCosts({ fin }: { fin: Financials }) {
           label="Margins over time"
         />
       )}
-      <div className="hscroll">
-        <table className="grid-table fin">
-          <thead><tr><th>Year</th>{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
-          <tbody>
-            {[...ms].reverse().map((m) => (
-              <tr key={m.year}><th>{m.year}</th>{cols.map((c) => <td key={c.key}>{c.fmt(m)}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <YearTable
+        label="Margins and costs by year"
+        cols={ms.map((m) => String(m.year))}
+        rows={cols.map((c) => c.key === 'stockDays'
+          ? { label: c.label, values: ms.map((m) => m.stockDays), fmt: (n: number) => `${Math.round(n)} days`, change: 'pct' as const, good: 'down' as const }
+          : c.key === 'sharesChange'
+            ? { label: 'Share count change', values: ms.map((m) => m.sharesChange), fmt: (n: number) => signed(n) }
+            : { label: c.label, values: ms.map((m) => m[c.key] as number | null), fmt: (n: number) => pct(n), change: 'pts' as const, good: c.key === 'costOfSales' ? 'down' as const : ['gross', 'operating', 'net'].includes(c.key) ? 'up' as const : 'none' as const })}
+      />
       <p className="muted small">
         Margins are profit as a share of revenue. Costs are shown as a share of revenue. Stock on hand is inventory in days of cost of sales.
         The share count is the average number of shares: it goes up when the company issues shares and down with buybacks.

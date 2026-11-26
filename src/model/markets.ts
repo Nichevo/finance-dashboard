@@ -9,10 +9,12 @@ export interface Market {
   fx: boolean;
   /** Interest rates (bond yields): moves are shown in percentage points, not percent. */
   rate: boolean;
+  /** Left off the rebased chart: rates, exchange rates and the VIX swing on a different scale. */
+  noChart: boolean;
 }
 
 /** Used when the sheet has no `market_indexes` setting. */
-export const DEFAULT_MARKETS = 'NZX 50 (^NZ50), ASX 200 (^AXJO), S&P 500 (^GSPC), Nasdaq (^IXIC), NZD/USD (NZDUSD=X), US 10-year rate (^TNX), Gold (GC=F)';
+export const DEFAULT_MARKETS = 'NZX 50 (^NZ50), ASX 200 (^AXJO), S&P 500 (^GSPC), Nasdaq (^IXIC), MSCI World (URTH), NZD/USD (NZDUSD=X), US 10-year rate (^TNX), Gold (GC=F), VIX fear gauge (^VIX)';
 
 /** Yahoo's US Treasury yield symbols: their level is already a percentage. */
 const RATES = new Set(['^IRX', '^FVX', '^TNX', '^TYX']);
@@ -31,7 +33,8 @@ export function readMarkets(setting: string | undefined): Market[] {
     const label = (m ? m[1] : p).trim() || (m ? m[2] : p).trim();
     const symbol = (m ? m[2] : p).trim().toUpperCase();
     if (!SYMBOL.test(symbol) || out.some((x) => x.symbol === symbol)) continue;
-    out.push({ label, symbol, fx: /=X$/.test(symbol), rate: RATES.has(symbol) });
+    const fx = /=X$/.test(symbol), rate = RATES.has(symbol);
+    out.push({ label, symbol, fx, rate, noChart: fx || rate || symbol === '^VIX' });
   }
   return out;
 }

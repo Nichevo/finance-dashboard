@@ -71,7 +71,7 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   description from Wikipedia's public API, and headlines from Google News' (or, as a fallback, Bing News') public RSS search through
   the site's `/api/news` function (a short search phrase only), and share prices (with dividends and splits) from Yahoo Finance (or Stooq)
   through the site's `/api/price` function (a ticker and a range only; Investments → Companies → Market update and the Home
-  "big share price moves" alert use the same function for index, exchange-rate and company symbols), Yahoo's yearly company figures through `/api/fundamentals` (a ticker only),
+  "big share price moves" alert use the same function for index, exchange-rate and company symbols), Yahoo's yearly and half-year company figures and P/E ratios through `/api/fundamentals` (a ticker only),
   and Yahoo's symbol search through
   `/api/lookup` (the company name only) to guess a missing ticker. The SEC asks callers to identify themselves: set the Pages
   variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.

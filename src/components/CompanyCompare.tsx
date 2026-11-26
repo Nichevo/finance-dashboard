@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { anyFinancials, similarTickers } from '../data/companyData';
+import { anyFinancials, similarTickers, valuation } from '../data/companyData';
+import type { Valuation } from '../model/fundamentals';
 import type { Financials } from '../model/company';
 import type { CompanyNote } from '../model/events';
 import type { Measure, Peer } from '../model/peers';
@@ -49,6 +50,17 @@ export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: str
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // P/E and forward P/E for the company and each peer (Yahoo; a ticker only).
+  const [vals, setVals] = useState<Record<string, Valuation | null>>({});
+  const symbols = [symbol, ...peers.map((p) => p.ticker)].filter(Boolean);
+  useEffect(() => {
+    let live = true;
+    for (const sym of symbols) valuation(sym).then((v) => live && setVals((x) => ({ ...x, [sym]: v })), () => undefined);
+    return () => { live = false; };
+  }, [symbols.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const peOf = (t: string, self: boolean) => vals[self ? symbol : t] ?? null;
+  const ratio = (x: number | null | undefined) => (x == null ? '–' : x.toFixed(1));
+
   const [span, setSpan] = useState(3);
   const [measure, setMeasure] = useState<Measure>('revenue');
 
@@ -89,7 +101,7 @@ export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: str
         <table className="grid-table fin compare">
           <thead>
             <tr>
-              <th>Company</th><th>Revenue change</th><th>A year</th><th>Operating margin</th><th>Change</th>
+              <th>Company</th><th>P/E</th><th>Forward P/E</th><th>Revenue change</th><th>A year</th><th>Operating margin</th><th>Change</th>
               <th>Net margin</th><th>Profit change</th><th>EPS change</th><th>Free cash flow margin</th><th>Gross margin</th><th>Revenue</th><th>Latest year</th>
             </tr>
           </thead>
@@ -97,6 +109,8 @@ export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: str
             {rows.filter((r) => r.self || r.year != null).map((r) => (
               <tr key={r.name} className={r.self ? 'self' : undefined}>
                 <th>{r.self ? <strong>{r.name}</strong> : r.name}{r.ticker && r.ticker !== r.name ? <small className="muted"> {r.ticker}</small> : null}</th>
+                <td>{ratio(peOf(r.ticker, r.self)?.pe)}</td>
+                <td>{ratio(peOf(r.ticker, r.self)?.forwardPe)}</td>
                 <td className={tone(r.revenueChange)}>{signedPct(r.revenueChange)}</td>
                 <td>{signedPct(r.revenueYearly)}</td>
                 <td>{pct(r.operatingMargin)}</td>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { guessTicker, priceHistory } from '../data/companyData';
+import { guessTicker, priceHistory, valuation } from '../data/companyData';
+import type { Valuation } from '../model/fundamentals';
 import type { AppConfig } from '../config/appConfig';
 import type { MarketMoves } from '../model/markets';
 import { marketMoves, readMarkets, rebaseTogether } from '../model/markets';
@@ -10,7 +11,7 @@ import type { ResearchCompany } from '../model/watchlist';
 import { LineChart } from './LineChart';
 import { COLOURS, nice, p1, pts } from './investUi';
 
-type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null } | { state: 'error'; message: string };
+type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null; symbol: string } | { state: 'error'; message: string };
 
 /** One year of daily prices for a symbol, or for a company whose ticker has to be guessed first. */
 function useHistory(symbol: string, name?: string, country?: string): Load {
@@ -20,8 +21,8 @@ function useHistory(symbol: string, name?: string, country?: string): Load {
     setS({ state: 'loading' });
     const sym = symbol ? Promise.resolve(symbol) : name ? guessTicker(name, country).then((g) => g?.symbol ?? '') : Promise.resolve('');
     sym
-      .then((x) => (x ? priceHistory(x, '1y') : null))
-      .then((h) => live && setS({ state: 'done', h }), (e: unknown) => live && setS({ state: 'error', message: e instanceof Error ? e.message : String(e) }));
+      .then(async (x) => ({ symbol: x, h: x ? await priceHistory(x, '1y') : null }))
+      .then(({ symbol: x, h }) => live && setS({ state: 'done', h, symbol: x }), (e: unknown) => live && setS({ state: 'error', message: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
   }, [symbol, name, country]);
   return s;
@@ -61,16 +62,39 @@ export interface MoveRowDef {
   rate?: boolean;
 }
 
+/** Dividend yield over the last 12 months of a daily history, or null. */
+export function trailingYield(h: PriceHistory | null): number | null {
+  if (!h?.dividends?.length || !h.closes.length) return null;
+  const from = new Date(Date.parse(`${h.dates.at(-1)}T00:00:00Z`) - 365 * 864e5).toISOString().slice(0, 10);
+  const sum = h.dividends.filter((d) => d.date > from).reduce((t, d) => t + d.amount, 0);
+  return sum > 0 ? sum / h.closes.at(-1)! : null;
+}
+
+/** P/E and forward P/E for a company row, once its symbol is known. */
+function useValuation(symbol: string, on: boolean): Valuation | null {
+  const [v, setV] = useState<Valuation | null>(null);
+  useEffect(() => {
+    let live = true;
+    setV(null);
+    if (on && symbol) valuation(symbol).then((x) => live && setV(x), () => undefined);
+    return () => { live = false; };
+  }, [symbol, on]);
+  return v;
+}
+
 /** One table row; reports its moves upward so the table can sort. */
-function MoveRow({ row, onMoves, onOpen, open }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean }) {
+function MoveRow({ row, onMoves, onOpen, open, extras }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean; extras?: boolean }) {
   const s = useHistory(row.symbol, row.name, row.country);
   const h = s.state === 'done' ? s.h : null;
+  const v = useValuation(s.state === 'done' ? s.symbol : '', !!extras);
+  const yld = extras ? trailingYield(h) : null;
+  const span = extras ? 8 : 6;
   const m = useMemo(() => (h ? marketMoves(h, !!row.rate) : null), [h, row.rate]);
   useEffect(() => { if (s.state !== 'loading') onMoves(row.key, m, h); }, [s.state, m]); // eslint-disable-line react-hooks/exhaustive-deps
   const cells = s.state === 'loading'
-    ? <td colSpan={6} className="muted small">Loading…</td>
+    ? <td colSpan={span} className="muted small">Loading…</td>
     : !m
-      ? <td colSpan={6} className="muted small">{s.state === 'error' ? 'No price source answered' : 'No share price found'}</td>
+      ? <td colSpan={span} className="muted small">{s.state === 'error' ? 'No price source answered' : 'No share price found'}</td>
       : (
         <>
           <td><Sparkline h={h!} /></td>
@@ -79,6 +103,8 @@ function MoveRow({ row, onMoves, onOpen, open }: { row: MoveRowDef; onMoves: (k:
           <td className="num wide-cell">{move(m.month, row.rate)}</td>
           <td className="num">{move(m.year, row.rate)}</td>
           <td className="num wide-cell">{move(m.fromHigh, row.rate)}</td>
+          {extras && <td className="num" title={v?.forwardPe != null ? `Forward P/E ${v.forwardPe.toFixed(1)}` : undefined}>{v?.pe != null ? v.pe.toFixed(1) : <span className="muted">–</span>}</td>}
+          {extras && <td className="num wide-cell">{yld != null ? p1(yld) : <span className="muted">–</span>}</td>}
         </>
       );
   return (
@@ -91,8 +117,10 @@ function MoveRow({ row, onMoves, onOpen, open }: { row: MoveRowDef; onMoves: (k:
 }
 
 /** A table of prices with a small graph and week / month / year moves. Rows can be grouped and tapped. */
-export function MovesTable({ groups, label, onOpen, openKey, onHistories }: {
+export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras }: {
   groups: { title?: string; rows: MoveRowDef[] }[];
+  /** Company tables: P/E and dividend yield columns too. */
+  extras?: boolean;
   label: string;
   onOpen?: (key: string) => void;
   openKey?: string | null;
@@ -126,12 +154,12 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories }: {
       <div className="hscroll">
         <table className="moves" aria-label={label}>
           <thead>
-            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th><th className="num">Week</th><th className="num wide-cell">Month</th><th className="num">Year</th><th className="num wide-cell">From high</th></tr>
+            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th><th className="num">Week</th><th className="num wide-cell">Month</th><th className="num">Year</th><th className="num wide-cell">From high</th>{extras && <><th className="num">P/E</th><th className="num wide-cell">Yield</th></>}</tr>
           </thead>
           {groups.map((g, gi) => g.rows.length > 0 && (
             <tbody key={g.title ?? gi}>
-              {multi && g.title && <tr className="group"><th colSpan={7}>{g.title}</th></tr>}
-              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} />)}
+              {multi && g.title && <tr className="group"><th colSpan={extras ? 9 : 7}>{g.title}</th></tr>}
+              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} />)}
             </tbody>
           ))}
         </table>
@@ -144,7 +172,7 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories }: {
 export function Markets({ cfg }: { cfg: AppConfig }) {
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
-  const chart = useMemo(() => rebaseTogether(list.filter((m) => !m.fx && !m.rate && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [list, hs]);
+  const chart = useMemo(() => rebaseTogether(list.filter((m) => !m.noChart && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [list, hs]);
   if (!list.length) return null;
   const latest = Object.values(hs).map((h) => h?.dates.at(-1)).filter(Boolean).sort().at(-1);
   return (

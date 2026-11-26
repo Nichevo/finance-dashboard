@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SecCompany, WikiSummary } from '../data/companyData';
-import { guessTicker, news, priceHistory, secCompany, wikiSummary, yahooFinancials } from '../data/companyData';
+import { guessTicker, news, priceHistory, secCompany, valuation, wikiSummary, yahooFinancials, yahooHalves } from '../data/companyData';
+import type { Valuation } from '../model/fundamentals';
+import type { HalfFigures } from '../model/halves';
+import { mergeSheetYears, sheetHalves } from '../model/sheetYears';
+import { YearTable } from './YearTable';
+import { trailingYield } from './Markets';
 import type { Fmt } from '../format';
 import type { CheckArea, Financials } from '../model/company';
 import type { CompanyEvent, CompanyNote } from '../model/events';
@@ -64,7 +69,15 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
   const yahooSymbol = priceSymbol(ticker, company.country);
   const needYahoo = sec.state === 'done' && !secFigures && !tickerWaiting && !!yahooSymbol;
   const yahoo = useLoad<Financials | null>(() => (needYahoo ? yahooFinancials(yahooSymbol) : Promise.resolve(null)), `fund:${needYahoo}|${yahooSymbol}`);
-  const fin = secFigures ? secFigures.financials : yahoo.state === 'done' && yahoo.value?.years.length ? yahoo.value : null;
+  const baseFin = secFigures ? secFigures.financials : yahoo.state === 'done' && yahoo.value?.years.length ? yahoo.value : null;
+  // Earlier years (and half years) typed into the Company figures tab fill what the SEC or Yahoo lack.
+  const fin = useMemo(() => mergeSheetYears(baseFin, figures), [baseFin, figures]);
+  const value = useLoad<Valuation | null>(() => (yahooSymbol && !tickerWaiting ? valuation(yahooSymbol).catch(() => null) : Promise.resolve(null)), `value:${yahooSymbol}|${tickerWaiting}`);
+  const halvesFor = async (): Promise<HalfFigures[]> => {
+    const fromSheet = sheetHalves(figures);
+    const fromSource = secFigures ? secFigures.halves : yahooSymbol ? await yahooHalves(yahooSymbol).catch(() => []) : [];
+    return fromSheet.length > fromSource.length ? fromSheet : fromSource;
+  };
   const today = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(yahooSymbol, '1y') : Promise.resolve(null)), `today:${yahooSymbol}|${tickerWaiting}`);
   const lastPrice = today.state === 'done' && today.value?.closes.length ? today.value.closes[today.value.closes.length - 1] : null;
   const events: CompanyEvent[] = [...(sec.state === 'done' && sec.value ? secEvents(sec.value.profile) : []), ...noteEvents(notes)];
@@ -99,18 +112,26 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
       <h3>Revenue and profit over time</h3>
       {(sec.state === 'loading' || (!secFigures && sec.state === 'done' && (tickerWaiting || (needYahoo && yahoo.state === 'loading')))) && <p className="muted small">Loading figures…</p>}
       {sec.state === 'error' && <p className="warn small">{sec.message}</p>}
-      {secFigures && <Figures fin={secFigures.financials} name={secFigures.profile.name || secFigures.entry.title} source={`annual reports filed with the SEC (${secFigures.profile.industry || 'industry not given'})`} />}
-      {secFigures && <Checks fin={secFigures.financials} />}
       {!secFigures && sec.state === 'done' && needYahoo && yahoo.state === 'error' && <p className="warn small">{yahoo.message}</p>}
-      {!secFigures && sec.state === 'done' && needYahoo && yahoo.state === 'done' && yahoo.value && yahoo.value.years.length > 0 && (
+      {fin && (sec.state === 'done' || sec.state === 'error') && (
         <>
-          <Figures fin={yahoo.value} name={company.name} source={`Yahoo Finance's yearly figures for ${yahooSymbol}`} />
-          <Checks fin={yahoo.value} />
+          <Figures
+            fin={fin}
+            name={secName || company.name}
+            source={`${secFigures ? `annual reports filed with the SEC (${secFigures.profile.industry || 'industry not given'})` : baseFin ? `Yahoo Finance's yearly figures for ${yahooSymbol}` : 'your Company figures tab'}${baseFin && fin !== baseFin ? ', with earlier years from your Company figures tab' : ''}`}
+            halves={halvesFor}
+            halvesKey={`${secFigures ? 'sec' : yahooSymbol}|${company.name}`}
+            price={lastPrice}
+            priceCurrency={today.state === 'done' && today.value ? today.value.currency : ''}
+            value={value.state === 'done' ? value.value : null}
+            history={today.state === 'done' ? today.value : null}
+          />
+          <Checks fin={fin} />
         </>
       )}
-      {!secFigures && sec.state === 'done' && !tickerWaiting && (!needYahoo || (yahoo.state === 'done' && !(yahoo.value && yahoo.value.years.length))) && (
+      {!fin && sec.state === 'done' && !tickerWaiting && (!needYahoo || yahoo.state === 'done') && (
         <p className="muted small">
-          No yearly figures found{yahooSymbol ? ` for ${yahooSymbol}` : ''}. Add a <code>Ticker</code> for it (e.g. NVDA, ABC.NZ or XYZ.AX) to match it exactly, or use the links below.
+          No yearly figures found{yahooSymbol ? ` for ${yahooSymbol}` : ''}. Add a <code>Ticker</code> for it (e.g. NVDA, ABC.NZ or XYZ.AX) to match it exactly, or add Revenue and Net profit rows to the <code>Company figures</code> tab.
         </p>
       )}
 
@@ -169,54 +190,111 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
   );
 }
 
-function Figures({ fin: f, name, source }: { fin: Financials; name: string; source: string }) {
+/** P/E today: Yahoo's when it has one, else the last price over the latest yearly EPS (same currency only). */
+export function peNow(value: Valuation | null, fin: Financials, price: number | null, priceCurrency: string): number | null {
+  if (value?.pe != null) return value.pe;
+  const eps = [...fin.years].reverse().find((y) => y.eps != null)?.eps;
+  return price && eps && eps > 0 && (!priceCurrency || priceCurrency === fin.currency) ? price / eps : null;
+}
+
+function Figures({ fin: f, name, source, halves, halvesKey, price: px, priceCurrency, value, history }: {
+  fin: Financials; name: string; source: string;
+  halves: () => Promise<HalfFigures[]>; halvesKey: string;
+  price: number | null; priceCurrency: string; value: Valuation | null; history?: PriceHistory | null;
+}) {
+  const [mode, setMode] = useState<'years' | 'halves'>('years');
+  const hs = useLoad<HalfFigures[]>(() => (mode === 'halves' ? halves() : Promise.resolve([])), `${halvesKey}|${mode}`);
   if (!f.years.length) return <p className="muted small">No yearly figures for {name}.</p>;
   const k = checks(f);
   const cur = f.currency;
   const ys = f.years;
   const last = ys[ys.length - 1];
+  const pe = peNow(value, f, px, priceCurrency);
+  const yld = trailingYield(history ?? null);
+  const halfList = mode === 'halves' && hs.state === 'done' ? hs.value : [];
+  const quarters = halfList.length > 0 && halfList.every((h) => h.months === 3);
   return (
     <>
       <div className="tiles">
         <Tile label={`Revenue ${last.year}`} value={big(last.revenue, cur)} sub={k.revenueGrowth != null ? `${pct(k.revenueGrowth)} a year over ${k.growthYears} years` : undefined} tone={k.revenueGrowth == null ? undefined : k.revenueGrowth >= 0 ? 'good' : 'bad'} />
         <Tile label={`Profit ${last.year}`} value={big(last.netIncome, cur)} sub={`net margin ${pct(k.netMargin)}`} tone={(last.netIncome ?? 0) < 0 ? 'bad' : undefined} />
-        <Tile label="Operating margin" value={pct(k.operatingMargin)} sub="operating profit ÷ revenue" />
+        <Tile label="P/E" value={pe != null ? pe.toFixed(1) : '–'} sub={[value?.forwardPe != null ? `forward ${value.forwardPe.toFixed(1)}` : '', yld != null ? `yield ${pct(yld)}` : ''].filter(Boolean).join(' · ') || 'price ÷ earnings per share'} />
         <Tile label="Free cash flow" value={big(last.freeCashFlow, cur)} sub={`${pct(k.fcfMargin)} of revenue`} tone={(last.freeCashFlow ?? 0) < 0 ? 'bad' : undefined} />
       </div>
-      <LineChart
-        dates={ys.map((y) => String(y.year))}
-        lines={[
-          { key: 'rev', label: 'Revenue', values: ys.map((y) => y.revenue ?? NaN), colour: 'var(--accent)', bold: true },
-          { key: 'ni', label: 'Profit', values: ys.map((y) => y.netIncome ?? NaN), colour: 'var(--need)' },
-          { key: 'fcf', label: 'Free cash flow', values: ys.map((y) => y.freeCashFlow ?? NaN), colour: 'var(--want)', dashed: true },
-        ]}
-        fmtY={(n) => big(n, cur === 'USD' ? cur : '')}
-        zero={0}
-        height={220}
-        xEvery={2}
-        label={`Revenue, profit and free cash flow of ${name}`}
-      />
-      <div className="hscroll">
-        <table className="grid-table fin">
-          <thead><tr><th>Year</th><th>Revenue</th><th>Operating profit</th><th>Profit</th><th>Free cash flow</th><th>EPS</th></tr></thead>
-          <tbody>
-            {[...ys].reverse().map((y) => (
-              <tr key={y.year}>
-                <th>{y.year}</th>
-                <td>{big(y.revenue, cur)}</td>
-                <td>{big(y.operatingIncome, cur)}</td>
-                <td className={(y.netIncome ?? 0) < 0 ? 'bad' : undefined}>{big(y.netIncome, cur)}</td>
-                <td>{big(y.freeCashFlow, cur)}</td>
-                <td>{y.eps != null ? y.eps.toFixed(2) : '–'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="segmented sort-switch" role="group" aria-label="Years or half years">
+        <button aria-pressed={mode === 'years'} onClick={() => setMode('years')}>Years</button>
+        <button aria-pressed={mode === 'halves'} onClick={() => setMode('halves')}>Half years</button>
       </div>
-      <p className="muted small">
-        From {source}, by the calendar year each financial year ends in{cur ? `, in ${cur}` : ''}.
-        {k.lossYears > 0 ? ` Made a loss in ${k.lossYears} of these ${ys.length} years.` : ` Profitable in all ${ys.length} years shown.`}
-      </p>
+      {mode === 'years' && (
+        <>
+          <LineChart
+            dates={ys.map((y) => String(y.year))}
+            lines={[
+              { key: 'rev', label: 'Revenue', values: ys.map((y) => y.revenue ?? NaN), colour: 'var(--accent)', bold: true },
+              { key: 'ni', label: 'Profit', values: ys.map((y) => y.netIncome ?? NaN), colour: 'var(--need)' },
+              { key: 'fcf', label: 'Free cash flow', values: ys.map((y) => y.freeCashFlow ?? NaN), colour: 'var(--want)', dashed: true },
+            ]}
+            fmtY={(n) => big(n, cur === 'USD' ? cur : '')}
+            zero={0}
+            height={220}
+            xEvery={ys.length > 8 ? 2 : 1}
+            label={`Revenue, profit and free cash flow of ${name}`}
+          />
+          <YearTable
+            label={`Yearly figures of ${name}`}
+            cols={ys.map((y) => String(y.year))}
+            rows={[
+              { label: 'Revenue', values: ys.map((y) => y.revenue), fmt: (n) => big(n, cur), change: 'pct' },
+              { label: 'Operating profit', values: ys.map((y) => y.operatingIncome), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+              { label: 'Profit', values: ys.map((y) => y.netIncome), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+              { label: 'Net margin', values: ys.map((y) => (y.netIncome != null && y.revenue ? y.netIncome / y.revenue : undefined)), fmt: (n) => pct(n), change: 'pts' },
+              { label: 'Free cash flow', values: ys.map((y) => y.freeCashFlow), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+              { label: 'EPS', values: ys.map((y) => y.eps), fmt: (n) => n.toFixed(2), change: 'pct', bad: (n) => n < 0 },
+              { label: 'Dividend per share', values: ys.map((y) => y.dps), fmt: (n) => n.toFixed(2), change: 'pct' },
+            ]}
+          />
+          <p className="muted small">
+            From {source}, by the calendar year each financial year ends in{cur ? `, in ${cur}` : ''}. The % change is on the year before.
+            {k.lossYears > 0 ? ` Made a loss in ${k.lossYears} of these ${ys.length} years.` : ` Profitable in all ${ys.length} years shown.`}
+          </p>
+        </>
+      )}
+      {mode === 'halves' && hs.state === 'loading' && <p className="muted small">Loading half years…</p>}
+      {mode === 'halves' && hs.state === 'error' && <p className="warn small">{hs.message}</p>}
+      {mode === 'halves' && hs.state === 'done' && !halfList.length && (
+        <p className="muted small">No half-year figures found. Add rows with Period <code>HY2026</code> (and <code>FY2026</code>) for Revenue and Net profit to the <code>Company figures</code> tab.</p>
+      )}
+      {halfList.length > 0 && (
+        <>
+          <LineChart
+            dates={halfList.map((h) => h.label)}
+            lines={[
+              { key: 'rev', label: 'Revenue', values: halfList.map((h) => h.revenue ?? NaN), colour: 'var(--accent)', bold: true },
+              { key: 'ni', label: 'Profit', values: halfList.map((h) => h.netIncome ?? NaN), colour: 'var(--need)' },
+            ]}
+            fmtY={(n) => big(n, cur === 'USD' ? cur : '')}
+            zero={0}
+            height={200}
+            xEvery={halfList.length > 8 ? 2 : 1}
+            label={`${quarters ? 'Quarterly' : 'Half-year'} revenue and profit of ${name}`}
+          />
+          <YearTable
+            label={`${quarters ? 'Quarterly' : 'Half-year'} figures of ${name}`}
+            cols={halfList.map((h) => h.label)}
+            lag={quarters ? 4 : 2}
+            rows={[
+              { label: 'Revenue', values: halfList.map((h) => h.revenue), fmt: (n) => big(n, cur), change: 'pct' },
+              { label: 'Operating profit', values: halfList.map((h) => h.operatingIncome), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+              { label: 'Profit', values: halfList.map((h) => h.netIncome), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+              { label: 'EPS', values: halfList.map((h) => h.eps), fmt: (n) => n.toFixed(2), change: 'pct', bad: (n) => n < 0 },
+            ]}
+          />
+          <p className="muted small">
+            {quarters ? 'Three-month periods: this company reports quarterly.' : 'H1 is the first half of the financial year ending in that year; H2 is the full year less H1.'}
+            {' '}The % change is against the same {quarters ? 'quarter' : 'half'} a year before.
+          </p>
+        </>
+      )}
     </>
   );
 }

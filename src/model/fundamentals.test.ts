@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { companyChecks } from './company';
-import { readYahooFundamentals, yahooTypes } from './fundamentals';
+import { readYahooFundamentals, readYahooValuation, yahooTypes } from './fundamentals';
 
 const series = (type: string, pts: [string, number][], cur = 'NZD') => ({
   meta: { symbol: ['ABC.NZ'], type: [type] },
@@ -30,5 +30,20 @@ describe('Yahoo yearly figures', () => {
   it('asks for every series it reads', () => {
     expect(yahooTypes()).toContain('annualTotalRevenue');
     expect(yahooTypes()).toContain('annualDilutedAverageShares');
+  });
+});
+
+describe('valuation', () => {
+  it('takes the latest P/E, forward P/E and market value', () => {
+    const pt = (d: string, v: number, c = 'NZD') => ({ asOfDate: d, currencyCode: c, reportedValue: { raw: v } });
+    const v = readYahooValuation({ timeseries: { result: [
+      { meta: { type: ['trailingPeRatio'] }, trailingPeRatio: [pt('2026-09-30', 20), pt('2026-11-25', 22.5), null] },
+      { meta: { type: ['trailingForwardPeRatio'] }, trailingForwardPeRatio: [pt('2026-11-25', 18)] },
+      { meta: { type: ['trailingMarketCap'] }, trailingMarketCap: [pt('2026-11-25', 5e9)] },
+    ] } });
+    expect(v).toEqual({ pe: 22.5, forwardPe: 18, marketCap: 5e9, currency: 'NZD', asOf: '2026-11-25' });
+    expect(readYahooValuation({ timeseries: { result: [] } })).toBeNull();
+    const loss = readYahooValuation({ timeseries: { result: [{ meta: { type: ['trailingPeRatio'] }, trailingPeRatio: [pt('2026-11-25', -5)] }] } })!;
+    expect(loss.pe).toBeNull();
   });
 });
