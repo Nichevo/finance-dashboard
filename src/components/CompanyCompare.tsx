@@ -21,7 +21,7 @@ function big(n: number | null | undefined, cur: string): string {
   return `${s}${sym}${a.toFixed(2)}`;
 }
 
-type Loaded = { state: 'loading' } | { state: 'done'; fin: Financials | null };
+type Loaded = { state: 'loading' } | { state: 'done'; fin: Financials | null } | { state: 'error' };
 
 /** The company beside similar companies: a summary table and one measure year by year. */
 export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: string; ticker: string; symbol: string; fin: Financials | null; notes: CompanyNote[] }) {
@@ -38,17 +38,22 @@ export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: str
 
   const [figs, setFigs] = useState<Record<string, Loaded>>({});
   const key = peers.map((p) => `${p.name}|${p.ticker}`).join(',');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    setFigs(Object.fromEntries(peers.map((p) => [p.ticker || p.name, { state: 'loading' } as Loaded])));
+    setFigs((was) => Object.fromEntries(peers.map((p) => {
+      const k = p.ticker || p.name;
+      return [k, was[k]?.state === 'done' ? was[k] : { state: 'loading' } as Loaded];
+    })));
     for (const p of peers) {
+      const k = p.ticker || p.name;
       anyFinancials(p.name, p.ticker).then(
-        (r) => live && setFigs((f) => ({ ...f, [p.ticker || p.name]: { state: 'done', fin: r.fin } })),
-        () => live && setFigs((f) => ({ ...f, [p.ticker || p.name]: { state: 'done', fin: null } })),
+        (r) => live && setFigs((f) => ({ ...f, [k]: { state: 'done', fin: r.fin } })),
+        () => live && setFigs((f) => ({ ...f, [k]: { state: 'error' } })),
       );
     }
     return () => { live = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // P/E and forward P/E for the company and each peer (Yahoo; a ticker only).
   const [vals, setVals] = useState<Record<string, Valuation | null>>({});
@@ -81,12 +86,13 @@ export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: str
     const l = figs[p.ticker || p.name];
     return { name: p.name, ticker: p.ticker, fin: l?.state === 'done' ? l.fin : null, self: false, peer: p };
   })];
-  const loading = peers.filter((p) => figs[p.ticker || p.name]?.state !== 'done').length;
+  const loading = peers.filter((p) => (figs[p.ticker || p.name]?.state ?? 'loading') === 'loading').length;
   const rows = entries.map((e) => ({ ...compareRow(e.name, e.ticker, e.fin, span), self: e.self }));
   const m = MEASURES.find((x) => x.key === measure)!;
   const table = measureTable(entries.map((e) => ({ name: e.name, fin: e.fin })), measure, span);
   const currencies = [...new Set(rows.map((r) => r.currency).filter(Boolean))];
   const missing = rows.filter((r) => !r.self && r.year == null && figs[r.ticker || r.name]?.state === 'done');
+  const failed = peers.filter((p) => figs[p.ticker || p.name]?.state === 'error');
 
   return (
     <>
@@ -97,6 +103,12 @@ export function CompanyCompare({ name, ticker, symbol, fin, notes }: { name: str
         ))}
       </div>
       {loading > 0 && <p className="muted small">Loading figures for {loading} {loading === 1 ? 'company' : 'companies'}…</p>}
+      {failed.length > 0 && (
+        <p className="warn small">
+          Couldn't load figures for {failed.map((p) => p.name).join(', ')} (Yahoo may be busy).{' '}
+          <button className="ghost small" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </p>
+      )}
       <div className="hscroll">
         <table className="grid-table fin compare">
           <thead>

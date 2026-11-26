@@ -26,6 +26,30 @@ function once<T>(key: string, f: () => Promise<T>): Promise<T> {
   return memo.get(key) as Promise<T>;
 }
 
+/**
+ * Calls to this site's Yahoo-backed functions go through a small queue (a few at a time) and are
+ * retried after a pause when Yahoo answers "too many requests", so opening Companies with many
+ * companies and their comparison companies doesn't get the site throttled.
+ */
+const YAHOO_AT_ONCE = 4;
+let running = 0;
+const waiting: (() => void)[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export async function yahooFetch(url: string, tries = 3): Promise<Response> {
+  if (running >= YAHOO_AT_ONCE) await new Promise<void>((r) => waiting.push(r));
+  running++;
+  try {
+    for (let i = 0; ; i++) {
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (i >= tries - 1 || ![429, 502, 503].includes(r.status)) return r;
+      await sleep(1500 * 2 ** i + Math.random() * 500);
+    }
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
+}
+
 async function getJson(url: string): Promise<unknown> {
   const r = await fetch(url, { credentials: 'same-origin' });
   if (r.status === 404 && url.startsWith('/api/')) throw new Error('Company figures need the site to be running on Cloudflare (not available in local preview).');
@@ -114,7 +138,7 @@ export function news(query: string): Promise<NewsItem[]> {
 /** Share price history for a ticker (through this site's /api/price function). */
 export function priceHistory(symbol: string, range: '1y' | '5y' | '10y'): Promise<PriceHistory | null> {
   return once(`price:${symbol}|${range}`, async () => {
-    const r = await fetch(`/api/price?s=${encodeURIComponent(symbol)}&r=${range}`, { credentials: 'same-origin' });
+    const r = await yahooFetch(`/api/price?s=${encodeURIComponent(symbol)}&r=${range}`);
     if (r.status === 404 && !r.headers.get('X-Source')) {
       const t = await r.text();
       if (/No price source/.test(t)) return null;
@@ -128,7 +152,7 @@ export function priceHistory(symbol: string, range: '1y' | '5y' | '10y'): Promis
 /** A best guess at a company's ticker from its name (through this site's /api/lookup function), or null. */
 export function guessTicker(name: string, country?: string): Promise<TickerGuess | null> {
   return once(`lookup:${name}|${country ?? ''}`, async () => {
-    const r = await fetch(`/api/lookup?q=${encodeURIComponent(name)}`, { credentials: 'same-origin' });
+    const r = await yahooFetch(`/api/lookup?q=${encodeURIComponent(name)}`);
     if (!r.ok) return null;
     return pickTicker(await r.json(), country);
   });
@@ -137,7 +161,7 @@ export function guessTicker(name: string, country?: string): Promise<TickerGuess
 /** Similar companies' tickers from Yahoo Finance (through /api/peers). */
 export function similarTickers(symbol: string): Promise<string[]> {
   return once(`peers:${symbol}`, async () => {
-    const r = await fetch(`/api/peers?s=${encodeURIComponent(symbol)}`, { credentials: 'same-origin' });
+    const r = await yahooFetch(`/api/peers?s=${encodeURIComponent(symbol)}`);
     if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load similar companies (${r.status}).`);
     return readYahooPeers(await r.json());
   });
@@ -152,7 +176,8 @@ export function anyFinancials(name: string, ticker: string): Promise<{ fin: Fina
       if (sec && sec.financials.years.length) return { fin: sec.financials, source: 'sec' as const };
     }
     if (!ticker) return { fin: null, source: '' as const };
-    const y = await yahooFinancials(ticker).catch(() => null);
+    // A failed Yahoo call (e.g. too many requests) is thrown, not remembered, so it can be retried.
+    const y = await yahooFinancials(ticker);
     return y && y.years.length ? { fin: y, source: 'yahoo' as const } : { fin: null, source: '' as const };
   });
 }
@@ -160,7 +185,7 @@ export function anyFinancials(name: string, ticker: string): Promise<{ fin: Fina
 /** Half-year (or quarterly) figures from Yahoo Finance for a ticker; [] if it has none. */
 export function yahooHalves(symbol: string): Promise<HalfFigures[]> {
   return once(`halves:${symbol}`, async () => {
-    const r = await fetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}&k=half`, { credentials: 'same-origin' });
+    const r = await yahooFetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}&k=half`);
     if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load half-year figures (${r.status}).`);
     return readYahooHalves(await r.json());
   });
@@ -169,7 +194,7 @@ export function yahooHalves(symbol: string): Promise<HalfFigures[]> {
 /** P/E, forward P/E and market value from Yahoo Finance for a ticker, or null. */
 export function valuation(symbol: string): Promise<Valuation | null> {
   return once(`value:${symbol}`, async () => {
-    const r = await fetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}&k=value`, { credentials: 'same-origin' });
+    const r = await yahooFetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}&k=value`);
     if (!r.ok) return null;
     return readYahooValuation(await r.json());
   });
@@ -178,7 +203,7 @@ export function valuation(symbol: string): Promise<Valuation | null> {
 /** Yearly figures from Yahoo Finance for a ticker (through /api/fundamentals), for companies outside the SEC. */
 export function yahooFinancials(symbol: string): Promise<Financials> {
   return once(`fund:${symbol}`, async () => {
-    const r = await fetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}`, { credentials: 'same-origin' });
+    const r = await yahooFetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}`);
     if (r.status === 404 && !r.headers.get('X-Reason')) throw new Error('Company figures need the site to be running on Cloudflare.');
     if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load company figures (${r.status}).`);
     return readYahooFundamentals(await r.json());

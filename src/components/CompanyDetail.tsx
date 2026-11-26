@@ -75,7 +75,9 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
   const value = useLoad<Valuation | null>(() => (yahooSymbol && !tickerWaiting ? valuation(yahooSymbol).catch(() => null) : Promise.resolve(null)), `value:${yahooSymbol}|${tickerWaiting}`);
   const halvesFor = async (): Promise<HalfFigures[]> => {
     const fromSheet = sheetHalves(figures);
-    const fromSource = secFigures ? secFigures.halves : yahooSymbol ? await yahooHalves(yahooSymbol).catch(() => []) : [];
+    // Yahoo keeps only a quarter or two for most NZX and ASX companies: not worth a chart on its own.
+    const yh = !secFigures && yahooSymbol ? await yahooHalves(yahooSymbol).catch(() => []) : [];
+    const fromSource = secFigures ? secFigures.halves : yh.length >= 3 ? yh : [];
     return fromSheet.length > fromSource.length ? fromSheet : fromSource;
   };
   const today = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(yahooSymbol, '1y') : Promise.resolve(null)), `today:${yahooSymbol}|${tickerWaiting}`);
@@ -249,12 +251,14 @@ function Figures({ fin: f, name, source, halves, halvesKey, price: px, priceCurr
               { label: 'Profit', values: ys.map((y) => y.netIncome), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
               { label: 'Net margin', values: ys.map((y) => (y.netIncome != null && y.revenue ? y.netIncome / y.revenue : undefined)), fmt: (n) => pct(n), change: 'pts' },
               { label: 'Free cash flow', values: ys.map((y) => y.freeCashFlow), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+              { label: 'Capital spending', values: ys.map((y) => (y.capex != null ? Math.abs(y.capex) : undefined)), fmt: (n) => big(n, cur), change: 'pct', good: 'none' },
+              { label: 'Capex share of revenue', values: ys.map((y) => (y.capex != null && y.revenue ? Math.abs(y.capex) / y.revenue : undefined)), fmt: (n) => pct(n), change: 'pts', good: 'none' },
               { label: 'EPS', values: ys.map((y) => y.eps), fmt: (n) => n.toFixed(2), change: 'pct', bad: (n) => n < 0 },
               { label: 'Dividend per share', values: ys.map((y) => y.dps), fmt: (n) => n.toFixed(2), change: 'pct' },
             ]}
           />
           <p className="muted small">
-            From {source}, by the calendar year each financial year ends in{cur ? `, in ${cur}` : ''}. The % change is on the year before.
+            From {source}, by the calendar year each financial year ends in{cur ? `, in ${cur}` : ''}. The % change is on the year before. Capital spending is what the company paid for buildings, equipment and other long-term assets; free cash flow is operating cash flow less it.
             {k.lossYears > 0 ? ` Made a loss in ${k.lossYears} of these ${ys.length} years.` : ` Profitable in all ${ys.length} years shown.`}
           </p>
         </>
@@ -262,7 +266,7 @@ function Figures({ fin: f, name, source, halves, halvesKey, price: px, priceCurr
       {mode === 'halves' && hs.state === 'loading' && <p className="muted small">Loading half years…</p>}
       {mode === 'halves' && hs.state === 'error' && <p className="warn small">{hs.message}</p>}
       {mode === 'halves' && hs.state === 'done' && !halfList.length && (
-        <p className="muted small">No half-year figures found. Add rows with Period <code>HY2026</code> (and <code>FY2026</code>) for Revenue and Net profit to the <code>Company figures</code> tab.</p>
+        <p className="muted small">No half-year figures yet. Yahoo doesn't keep them for most NZX and ASX companies, so they come from rows with Period <code>HY2026</code> (and <code>FY2026</code>) for Revenue and Net profit in the <code>Company figures</code> tab, which the monthly notes run fills in.</p>
       )}
       {halfList.length > 0 && (
         <>

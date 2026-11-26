@@ -9,7 +9,7 @@ import { fillGross } from './company';
 import type { CompanyFigure } from './companyFigures';
 import type { HalfFigures } from './halves';
 
-type Field = 'revenue' | 'operatingIncome' | 'netIncome' | 'eps' | 'freeCashFlow' | 'dps';
+type Field = 'revenue' | 'operatingIncome' | 'netIncome' | 'eps' | 'freeCashFlow' | 'dps' | 'capex';
 const METRICS: [Field, RegExp][] = [
   ['revenue', /^(total )?(revenue|sales|operating revenue|turnover)$/i],
   ['operatingIncome', /^(operating (profit|income|earnings)|ebit)$/i],
@@ -17,6 +17,7 @@ const METRICS: [Field, RegExp][] = [
   ['eps', /^(eps|(diluted |basic )?earnings per share)$/i],
   ['freeCashFlow', /^free cash ?flow$/i],
   ['dps', /^(dps|dividends? per share)$/i],
+  ['capex', /^(capex|capital (expenditure|spending))$/i],
 ];
 
 /** How much one unit is worth: "NZD m" → 1e6, "USD bn" → 1e9, "cents" → 0.01. */

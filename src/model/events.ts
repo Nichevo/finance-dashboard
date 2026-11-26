@@ -177,6 +177,7 @@ const SECTIONS: [string, string, RegExp][] = [
   ['summary', "What's going on", /summary|overview|going on/i],
   ['people', 'Management changes', PEOPLE],
   ['change', 'What changed from the year before', /chang/i],
+  ['capex', 'Major capital spending', /^(capex|capital( spending| expenditure)?|investment|project)s?$/i],
   ['outlook', 'Outlook and plans', /outlook|guidance|forecast|plan|strategy/i],
   ['risk', 'Risks and things to watch', /risk|watch|concern/i],
   ['view', 'Other views', /view|analys|analyst|opinion|rating/i],
