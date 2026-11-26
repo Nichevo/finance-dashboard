@@ -43,7 +43,7 @@ Headers (found by name, any order):
 | `Company` | The company's name, as in the watchlist. |
 | `Ticker` | Optional; matches with or without `.NZ` / `.AX`. |
 | `Date` | When it was published or happened (`2025-08-27`, `27/08/2025` or `27 Aug 2025`). |
-| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), `Event`, or `Upcoming` (an announced date still ahead: results, a dividend's ex-date, the annual meeting; Headline e.g. `Half-year result`, `Final dividend 12c (ex-date)`). |
+| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), `Capex` (a major capital project: a new factory, data centre, network build or acquisition of assets, with its cost and timing), `Event`, or `Upcoming` (an announced date still ahead: results, a dividend's ex-date, the annual meeting; Headline e.g. `Half-year result`, `Final dividend 12c (ex-date)`). |
 | `Headline` | One short sentence. |
 | `Detail` | One to three sentences, with figures where they help. |
 | `Source` | A link to where it came from (the report, the announcement, the article). |
@@ -113,6 +113,8 @@ These are the same whoever writes the notes.
      there is one, otherwise the exchange suffix (`.NZ`, `.AX`, `.L`, `.PA`, `.AS`, `.ST`, `.T`,
      `.HK`, `.KS`, …). Add one line on why they compare. Prefer peers the company itself names
      as competitors. Skip private companies: they have no figures to compare.
+   - `Capex` rows for the major capital projects the report describes (what, where, how much,
+     when it should finish), so they show under Major capital spending.
    - `Event` rows for dated events worth marking on the chart that the SEC data won't show
      (e.g. NZX/ASX announcements, an acquisition, a profit warning, a capital raise).
    - `Upcoming` rows for announced dates in the next six months, every run (not tied to a report):
@@ -130,7 +132,7 @@ These are the same whoever writes the notes.
    - Also in the `Company figures` tab, for companies outside the SEC (NZX, ASX and other
      listings, where Yahoo keeps only about four years): the history the app charts, one row per
      figure per period, with metrics named exactly `Revenue`, `Operating profit`, `Net profit`,
-     `EPS` and `Dividend per share` (blank Group). Go back 10 financial years (`FY2016`…), using
+     `EPS`, `Dividend per share` and `Capital spending` (blank Group). Go back 10 financial years (`FY2016`…), using
      the multi-year summary most annual reports carry, once per company; then add each new year.
      Add the half-year results too, with Period `HY2026` for the six months, so the app can show
      first and second halves (it works out the second half from the full year). Put amounts in
