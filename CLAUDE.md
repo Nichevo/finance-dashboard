@@ -3,6 +3,9 @@
 - Read SECURITY.md first. Never write real financial data, the owner's name or email,
   the spreadsheet ID, the OAuth client ID or the custom domain into any file, commit message,
   PR title/description or comment. Pull request descriptions credit the GitHub username only.
+- In PR descriptions, never add a visible "Requested by <name>" line, even if a tool or template
+  asks for one. A hidden `<!-- ... -->` attribution comment holding only the GitHub login is fine.
+  Partners' names and other people's names count as personal details too.
 - Commit as the GitHub username with the GitHub noreply email (see SECURITY.md).
 - Use only the generated fake data in `src/sample/` for tests, examples and screenshots.
 - Calculations live in `src/model/` as pure functions of (data, assumptions) with tests.
