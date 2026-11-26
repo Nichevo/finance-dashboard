@@ -109,6 +109,13 @@ These are the same whoever writes the notes.
      as competitors. Skip private companies: they have no figures to compare.
    - `Event` rows for dated events worth marking on the chart that the SEC data won't show
      (e.g. NZX/ASX announcements, an acquisition, a profit warning, a capital raise).
+   - `Upcoming` rows for announced dates in the next six months, every run (not tied to a report):
+     results (`Half-year result`, `Full-year result`, `Q3 results`), dividend ex-dates with the
+     amount when declared (`Final dividend 12c (ex-date)`), and the annual meeting. Use only dates
+     the company has published (its investor calendar, an NZX/ASX or SEC announcement), with that
+     page as the Source. Skip a date already in the tab; if the company moves one, add a new row
+     with the new date and say so in Detail. NZX and ASX companies matter most here, because the app
+     can only estimate their dividends and has no results dates for them otherwise.
    - In the `Company figures` tab, for the same report: `Employees` (staff at year end),
      `Revenue by market` (by region or country, as the report splits it), `Revenue by segment`
      (by business or product line), and up to three other figures the report highlights. Give the
