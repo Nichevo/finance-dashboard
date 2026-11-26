@@ -97,9 +97,12 @@ These are the same whoever writes the notes.
    - `People` rows (with the date) for changes of chief executive, finance chief, chair or
      other senior managers, saying who left, who came in and from where.
    - 3–6 `Peer` rows, once per company (skip if it already has them): listed companies in the
-     same industry and of a similar kind, with the ticker in brackets in the Headline (`.NZ` /
-     `.AX` for NZX and ASX listings) and one line on why they compare. Prefer peers the company
-     itself names as competitors.
+     same industry and of a similar kind, chosen worldwide rather than from the company's home
+     market, so a mix of local and international names where the closest rivals are overseas.
+     Put the ticker Yahoo Finance uses in brackets in the Headline: the US listing or ADR where
+     there is one, otherwise the exchange suffix (`.NZ`, `.AX`, `.L`, `.PA`, `.AS`, `.ST`, `.T`,
+     `.HK`, `.KS`, …). Add one line on why they compare. Prefer peers the company itself names
+     as competitors. Skip private companies: they have no figures to compare.
    - `Event` rows for dated events worth marking on the chart that the SEC data won't show
      (e.g. NZX/ASX announcements, an acquisition, a profit warning, a capital raise).
    - In the `Company figures` tab, for the same report: `Employees` (staff at year end),
