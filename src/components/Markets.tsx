@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { guessTicker, priceHistory } from '../data/companyData';
+import type { AppConfig } from '../config/appConfig';
+import type { MarketMoves } from '../model/markets';
+import { marketMoves, readMarkets, rebaseTogether } from '../model/markets';
+import type { PriceHistory } from '../model/price';
+import { priceSymbol } from '../model/price';
+import type { ResearchCompany } from '../model/watchlist';
+import { LineChart } from './LineChart';
+import { COLOURS, nice, p1, pts } from './investUi';
+
+type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null } | { state: 'error'; message: string };
+
+/** One year of daily prices for a symbol, or for a company whose ticker has to be guessed first. */
+function useHistory(symbol: string, name?: string, country?: string): Load {
+  const [s, setS] = useState<Load>({ state: 'loading' });
+  useEffect(() => {
+    let live = true;
+    setS({ state: 'loading' });
+    const sym = symbol ? Promise.resolve(symbol) : name ? guessTicker(name, country).then((g) => g?.symbol ?? '') : Promise.resolve('');
+    sym
+      .then((x) => (x ? priceHistory(x, '1y') : null))
+      .then((h) => live && setS({ state: 'done', h }), (e: unknown) => live && setS({ state: 'error', message: e instanceof Error ? e.message : String(e) }));
+    return () => { live = false; };
+  }, [symbol, name, country]);
+  return s;
+}
+
+/** A tiny line of the last three months, green if up over that time. */
+export function Sparkline({ h, days = 92 }: { h: PriceHistory; days?: number }) {
+  const from = new Date(Date.parse(`${h.dates.at(-1)}T00:00:00Z`) - days * 864e5).toISOString().slice(0, 10);
+  const vs = h.closes.filter((_, i) => h.dates[i] >= from);
+  if (vs.length < 2) return null;
+  const W = 72, H = 24, lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+  const pts = vs.map((v, i) => `${((i / (vs.length - 1)) * W).toFixed(1)},${(H - 2 - ((v - lo) / span) * (H - 4)).toFixed(1)}`).join(' ');
+  return (
+    <svg className="spark" width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <polyline points={pts} fill="none" stroke={vs.at(-1)! >= vs[0] ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const move = (x: number | null, rate = false) => <span className={x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : ''}>{rate ? pts(x) : p1(x, true)}</span>;
+const level = (n: number, fx: boolean) => n.toLocaleString(undefined, fx ? { minimumFractionDigits: 4, maximumFractionDigits: 4 } : { maximumFractionDigits: n >= 1000 ? 0 : 2, minimumFractionDigits: n >= 1000 ? 0 : 2 });
+
+export type SortKey = 'list' | 'week' | 'month' | 'year' | 'fromHigh';
+const SORTS: { id: SortKey; label: string }[] = [
+  { id: 'list', label: 'Your order' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'year', label: 'Year' }, { id: 'fromHigh', label: 'From high' },
+];
+
+export interface MoveRowDef {
+  key: string;
+  label: ReactNode;
+  sub?: string;
+  symbol: string;
+  /** For companies without a ticker: guess one from the name. */
+  name?: string;
+  country?: string;
+  fx?: boolean;
+  rate?: boolean;
+}
+
+/** One table row; reports its moves upward so the table can sort. */
+function MoveRow({ row, onMoves, onOpen, open }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean }) {
+  const s = useHistory(row.symbol, row.name, row.country);
+  const h = s.state === 'done' ? s.h : null;
+  const m = useMemo(() => (h ? marketMoves(h, !!row.rate) : null), [h, row.rate]);
+  useEffect(() => { if (s.state !== 'loading') onMoves(row.key, m, h); }, [s.state, m]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cells = s.state === 'loading'
+    ? <td colSpan={6} className="muted small">Loading…</td>
+    : !m
+      ? <td colSpan={6} className="muted small">{s.state === 'error' ? 'No price source answered' : 'No share price found'}</td>
+      : (
+        <>
+          <td><Sparkline h={h!} /></td>
+          <td className="num">{level(m.last, !!row.fx)}{row.rate ? '%' : ''}{h!.currency && !row.fx && !row.rate ? <small className="muted cur"> {h!.currency}</small> : null}</td>
+          <td className="num">{move(m.week, row.rate)}</td>
+          <td className="num wide-cell">{move(m.month, row.rate)}</td>
+          <td className="num">{move(m.year, row.rate)}</td>
+          <td className="num wide-cell">{move(m.fromHigh, row.rate)}</td>
+        </>
+      );
+  return (
+    <tr className={onOpen ? `click${open ? ' on' : ''}` : undefined} onClick={onOpen} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
+      onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}>
+      <th scope="row">{row.label}{row.sub ? <small className="muted"> {row.sub}</small> : null}</th>
+      {cells}
+    </tr>
+  );
+}
+
+/** A table of prices with a small graph and week / month / year moves. Rows can be grouped and tapped. */
+export function MovesTable({ groups, label, onOpen, openKey, onHistories }: {
+  groups: { title?: string; rows: MoveRowDef[] }[];
+  label: string;
+  onOpen?: (key: string) => void;
+  openKey?: string | null;
+  onHistories?: (hs: Record<string, PriceHistory | null>) => void;
+}) {
+  const [sort, setSort] = useState<SortKey>('list');
+  const [moves, setMoves] = useState<Record<string, MarketMoves | null>>({});
+  const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
+  const report = (k: string, m: MarketMoves | null, h: PriceHistory | null) => {
+    setMoves((x) => ({ ...x, [k]: m }));
+    setHs((x) => ({ ...x, [k]: h }));
+  };
+  useEffect(() => { onHistories?.(hs); }, [hs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const order = (rows: MoveRowDef[]) => {
+    if (sort === 'list') return rows;
+    const v = (r: MoveRowDef) => moves[r.key]?.[sort] ?? null;
+    // Biggest moves first either way (up or down); falls from the high are already ≤ 0, deepest first.
+    return [...rows].sort((a, b) => {
+      const x = v(a), y = v(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      return sort === 'fromHigh' ? x - y : Math.abs(y) - Math.abs(x);
+    });
+  };
+  const multi = groups.filter((g) => g.rows.length).length > 1;
+  return (
+    <>
+      <div className="segmented sort-switch" role="group" aria-label={`Sort ${label}`}>
+        <span className="muted small">Sort:</span>
+        {SORTS.map((s) => <button key={s.id} aria-pressed={sort === s.id} onClick={() => setSort(s.id)}>{s.label}</button>)}
+      </div>
+      <div className="hscroll">
+        <table className="moves" aria-label={label}>
+          <thead>
+            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th><th className="num">Week</th><th className="num wide-cell">Month</th><th className="num">Year</th><th className="num wide-cell">From high</th></tr>
+          </thead>
+          {groups.map((g, gi) => g.rows.length > 0 && (
+            <tbody key={g.title ?? gi}>
+              {multi && g.title && <tr className="group"><th colSpan={7}>{g.title}</th></tr>}
+              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} />)}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Market update: the main share indexes and the dollar, from the `market_indexes` setting. */
+export function Markets({ cfg }: { cfg: AppConfig }) {
+  const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
+  const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
+  const chart = useMemo(() => rebaseTogether(list.filter((m) => !m.fx && !m.rate && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [list, hs]);
+  if (!list.length) return null;
+  const latest = Object.values(hs).map((h) => h?.dates.at(-1)).filter(Boolean).sort().at(-1);
+  return (
+    <section className="card" id="inv-markets">
+      <h2>Market update</h2>
+      <p className="muted small">The main share indexes, exchange rates, interest rates and gold{latest ? `, last close ${nice(latest!)}` : ''}. Changes are price only (no dividends); interest rates move in percentage points.</p>
+      <MovesTable label="Market update" groups={[{ rows: list.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate })) }]} onHistories={setHs} />
+      {chart.dates.length > 1 && (
+        <>
+          <h3 className="small">Last 12 months, start = 100</h3>
+          <LineChart
+            dates={chart.dates}
+            lines={chart.lines.map((l, i) => ({ key: l.key, label: list.find((m) => m.symbol === l.key)?.label ?? l.key, values: l.values, colour: COLOURS[i % COLOURS.length] }))}
+            fmtY={(n) => n.toFixed(0)}
+            zero={100}
+            label="Share indexes over the last 12 months, rebased to 100"
+          />
+        </>
+      )}
+      <p className="muted small">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</p>
+    </section>
+  );
+}
+
+/** The company table for the Companies card: one row per company, tap to open its drill-down. */
+export function companyRows(cs: ResearchCompany[]): MoveRowDef[] {
+  return cs.map((c) => {
+    const symbol = c.ticker ? priceSymbol(c.ticker, c.country) : '';
+    return { key: c.name, label: c.name, sub: symbol || undefined, symbol, name: symbol ? undefined : c.name, country: c.country };
+  });
+}

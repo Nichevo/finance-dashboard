@@ -8,6 +8,8 @@ import { readTable, readTopCompanies } from '../model/portfolio';
 import type { ResearchCompany } from '../model/watchlist';
 import { researchCompanies } from '../model/watchlist';
 import { CompanyDetail } from './CompanyDetail';
+import { MovesTable, companyRows } from './Markets';
+import { ComingUp } from './ComingUp';
 
 type Grid = string[][];
 const GROUPS: [ResearchCompany['group'], string][] = [['top', 'Biggest exposures'], ['watch', 'Watching'], ['held', 'Held directly']];
@@ -27,23 +29,14 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
   return (
     <section className="card" id="inv-companies">
       <h2>Companies</h2>
-      <p className="muted small">Tap one for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
-      {GROUPS.map(([g, label]) => {
-        const cs = list.filter((c) => c.group === g);
-        if (!cs.length) return null;
-        return (
-          <div key={g}>
-            <h3 className="small">{label}</h3>
-            <div className="chips">
-              {cs.map((c) => (
-                <button key={c.name} className={`chip${open === c.name ? ' on' : ''}`} aria-expanded={open === c.name} onClick={() => pick(c)}>
-                  {c.name}{c.ticker ? <small> {c.ticker}</small> : null}
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      })}
+      <p className="muted small">Share prices now against last week, last month and a year ago (in each company's own currency, price only). Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
+      <MovesTable
+        label="Companies"
+        groups={GROUPS.map(([g, title]) => ({ title, rows: companyRows(list.filter((c) => c.group === g)) }))}
+        onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}
+        openKey={open}
+      />
+      <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />
       {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} fmt={fmt} onClose={() => setOpen(null)} />}
       <p className="muted small">
         You choose these in the sheet: the top {list.filter((c) => c.group === 'top').length} from the top-companies tab (setting <code>company_top_count</code>),

@@ -87,6 +87,8 @@ Key and Value.
 | `company_top_count` | Investments → Companies: how many of the biggest company exposures (`topcos`) get the drill-down | 10 |
 | `company_platforms` | Investments → Companies: comma list of holdings platforms whose shares get the drill-down, e.g. `IBKR, Sharesies` (only asset classes containing "shares"; write a ticker in brackets in the holding's name, e.g. `Example Co (EXC)`, to match exactly) | none |
 | `company_skip` | Investments → Companies: comma list of company names left out | none |
+| `market_indexes` | Investments → Companies → Market update: comma list of `Label (SYMBOL)` using Yahoo Finance symbols, e.g. `NZX 50 (^NZ50), S&P 500 (^GSPC), NZD/USD (NZDUSD=X), US 10-year rate (^TNX)`. `none` hides the market update | NZX 50, ASX 200, S&P 500, Nasdaq, NZD/USD, US 10-year rate, gold |
+| `move_alert` | Home alerts: flag a followed company whose share price moved more than this in a week (up or down) | 10% |
 
 ### `field`
 

@@ -11,6 +11,7 @@ import {
 import { LineChart } from './LineChart';
 import { COLOURS, Diverging, Tile, nice, p1, pts } from './investUi';
 import { Companies } from './Companies';
+import { Markets } from './Markets';
 import { Concentration, Currency, FundFitTable, GapHistory, HedgesPlan, IndexCheck, YearByYear } from './InvestmentsMore';
 import { formulaKeys } from '../model/formula';
 import type { Ledger } from '../data/ledger';
@@ -20,9 +21,9 @@ import { MyReturns } from './MyReturns';
 import { ConcentrationFlags, HoldingsTiles, LiveHoldings } from './HoldingsView';
 
 type Datasets = Record<string, string[][] | undefined>;
-type View = 'returns' | 'holdings' | 'risk' | 'currency';
+type View = 'returns' | 'holdings' | 'risk' | 'companies' | 'currency';
 const VIEWS: { id: View; label: string }[] = [
-  { id: 'returns', label: 'Returns' }, { id: 'holdings', label: 'Holdings' }, { id: 'risk', label: 'Risk' }, { id: 'currency', label: 'Currency' },
+  { id: 'returns', label: 'Returns' }, { id: 'holdings', label: 'Holdings' }, { id: 'risk', label: 'Risk' }, { id: 'companies', label: 'Companies' }, { id: 'currency', label: 'Currency' },
 ];
 const VIEW_KEY = 'fd.invest.view';
 const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: SheetData['config']) => boolean }[] = [
@@ -36,7 +37,9 @@ const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: 
   { id: 'inv-mix', view: 'holdings', label: 'Target mix', show: (ds, cfg) => !!ds.holdings && !!cfg.settings.target_mix },
   { id: 'inv-flags', view: 'risk', label: 'Flags', show: (ds) => !!ds.holdings },
   { id: 'inv-concentration', view: 'risk', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
-  { id: 'inv-companies', view: 'risk', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
+  { id: 'inv-markets', view: 'companies', label: 'Markets', show: (_, cfg) => !/^(none|off|no)$/i.test((cfg.settings.market_indexes ?? '').trim()) },
+  { id: 'inv-companies', view: 'companies', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
+  { id: 'inv-coming', view: 'companies', label: 'Coming up', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
   { id: 'inv-gaps', view: 'risk', label: 'World gaps', show: (ds) => !!ds.gaps },
   { id: 'inv-currency', view: 'currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
   { id: 'inv-hedges', view: 'currency', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
@@ -138,8 +141,15 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
           <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
           {holdings.length > 0 && <ConcentrationFlags holdings={holdings} cfg={cfg} fmt={fmt} />}
           <Concentration snapshots={ds.snapshots} topcos={ds.topcos} fmt={fmt} />
-          <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} />
           {ds.gaps && <WorldGaps grid={ds.gaps} data={data} fmt={fmt} />}
+        </>
+      )}
+
+      {view === 'companies' && (
+        <>
+          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
+          <Markets cfg={cfg} />
+          <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} />
         </>
       )}
 

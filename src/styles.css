@@ -330,7 +330,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .banner.update { color: var(--text, inherit); border-style: solid; border-color: var(--accent); }
 
 /* Investments → Holdings */
-.view-switch { margin: 4px 0 12px; }
+.view-switch { margin: 4px 0 12px; flex-wrap: wrap; }
 .hold-list { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .hold-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; gap: 10px; align-items: baseline; }
 .hold-name { min-width: 0; overflow-wrap: anywhere; }
@@ -355,3 +355,20 @@ button.more-link { background: none; border: none; color: var(--accent); font-we
 .grid-table.compare td.bad { color: var(--bad, #c0392b); }
 .grid-table.compare th:first-child { position: sticky; left: 0; z-index: 1; background: var(--card, var(--bg)); text-align: left; }
 .grid-table.compare tr.self th:first-child { background: var(--grid); }
+
+/* Companies → market update and company table */
+.moves { border-collapse: collapse; font-size: 13px; width: 100%; margin-top: 8px; }
+.moves th, .moves td { padding: 6px 4px; border-bottom: 1px solid var(--field); vertical-align: middle; }
+.moves thead th { font-weight: 600; white-space: nowrap; }
+.moves tbody th { text-align: left; font-weight: 500; }
+.moves tr.group th { font-size: 12px; color: var(--muted); font-weight: 600; padding-top: 12px; }
+.moves tr.click { cursor: pointer; }
+.moves tr.click:hover, .moves tr.click.on { background: var(--accent-soft); }
+.moves .wide-cell { display: none; }
+.spark { display: block; width: 48px; }
+.moves .cur { display: none; }
+.sort-switch { flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.sort-switch button { padding: 4px 8px; font-size: 12px; }
+@media (min-width: 600px) { .moves .wide-cell { display: table-cell; } .moves .cur { display: inline; } .spark { width: 72px; } .moves th, .moves td { padding: 6px 6px; } }
+
+.moves.coming td, .moves.coming th { vertical-align: top; }
