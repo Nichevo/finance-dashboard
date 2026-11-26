@@ -370,3 +370,5 @@ button.more-link { background: none; border: none; color: var(--accent); font-we
 .sort-switch { flex-wrap: wrap; align-items: center; margin-top: 4px; }
 .sort-switch button { padding: 4px 8px; font-size: 12px; }
 @media (min-width: 600px) { .moves .wide-cell { display: table-cell; } .moves .cur { display: inline; } .spark { width: 72px; } .moves th, .moves td { padding: 6px 6px; } }
+
+.moves.coming td, .moves.coming th { vertical-align: top; }

@@ -9,6 +9,7 @@ import type { ResearchCompany } from '../model/watchlist';
 import { researchCompanies } from '../model/watchlist';
 import { CompanyDetail } from './CompanyDetail';
 import { MovesTable, companyRows } from './Markets';
+import { ComingUp } from './ComingUp';
 
 type Grid = string[][];
 const GROUPS: [ResearchCompany['group'], string][] = [['top', 'Biggest exposures'], ['watch', 'Watching'], ['held', 'Held directly']];
@@ -35,6 +36,7 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
         onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}
         openKey={open}
       />
+      <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />
       {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} fmt={fmt} onClose={() => setOpen(null)} />}
       <p className="muted small">
         You choose these in the sheet: the top {list.filter((c) => c.group === 'top').length} from the top-companies tab (setting <code>company_top_count</code>),

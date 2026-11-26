@@ -39,6 +39,7 @@ const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: 
   { id: 'inv-concentration', view: 'risk', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
   { id: 'inv-markets', view: 'companies', label: 'Markets', show: (_, cfg) => !/^(none|off|no)$/i.test((cfg.settings.market_indexes ?? '').trim()) },
   { id: 'inv-companies', view: 'companies', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
+  { id: 'inv-coming', view: 'companies', label: 'Coming up', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
   { id: 'inv-gaps', view: 'risk', label: 'World gaps', show: (ds) => !!ds.gaps },
   { id: 'inv-currency', view: 'currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
   { id: 'inv-hedges', view: 'currency', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },

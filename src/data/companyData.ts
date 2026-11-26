@@ -68,6 +68,15 @@ export function secCompany(name: string, ticker?: string): Promise<SecCompany | 
   });
 }
 
+/** Just the SEC filing list for a company (no yearly figures), or null when it doesn't file with the SEC. */
+export function secProfile(name: string, ticker?: string): Promise<Profile | null> {
+  return once(`secprofile:${name}|${ticker ?? ''}`, async () => {
+    const entry = findCompany(await tickers(), name, ticker);
+    if (!entry) return null;
+    return readProfile(await getJson(`/api/sec/submissions/${cikPad(entry.cik)}`), entry.cik);
+  });
+}
+
 export interface WikiSummary {
   title: string;
   description: string;

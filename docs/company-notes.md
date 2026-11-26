@@ -43,7 +43,7 @@ Headers (found by name, any order):
 | `Company` | The company's name, as in the watchlist. |
 | `Ticker` | Optional; matches with or without `.NZ` / `.AX`. |
 | `Date` | When it was published or happened (`2025-08-27`, `27/08/2025` or `27 Aug 2025`). |
-| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), or `Event`. |
+| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), `Event`, or `Upcoming` (an announced date still ahead: results, a dividend's ex-date, the annual meeting; Headline e.g. `Half-year result`, `Final dividend 12c (ex-date)`). |
 | `Headline` | One short sentence. |
 | `Detail` | One to three sentences, with figures where they help. |
 | `Source` | A link to where it came from (the report, the announcement, the article). |
@@ -53,6 +53,10 @@ Headers (found by name, any order):
 Rows with Kind `Event` or `People` and a date are drawn on the share price chart alongside the automatic
 events (annual reports and notable announcements from the SEC, dividend rises and cuts, share
 splits, and the biggest price moves in the range).
+
+Rows with a date still ahead and Kind `Upcoming` (or `Event`) appear under **Coming up in the next 3
+months** at the top of Investments → Companies, and replace the app's own estimate of the same
+results or dividend (worked out from last year's dates) when within three weeks of it.
 
 ## The `Company figures` tab
 
