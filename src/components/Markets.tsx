@@ -4,7 +4,9 @@ import { guessTicker, priceHistory, valuation } from '../data/companyData';
 import type { Valuation } from '../model/fundamentals';
 import type { AppConfig } from '../config/appConfig';
 import type { MarketMoves } from '../model/markets';
-import { marketMoves, readMarkets, rebaseTogether } from '../model/markets';
+import { CHART_DEFAULT, marketMoves, readMarkets, rebaseTogether } from '../model/markets';
+
+const CHART_KEY = 'fd.markets.chart';
 import type { PriceHistory } from '../model/price';
 import { priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
@@ -172,7 +174,21 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
 export function Markets({ cfg }: { cfg: AppConfig }) {
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
-  const chart = useMemo(() => rebaseTogether(list.filter((m) => !m.noChart && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [list, hs]);
+  const chartable = list.filter((m) => !m.noChart);
+  const [picked, setPicked] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CHART_KEY) ?? 'null') as string[] | null;
+      if (Array.isArray(saved)) return saved;
+    } catch { /* private mode */ }
+    const d = chartable.filter((m) => CHART_DEFAULT.includes(m.symbol)).map((m) => m.symbol);
+    return d.length ? d : chartable.slice(0, 4).map((m) => m.symbol);
+  });
+  const toggle = (sym: string) => {
+    const next = picked.includes(sym) ? picked.filter((x) => x !== sym) : [...picked, sym];
+    setPicked(next);
+    try { localStorage.setItem(CHART_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+  };
+  const chart = useMemo(() => rebaseTogether(chartable.filter((m) => picked.includes(m.symbol) && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [chartable, picked, hs]);
   if (!list.length) return null;
   const latest = Object.values(hs).map((h) => h?.dates.at(-1)).filter(Boolean).sort().at(-1);
   return (
@@ -180,9 +196,14 @@ export function Markets({ cfg }: { cfg: AppConfig }) {
       <h2>Market update</h2>
       <p className="muted small">The main share indexes, exchange rates, interest rates and gold{latest ? `, last close ${nice(latest!)}` : ''}. Changes are price only (no dividends); interest rates move in percentage points.</p>
       <MovesTable label="Market update" groups={[{ rows: list.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate })) }]} onHistories={setHs} />
+      <h3 className="small">Last 12 months, start = 100</h3>
+      <div className="chips" role="group" aria-label="Indexes on the chart">
+        {chartable.map((m) => (
+          <button key={m.symbol} className={`chip${picked.includes(m.symbol) ? ' on' : ''}`} aria-pressed={picked.includes(m.symbol)} onClick={() => toggle(m.symbol)}>{m.label}</button>
+        ))}
+      </div>
       {chart.dates.length > 1 && (
         <>
-          <h3 className="small">Last 12 months, start = 100</h3>
           <LineChart
             dates={chart.dates}
             lines={chart.lines.map((l, i) => ({ key: l.key, label: list.find((m) => m.symbol === l.key)?.label ?? l.key, values: l.values, colour: COLOURS[i % COLOURS.length] }))}

@@ -14,7 +14,14 @@ export interface Market {
 }
 
 /** Used when the sheet has no `market_indexes` setting. */
-export const DEFAULT_MARKETS = 'NZX 50 (^NZ50), ASX 200 (^AXJO), S&P 500 (^GSPC), Nasdaq (^IXIC), MSCI World (URTH), NZD/USD (NZDUSD=X), US 10-year rate (^TNX), Gold (GC=F), VIX fear gauge (^VIX)';
+export const DEFAULT_MARKETS = [
+  'NZX 50 (^NZ50)', 'ASX 200 (^AXJO)', 'S&P 500 (^GSPC)', 'Nasdaq (^IXIC)', 'Dow Jones (^DJI)', 'MSCI World (URTH)',
+  'FTSE 100 UK (^FTSE)', 'Euro Stoxx 50 (^STOXX50E)', 'DAX Germany (^GDAXI)', 'Nikkei 225 Japan (^N225)', 'Hang Seng HK (^HSI)',
+  'Emerging markets (EEM)', 'NZD/USD (NZDUSD=X)', 'NZD/AUD (NZDAUD=X)', 'US 10-year rate (^TNX)', 'Gold (GC=F)', 'Oil (CL=F)', 'VIX fear gauge (^VIX)',
+].join(', ');
+
+/** Share indexes drawn on the chart until others are picked. */
+export const CHART_DEFAULT = ['^NZ50', '^AXJO', '^GSPC', 'URTH'];
 
 /** Yahoo's US Treasury yield symbols: their level is already a percentage. */
 const RATES = new Set(['^IRX', '^FVX', '^TNX', '^TYX']);
@@ -34,7 +41,7 @@ export function readMarkets(setting: string | undefined): Market[] {
     const symbol = (m ? m[2] : p).trim().toUpperCase();
     if (!SYMBOL.test(symbol) || out.some((x) => x.symbol === symbol)) continue;
     const fx = /=X$/.test(symbol), rate = RATES.has(symbol);
-    out.push({ label, symbol, fx, rate, noChart: fx || rate || symbol === '^VIX' });
+    out.push({ label, symbol, fx, rate, noChart: fx || rate || symbol === '^VIX' || /=F$/.test(symbol) });
   }
   return out;
 }

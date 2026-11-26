@@ -7,7 +7,8 @@ const hist = (pairs: [string, number][]): PriceHistory => ({ symbol: 'X', curren
 describe('market update', () => {
   it('reads the market list from the setting, with sensible defaults', () => {
     expect(readMarkets(undefined)).toEqual(readMarkets(DEFAULT_MARKETS));
-    expect(readMarkets('').map((m) => m.symbol)).toEqual(['^NZ50', '^AXJO', '^GSPC', '^IXIC', 'URTH', 'NZDUSD=X', '^TNX', 'GC=F', '^VIX']);
+    expect(readMarkets('').map((m) => m.symbol)).toEqual(['^NZ50', '^AXJO', '^GSPC', '^IXIC', '^DJI', 'URTH', '^FTSE', '^STOXX50E', '^GDAXI', '^N225', '^HSI', 'EEM', 'NZDUSD=X', 'NZDAUD=X', '^TNX', 'GC=F', 'CL=F', '^VIX']);
+    expect(readMarkets('').find((m) => m.symbol === 'GC=F')?.noChart).toBe(true);
     expect(readMarkets('Japan (^n225), ^ftse, NZD/AUD (NZDAUD=X), bad (a b), ^FTSE')).toEqual([
       { label: 'Japan', symbol: '^N225', fx: false, rate: false, noChart: false },
       { label: '^ftse', symbol: '^FTSE', fx: false, rate: false, noChart: false },
