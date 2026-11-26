@@ -86,7 +86,7 @@ type Fact = { end?: string; start?: string; val?: number; fy?: number; fp?: stri
 type Facts = { facts?: Record<string, Record<string, { units?: Record<string, Fact[]> }>> };
 
 /** Concepts tried in order for each figure; companies switch between them over the years. */
-const CONCEPTS: Record<Exclude<keyof YearFigures, 'year' | 'freeCashFlow'>, string[]> = {
+export const CONCEPTS: Record<Exclude<keyof YearFigures, 'year' | 'freeCashFlow'>, string[]> = {
   revenue: ['us-gaap:Revenues', 'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax', 'us-gaap:SalesRevenueNet', 'us-gaap:RevenueFromContractWithCustomerIncludingAssessedTax', 'ifrs-full:Revenue'],
   operatingIncome: ['us-gaap:OperatingIncomeLoss', 'ifrs-full:ProfitLossFromOperatingActivities'],
   netIncome: ['us-gaap:NetIncomeLoss', 'us-gaap:ProfitLoss', 'ifrs-full:ProfitLossAttributableToOwnersOfParent', 'ifrs-full:ProfitLoss'],

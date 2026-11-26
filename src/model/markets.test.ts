@@ -7,11 +7,11 @@ const hist = (pairs: [string, number][]): PriceHistory => ({ symbol: 'X', curren
 describe('market update', () => {
   it('reads the market list from the setting, with sensible defaults', () => {
     expect(readMarkets(undefined)).toEqual(readMarkets(DEFAULT_MARKETS));
-    expect(readMarkets('').map((m) => m.symbol)).toEqual(['^NZ50', '^AXJO', '^GSPC', '^IXIC', 'NZDUSD=X', '^TNX', 'GC=F']);
+    expect(readMarkets('').map((m) => m.symbol)).toEqual(['^NZ50', '^AXJO', '^GSPC', '^IXIC', 'URTH', 'NZDUSD=X', '^TNX', 'GC=F', '^VIX']);
     expect(readMarkets('Japan (^n225), ^ftse, NZD/AUD (NZDAUD=X), bad (a b), ^FTSE')).toEqual([
-      { label: 'Japan', symbol: '^N225', fx: false, rate: false },
-      { label: '^ftse', symbol: '^FTSE', fx: false, rate: false },
-      { label: 'NZD/AUD', symbol: 'NZDAUD=X', fx: true, rate: false },
+      { label: 'Japan', symbol: '^N225', fx: false, rate: false, noChart: false },
+      { label: '^ftse', symbol: '^FTSE', fx: false, rate: false, noChart: false },
+      { label: 'NZD/AUD', symbol: 'NZDAUD=X', fx: true, rate: false, noChart: true },
     ]);
     expect(readMarkets('none')).toEqual([]);
     expect(readMarkets('US 10y (^tnx)')[0].rate).toBe(true);

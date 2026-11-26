@@ -74,3 +74,30 @@ export function readYahooFundamentals(json: unknown, keep = 10): Financials {
   const currency = [...curCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   return { currency, years };
 }
+
+export interface Valuation {
+  /** Price ÷ the last 12 months' earnings per share. */
+  pe: number | null;
+  /** Price ÷ the earnings per share analysts expect over the next 12 months. */
+  forwardPe: number | null;
+  marketCap: number | null;
+  currency: string;
+  asOf: string;
+}
+
+/** The latest P/E, forward P/E and market value from Yahoo's valuation series, or null if it has none. */
+export function readYahooValuation(json: unknown): Valuation | null {
+  const results = ((json as { timeseries?: { result?: unknown[] } })?.timeseries?.result ?? []) as Record<string, unknown>[];
+  const latest = (type: string) => {
+    const r = results.find((x) => ((x.meta as { type?: string[] })?.type ?? [])[0] === type);
+    const pts = ((r?.[type] as Point[] | undefined) ?? []).filter((p) => typeof p?.reportedValue?.raw === 'number' && Number.isFinite(p.reportedValue.raw) && p.asOfDate);
+    return pts.sort((a, b) => a!.asOfDate!.localeCompare(b!.asOfDate!)).at(-1) ?? null;
+  };
+  const pe = latest('trailingPeRatio'), fwd = latest('trailingForwardPeRatio'), cap = latest('trailingMarketCap');
+  if (!pe && !fwd && !cap) return null;
+  const pos = (p: Point) => (p && p.reportedValue!.raw! > 0 ? p.reportedValue!.raw! : null);
+  return {
+    pe: pos(pe), forwardPe: pos(fwd), marketCap: cap ? cap.reportedValue!.raw! : null,
+    currency: cap?.currencyCode ?? '', asOf: [pe, fwd, cap].map((p) => p?.asOfDate ?? '').sort().at(-1) ?? '',
+  };
+}

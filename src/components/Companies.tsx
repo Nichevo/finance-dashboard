@@ -29,8 +29,9 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
   return (
     <section className="card" id="inv-companies">
       <h2>Companies</h2>
-      <p className="muted small">Share prices now against last week, last month and a year ago (in each company's own currency, price only). Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
+      <p className="muted small">Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
       <MovesTable
+        extras
         label="Companies"
         groups={GROUPS.map(([g, title]) => ({ title, rows: companyRows(list.filter((c) => c.group === g)) }))}
         onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}

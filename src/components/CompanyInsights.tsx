@@ -8,9 +8,12 @@ import { AssumptionControls } from './AssumptionControls';
 import type { ChartMarker } from './LineChart';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
+import { YearTable } from './YearTable';
 
 const pct = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Month and two-digit year, e.g. Mar 24. */
+const shortDate = (d: string) => (d.length >= 7 ? `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` : d);
 export const dayMonthYear = (d: string) => (d.length >= 10 ? `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : d);
 
 /** What's going on, what changed, outlook, risks and other views, from the company notes tab. */
@@ -97,19 +100,30 @@ export const chartMarkers = (ms: Marker[]): ChartMarker[] =>
   ms.map((m) => ({ i: m.i, n: m.n, tone: toneOf(m), text: m.events.map((e) => `${dayMonthYear(e.date)}: ${e.title}`).join(' · ') }));
 
 /** The numbered list under the chart, newest first. */
+const SHOWN_EVENTS = 6;
+
+/** Key events, newest first, one line each; the rest behind "Show all". A tapped marker further down opens the full list. */
 export function EventList({ markers, flash }: { markers: Marker[]; flash: number | null }) {
+  const [all, setAll] = useState(false);
   if (!markers.length) return <p className="muted small">No key events in this range.</p>;
+  const rows = [...markers].reverse().flatMap((m) => m.events.map((e, k) => ({ m, e, k })));
+  const open = all || (flash != null && rows.findIndex((r) => r.m.n === flash) >= SHOWN_EVENTS);
+  const shown = open ? rows : rows.slice(0, SHOWN_EVENTS);
   return (
-    <ul className="changes events">
-      {[...markers].reverse().flatMap((m) => m.events.map((e, k) => (
-        <li key={`${m.n}-${k}`} id={`event-${m.n}`} className={flash === m.n ? 'flash' : undefined}>
-          <div>
-            <span><span className={`num${toneOf(m) ? ` ${toneOf(m)}` : ''}`}>{m.n}</span>{e.url ? <a href={e.url} target="_blank" rel="noreferrer"><strong>{e.title}</strong></a> : <strong>{e.title}</strong>}</span>
-            <span className="muted small">{[dayMonthYear(e.date), e.detail].filter(Boolean).join(' · ')}</span>
-          </div>
-        </li>
-      )))}
-    </ul>
+    <>
+      <ul className="events compact">
+        {shown.map(({ m, e, k }) => (
+          <li key={`${m.n}-${k}`} id={`event-${m.n}`} className={flash === m.n ? 'flash' : undefined} title={e.detail || undefined}>
+            <span className={`num${toneOf(m) ? ` ${toneOf(m)}` : ''}`}>{m.n}</span>
+            <span className="when">{shortDate(e.date)}</span>
+            <span className="what">{e.url ? <a href={e.url} target="_blank" rel="noreferrer">{e.title}</a> : e.title}{e.detail && <small className="muted"> {e.detail}</small>}</span>
+          </li>
+        ))}
+      </ul>
+      {rows.length > SHOWN_EVENTS && (
+        <button className="ghost small" onClick={() => setAll(!open)}>{open ? 'Show fewer' : `Show all ${rows.length} events`}</button>
+      )}
+    </>
   );
 }
 
@@ -136,7 +150,7 @@ export function CompanyForecast({ fin, price, priceCurrency }: { fin: Financials
   const fc = forecast(fin, a, samePriceCurrency ? price : null);
   if (!fc || fin.years.length < 2) return null;
   const cur = fin.currency;
-  const past = fin.years;
+  const past = fin.years.slice(-10);
   const dates = [...past.map((y) => String(y.year)), ...fc.years.map((y) => String(y.year))];
   const join = (p: (number | undefined)[], f: number[]) => [...p.map((v) => v ?? NaN), ...f];
   const end = fc.years[fc.years.length - 1];
@@ -146,7 +160,7 @@ export function CompanyForecast({ fin, price, priceCurrency }: { fin: Financials
   return (
     <>
       <h3>Forecast</h3>
-      <p className="muted small">Our own simple model, starting from the company's past {past.length} years: revenue grows, profit and free cash flow are shares of revenue, and the number of shares changes each year. The sliders start at its recent history.</p>
+      <p className="muted small">Our own simple model, starting from the company's past {fin.years.length} years (the last {past.length} shown): revenue grows, profit and free cash flow are shares of revenue, and the number of shares changes each year. The sliders start at its recent history.</p>
       <div className="tiles">
         <Tile label={`Revenue ${end.year}`} value={big(end.revenue, cur)} sub={lastPast.revenue ? `${pct((end.revenue / lastPast.revenue) ** (1 / fc.years.length) - 1)} a year` : undefined} />
         <Tile label={`Profit ${end.year}`} value={big(end.netIncome, cur)} tone={end.netIncome < 0 ? 'bad' : undefined} />
@@ -174,23 +188,18 @@ export function CompanyForecast({ fin, price, priceCurrency }: { fin: Financials
       />
       <AssumptionControls defs={hasFcf ? defs : defs.filter((d) => d.key !== 'fcfMargin')} values={a} onChange={(k, v) => setValues({ ...values, [k]: v })} />
       {changed && <button className="ghost small" onClick={() => setValues({})}>Back to its history</button>}
-      <div className="hscroll">
-        <table className="grid-table fin">
-          <thead><tr><th>Year</th><th>Growth</th><th>Revenue</th><th>Profit</th>{hasFcf && <th>Free cash flow</th>}<th>EPS</th></tr></thead>
-          <tbody>
-            {fc.years.map((y) => (
-              <tr key={y.year}>
-                <th>{y.year}</th>
-                <td>{pct(y.growth)}</td>
-                <td>{big(y.revenue, cur)}</td>
-                <td className={y.netIncome < 0 ? 'bad' : undefined}>{big(y.netIncome, cur)}</td>
-                {hasFcf && <td>{big(y.freeCashFlow, cur)}</td>}
-                <td>{y.eps != null ? y.eps.toFixed(2) : '–'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <YearTable
+        label="Reported years, then the forecast"
+        cols={dates}
+        forecastFrom={past.length}
+        rows={[
+          { label: 'Revenue', values: join(past.map((y) => y.revenue), fc.years.map((y) => y.revenue)), fmt: (n) => big(n, cur), change: 'pct' },
+          { label: 'Profit', values: join(past.map((y) => y.netIncome), fc.years.map((y) => y.netIncome)), fmt: (n) => big(n, cur), change: 'pct', bad: (n) => n < 0 },
+          ...(hasFcf ? [{ label: 'Free cash flow', values: join(past.map((y) => y.freeCashFlow), fc.years.map((y) => y.freeCashFlow)), fmt: (n: number) => big(n, cur), change: 'pct' as const, bad: (n: number) => n < 0 }] : []),
+          { label: 'EPS', values: join(past.map((y) => y.eps), fc.years.map((y) => y.eps ?? NaN)), fmt: (n) => n.toFixed(2), change: 'pct', bad: (n) => n < 0 },
+        ]}
+      />
+      <p className="muted small">Shaded columns are the forecast; the % change is on the year before.</p>
       <p className="muted small">
         Past: revenue {pct(h.growth)} a year, profit margin {pct(h.netMargin)}, free cash flow margin {pct(h.fcfMargin)}, shares {h.shareChange == null ? 'unknown' : `${pct(h.shareChange)} a year`}{h.pe != null ? `, P/E today ${h.pe.toFixed(0)}` : ''}.
         {' '}The company's own guidance, when it gives one, is under Outlook in its notes. A forecast is a what-if, not a prediction.

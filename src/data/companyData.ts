@@ -12,7 +12,10 @@ import type { Financials, Profile, TickerEntry } from '../model/company';
 import { cikPad, findCompany, readFinancials, readProfile, readTickers } from '../model/company';
 import type { NewsItem } from '../model/news';
 import { readRss } from '../model/news';
-import { readYahooFundamentals } from '../model/fundamentals';
+import type { Valuation } from '../model/fundamentals';
+import { readYahooFundamentals, readYahooValuation } from '../model/fundamentals';
+import type { HalfFigures } from '../model/halves';
+import { readYahooHalves, secHalves } from '../model/halves';
 import { readYahooPeers } from '../model/peers';
 import type { PriceHistory, TickerGuess } from '../model/price';
 import { pickTicker, readStooqCsv, readYahooChart } from '../model/price';
@@ -55,6 +58,7 @@ export interface SecCompany {
   entry: TickerEntry;
   profile: Profile;
   financials: Financials;
+  halves: HalfFigures[];
 }
 
 /** The SEC's figures for a company, or null when it doesn't file with the SEC (or can't be matched). */
@@ -64,7 +68,7 @@ export function secCompany(name: string, ticker?: string): Promise<SecCompany | 
     if (!entry) return null;
     const id = cikPad(entry.cik);
     const [subs, facts] = await Promise.all([getJson(`/api/sec/submissions/${id}`), getJson(`/api/sec/facts/${id}`).catch(() => ({}))]);
-    return { entry, profile: readProfile(subs, entry.cik), financials: readFinancials(facts) };
+    return { entry, profile: readProfile(subs, entry.cik), financials: readFinancials(facts), halves: secHalves(facts) };
   });
 }
 
@@ -150,6 +154,24 @@ export function anyFinancials(name: string, ticker: string): Promise<{ fin: Fina
     if (!ticker) return { fin: null, source: '' as const };
     const y = await yahooFinancials(ticker).catch(() => null);
     return y && y.years.length ? { fin: y, source: 'yahoo' as const } : { fin: null, source: '' as const };
+  });
+}
+
+/** Half-year (or quarterly) figures from Yahoo Finance for a ticker; [] if it has none. */
+export function yahooHalves(symbol: string): Promise<HalfFigures[]> {
+  return once(`halves:${symbol}`, async () => {
+    const r = await fetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}&k=half`, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load half-year figures (${r.status}).`);
+    return readYahooHalves(await r.json());
+  });
+}
+
+/** P/E, forward P/E and market value from Yahoo Finance for a ticker, or null. */
+export function valuation(symbol: string): Promise<Valuation | null> {
+  return once(`value:${symbol}`, async () => {
+    const r = await fetch(`/api/fundamentals?s=${encodeURIComponent(symbol)}&k=value`, { credentials: 'same-origin' });
+    if (!r.ok) return null;
+    return readYahooValuation(await r.json());
   });
 }
 
