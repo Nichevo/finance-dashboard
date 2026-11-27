@@ -7,6 +7,7 @@
  * paste real figures or real column names into this folder.
  */
 import type { Grid } from '../data/source';
+import { BUILT_IN_FEES } from '../model/platforms';
 
 function seeded(seed: number) {
   let s = seed >>> 0;
@@ -263,7 +264,7 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), 'Platform fees': platformFeesTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
 }
 
 /** FAKE notes on a made-up company, as Claude or a local model would write them from its annual report. */
@@ -340,6 +341,23 @@ export function taxTab(): Grid {
     row(2027, 'Dividends', 'Company X', ''),
     row(2027, 'Interest', 'Bank B', '', 60, 20),
   ];
+}
+
+/**
+ * Platform fees tab: the public built-in fee rows, with Match pointing the sample's
+ * made-up platform names at two of them and the plan in use ticked.
+ */
+export function platformFeesTab(): Grid {
+  const head = BUILT_IN_FEES[0];
+  const mi = head.indexOf('Match'), yi = head.indexOf('Yours');
+  return BUILT_IN_FEES.map((r, i) => {
+    if (i === 0) return [...r];
+    const row = [...r];
+    if (row[0] === 'InvestNow') row[mi] = 'Platform A';
+    if (row[0] === 'Sharesies') row[mi] = 'Broker';
+    if (row[1].startsWith('$7')) row[yi] = 'yes';
+    return row;
+  });
 }
 
 /** FAKE reference figures (made-up values in the real tab's shape). */
@@ -556,6 +574,7 @@ export function sampleConfig(): Grid {
     ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
+    ['dataset', 'platformfees', '', 'Platform fees', 'A1:U40', '', '', '', '', '', 'Fees of investment platforms (Investments → Platforms)'],
     ['dataset', 'watchlist', '', 'Watchlist', 'A1:D30', '', '', '', '', '', 'Companies to research'],
     ['dataset', 'companynotes', '', 'Company notes', 'A1:I500', '', '', '', '', '', 'Notes from annual reports and other sources, for followed companies'],
     ['dataset', 'companyfigures', '', 'Company figures', 'A1:J2000', '', '', '', '', '', 'Figures from annual reports: staff, revenue by market or segment, other numbers'],
