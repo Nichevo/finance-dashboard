@@ -212,6 +212,17 @@ A block of cells the Investments screen reads from another workbook.
   monthly) sets the pay redundancy is worked out on.
   `plan_columns` can also name `model` (the plan's spending-model total, compared with what you
   spend on Spending → Against budget).
+  `platformfees` (Investments → Platforms): one row per way of investing on a platform, so fees can be
+  kept up to date in the sheet. Columns found by header: `Platform`, `Option`, `Kind` (`fund` or `shares`),
+  `Fund fee` (yearly; for share platforms the fee of the world ETF you'd hold there), `Admin fee` (yearly),
+  `Monthly` (NZ$ subscription), `Trade %`, `Trade min`, `Trade max`, `Trade flat` (brokerage per order, in
+  `Fee currency` NZD/USD/AUD), `FX %` and `FX min` (currency exchange each way), `Buy/sell %` (fund
+  transaction fee), `Covered a month` (NZ$ of orders a plan covers), `Offers`, `Watch out`, `Source`,
+  `As at`, `Match` (words found in your holdings' Platform column, comma-separated; default the platform
+  name) and `Yours` (`yes` on the option you use on that platform). Percentages can be typed `0.5%` or `0.5`.
+  Without this tab the app uses the public fees built into `src/model/platforms.ts` (same columns, so copy
+  them into the tab to start). Optional settings: `platform_usd` (NZ$ for one US$), `platform_orders`
+  (buy orders a year), `platform_new_money` (new money a year).
   `reference`: reference figures, rows with Key, Figure, Value, As at, Source and Group columns.
   Keys the app reads: `cpi_YYYY` and `cpi_latest` (inflation), `ks_payroll_rate`, `plan_return`,
   `pension_age_law`, `pension_age_plan`, `cost_stress`, `severe_fall`. All rows show in More.
