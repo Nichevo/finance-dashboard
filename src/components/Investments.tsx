@@ -46,6 +46,7 @@ const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: 
   { id: 'inv-hedges', view: 'currency', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
   { id: 'plat-yours', view: 'platforms', label: 'Yours', show: (ds) => !!ds.holdings },
   { id: 'plat-compare', view: 'platforms', label: 'Compare', show: () => true },
+  { id: 'plat-chart', view: 'platforms', label: 'Trade-off', show: () => true },
   { id: 'plat-ladder', view: 'platforms', label: 'By balance', show: () => true },
   { id: 'plat-fees', view: 'platforms', label: 'Fees', show: () => true },
 ];
