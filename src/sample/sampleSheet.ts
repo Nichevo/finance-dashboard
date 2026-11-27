@@ -574,7 +574,7 @@ export function sampleConfig(): Grid {
     ['balance', 'fund_b', 'Fund B', '', '', '', '', '', 'fund_b_in', '', ''],
     ['setting', 'payroll_balance', '', '', '', '', '', '', '', 'retirement', 'Payroll contributions go here'],
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
-    ['dataset', 'platformfees', '', 'Platform fees', 'A1:U40', '', '', '', '', '', 'Fees of investment platforms (Investments → Platforms)'],
+    ['dataset', 'platformfees', '', 'Platform fees', 'A1:Z40', '', '', '', '', '', 'Fees of investment platforms (Investments → Platforms)'],
     ['dataset', 'watchlist', '', 'Watchlist', 'A1:D30', '', '', '', '', '', 'Companies to research'],
     ['dataset', 'companynotes', '', 'Company notes', 'A1:I500', '', '', '', '', '', 'Notes from annual reports and other sources, for followed companies'],
     ['dataset', 'companyfigures', '', 'Company figures', 'A1:J2000', '', '', '', '', '', 'Figures from annual reports: staff, revenue by market or segment, other numbers'],

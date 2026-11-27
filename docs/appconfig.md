@@ -217,7 +217,9 @@ A block of cells the Investments screen reads from another workbook.
   `Fund fee` (yearly; for share platforms the fee of the world ETF you'd hold there), `Admin fee` (yearly),
   `Monthly` (NZ$ subscription), `Trade %`, `Trade min`, `Trade max`, `Trade flat` (brokerage per order, in
   `Fee currency` NZD/USD/AUD), `FX %` and `FX min` (currency exchange each way), `Buy/sell %` (fund
-  transaction fee), `Covered a month` (NZ$ of orders a plan covers), `Offers`, `Watch out`, `Source`,
+  transaction fee), `Covered a month` (NZ$ of orders a plan covers), `Covered auto-invest` (NZ$ of
+  auto-invest orders it covers), `FX on dividends` (`yes` when the platform changes foreign dividends
+  into NZ$), `Offers`, `Watch out`, `Source`,
   `As at`, `Match` (words found in your holdings' Platform column, comma-separated; default the platform
   name) and `Yours` (`yes` on the option you use on that platform). Percentages can be typed `0.5%` or `0.5`.
   Without this tab the app uses the public fees built into `src/model/platforms.ts` (same columns, so copy

@@ -4,12 +4,12 @@ import { platformFeesTab } from '../sample/sampleSheet';
 import { readHoldings } from './invest';
 import {
   advise, BUILT_IN_FEES, breakevenBalance, cheapestByBalance, compare, comparePots, fxFee, matchHoldings, orderFee, parseFees, readFees,
-  switchCost, totalOver, yearCost, type FeeOption,
+  switchCost, totalOver, yearCost, exitCost, costCurves, chartBalances, optionsFor, type FeeOption,
 } from './platforms';
 
 const r = { usd: 1.7, aud: 1.1 };
 const opts = parseFees(BUILT_IN_FEES);
-const get = (platform: string, option = '') => opts.find((o) => o.platform === platform && o.option.includes(option))!;
+const get = (platform: string, option = '') => opts.find((o) => o.platform === platform && o.kind !== 'kiwisaver' && o.option.includes(option))!;
 
 describe('platform fees', () => {
   it('reads the built-in rows when the sheet has no tab', () => {
@@ -119,7 +119,7 @@ describe('platform fees', () => {
 describe('several pots', () => {
   it('adds up where the money is now and charges selling each pot to move', () => {
     const opts2 = parseFees(BUILT_IN_FEES);
-    const s = opts2.find((o) => o.platform === 'Simplicity')!;
+    const s = opts2.find((o) => o.platform === 'Simplicity' && o.kind === 'fund')!;
     const h = opts2.find((o) => o.platform === 'Hatch')!;
     const pots = [
       { option: s, value: 60_000, lines: 1, foreign: 0, label: 'Funds' },
@@ -135,5 +135,95 @@ describe('several pots', () => {
     expect(toS.switchCost).toBeCloseTo(2 * 3 * 1.7 + 200);
     // One pot behaves like compare().
     expect(comparePots(opts2, [pots[0]], u, { years: 1, growth: 0 }, r).find((x) => x.current)!.option.id).toBe(s.id);
+  });
+});
+
+describe('forex everywhere', () => {
+  const o2 = parseFees(BUILT_IN_FEES);
+  const kernelCore = o2.find((o) => o.option.includes('(Core)'))!;
+  const hatch = o2.find((o) => o.platform === 'Hatch')!;
+
+  it('every built-in row has the FX on dividends column, Kernel shares change dividends to NZ$', () => {
+    expect(BUILT_IN_FEES.every((row) => row.length === BUILT_IN_FEES[0].length)).toBe(true);
+    expect(kernelCore.fxDividends).toBe(true);
+    expect(hatch.fxDividends).toBe(false);
+  });
+
+  it('charges FX on foreign dividends changed into NZ$', () => {
+    const u = { balance: 100_000, newMoney: 0, orders: 12, foreign: 1, dividends: 0.02 };
+    expect(yearCost(kernelCore, u, r).fx).toBeCloseTo(100_000 * 0.02 * 0.015);
+    expect(yearCost(hatch, u, r).fx).toBe(0);
+    // That FX grows with the balance, so it moves the breakeven too.
+    expect(breakevenBalance(kernelCore, hatch, { ...u, newMoney: 12_000 }, r)).toBeLessThan(Infinity);
+  });
+
+  it('adds selling and changing back to NZ$ at the end when asked', () => {
+    const u = { balance: 100_000, newMoney: 0, orders: 12, foreign: 1 };
+    expect(exitCost(hatch, 100_000, 2, 1, r)).toBeCloseTo(2 * 3 * 1.7 + 500);
+    expect(totalOver(hatch, u, 1, 0, r, true, 2) - totalOver(hatch, u, 1, 0, r)).toBeCloseTo(2 * 3 * 1.7 + 500);
+    expect(exitCost(o2.find((o) => o.platform === 'Simplicity' && o.kind === 'fund')!, 100_000, 1, 1, r)).toBe(0);
+  });
+
+  it('draws one line per platform at its cheapest option, with its FX part', () => {
+    const bs = chartBalances(100_000, 10);
+    expect(bs[0]).toBe(0);
+    expect(bs[10]).toBe(200_000);
+    const c = costCurves(o2, { balance: 0, newMoney: 12_000, orders: 12, foreign: 1, dividends: 0.02 }, bs, r);
+    expect(c.map((x) => x.platform)).toContain('Sharesies');
+    const k = c.find((x) => x.platform === 'Kernel')!;
+    expect(k.costs).toHaveLength(11);
+    expect(k.fx.every((f, i) => f <= k.costs[i])).toBe(true);
+  });
+});
+
+describe('paid plans', () => {
+  const o3 = parseFees(BUILT_IN_FEES);
+  const sh = (p: string) => o3.find((o) => o.platform === 'Sharesies' && o.option.startsWith(p))!;
+  it('has every Sharesies plan and the Kernel Plus shares plan', () => {
+    expect(['Pay', '$3', '$7', '$15'].map((p) => sh(p)?.monthly)).toEqual([0, 3, 7, 15]);
+    expect(o3.some((o) => o.option === 'US shares and ETFs (Plus)' && o.monthly === 5 && Math.abs(o.fxPct - 0.006) < 1e-9)).toBe(true);
+  });
+  it('a plan is worth it once enough brokerage is covered, and auto-invest is covered further', () => {
+    const u = (newMoney: number, auto = false) => ({ balance: 0, newMoney, orders: 12, foreign: 1, auto });
+    // NZ$100 a month: PAYG 1.9% = $22.80 a year beats the $3 plan's $36.
+    expect(yearCost(sh('Pay'), u(1200), r).total).toBeLessThan(yearCost(sh('$3'), u(1200), r).total);
+    // NZ$500 a month: capped PAYG ≈ 12 × US$5 beats nothing; the $3 plan covers it all.
+    expect(yearCost(sh('$3'), u(6000), r).brokerage).toBe(0);
+    expect(yearCost(sh('$3'), u(6000), r).total).toBeLessThan(yearCost(sh('Pay'), u(6000), r).total);
+    // NZ$1,000 a month by auto-invest: the $3 plan covers it; by hand only half.
+    expect(yearCost(sh('$3'), u(12000, true), r).brokerage).toBe(0);
+    expect(yearCost(sh('$3'), u(12000), r).brokerage).toBeGreaterThan(0);
+  });
+});
+
+describe('KiwiSaver', () => {
+  const o4 = parseFees(BUILT_IN_FEES);
+  const hold = (platform: string, name: string, value: number) => ({ platform, name, value, date: '', assetClass: 'Global shares', currency: 'NZD' });
+
+  it('matches a KiwiSaver platform by the provider in the holdings names, only to KiwiSaver rows', () => {
+    const ys = matchHoldings([
+      hold('KiwiSaver', 'Simplicity High Growth – shares', 1000),
+      hold('KiwiSaver', 'Simplicity High Growth – cash', 200),
+      hold('Simplicity', 'High Growth Investment Fund', 500),
+      hold('Term deposit', '', 900),
+      hold('Shares (direct)', 'Example Co (EXC) – 10 shares', 300),
+    ], o4);
+    const ks = ys.find((y) => y.platform === 'KiwiSaver')!;
+    expect(ks.option).toMatchObject({ platform: 'Simplicity', kind: 'kiwisaver' });
+    expect(ks.value).toBe(1200);
+    expect(ys.find((y) => y.platform === 'Simplicity')!.option?.kind).toBe('fund');
+    expect(ys.find((y) => y.platform === 'Term deposit')!.option).toBeNull();
+    expect(ys.find((y) => y.platform === 'Shares (direct)')!.option).toBeNull();
+  });
+
+  it('compares KiwiSaver only with schemes, and moving scheme is free', () => {
+    const ks = optionsFor(o4, true);
+    expect(ks.map((o) => o.platform).sort()).toEqual(['Kernel', 'Sharesies', 'Simplicity']);
+    expect(optionsFor(o4, false).some((o) => o.kind === 'kiwisaver')).toBe(false);
+    const simp = ks.find((o) => o.platform === 'Simplicity')!;
+    const rows = comparePots(ks, [{ option: simp, value: 100_000, lines: 5, foreign: 0.5, label: 'KiwiSaver' }],
+      { balance: 100_000, newMoney: 5000, orders: 12, foreign: 0.5 }, { years: 10, growth: 0.06, exit: true }, r);
+    expect(rows.every((x) => x.switchCost === 0)).toBe(true);
+    expect(rows[0].option.platform).toBe('Simplicity');
   });
 });
