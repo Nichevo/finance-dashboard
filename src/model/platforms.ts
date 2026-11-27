@@ -22,8 +22,11 @@ export interface FeeOption {
   id: string;
   platform: string;
   option: string;
-  /** 'fund': a managed fund the platform runs or sells; 'shares': listed shares or ETFs you buy and sell yourself. */
-  kind: 'fund' | 'shares';
+  /**
+   * 'fund': a managed fund the platform runs or sells; 'shares': listed shares or ETFs you buy and sell yourself;
+   * 'kiwisaver': a KiwiSaver scheme (only compared with other schemes, and moving between them is free).
+   */
+  kind: 'fund' | 'shares' | 'kiwisaver';
   /** Yearly fund or ETF fee (fraction of the balance). For shares, the fee of a low-cost world ETF you'd buy there. */
   fundFee: number;
   /** Yearly platform or admin fee (fraction of the balance). */
@@ -76,6 +79,12 @@ const S = {
  */
 export const BUILT_IN_FEES: Grid = [
   ['Platform', 'Option', 'Kind', 'Fund fee', 'Admin fee', 'Monthly', 'Trade %', 'Trade min', 'Trade max', 'Trade flat', 'Fee currency', 'FX %', 'FX min', 'Buy/sell %', 'Covered a month', 'Covered auto-invest', 'FX on dividends', 'Offers', 'Watch out', 'Source', 'As at', 'Match', 'Yours'],
+  ['Simplicity', 'KiwiSaver (e.g. High Growth)', 'kiwisaver', '0.23%', '0%', '0', '0%', '0', '0', '0', 'NZD', '0%', '0', '0%', '0', '0', '',
+    'Six diversified index funds, all 0.23% since 1 Oct 2026; no member fee', 'No single-sector funds in KiwiSaver', S.simplicity, 'Oct 2026', 'Simplicity', ''],
+  ['Kernel', 'KiwiSaver (e.g. High Growth)', 'kiwisaver', '0.25%', '0%', '0', '0%', '0', '0', '0', 'NZD', '0%', '0', '0%', '0', '0', '',
+    'Build your own mix from Kernel index funds (0.25–0.30% core, 0.45% specialty); no other fees', 'No bond funds in KiwiSaver', S.kernelFunds, 'Nov 2026', 'Kernel', ''],
+  ['Sharesies', 'KiwiSaver (Smartshares Growth base fund)', 'kiwisaver', '0.51%', '0%', '0', '0%', '0', '0', '0', 'NZD', '0%', '0', '0%', '0', '0', '',
+    'Base fund from 0.09% (Sharesies US500) to 1.49%; up to half in self-select picks (1% to buy up to $1,000, then 0.1%, plus 0.15% a year admin)', 'Funds holding US$ pay 0.5% FX on buys and sells', S.sharesies, 'Oct 2026', 'Sharesies', ''],
   ['Simplicity', 'Diversified fund (e.g. Growth)', 'fund', '0.23%', '0%', '0', '0%', '0', '0', '0', 'NZD', '0%', '0', '0%', '0', '0', '',
     'Six diversified index funds and KiwiSaver, all 0.23% since 1 Oct 2026; no member fee; PIE tax', 'Funds only, no single shares; you can\'t pick the mix inside a fund', S.simplicity, 'Oct 2026', 'Simplicity', ''],
   ['Kernel', 'Funds (Global 100, S&P 500, NZ 20)', 'fund', '0.25%', '0%', '0', '0%', '0', '0', '0', 'NZD', '0%', '0', '0%', '0', '0', '',
@@ -151,7 +160,7 @@ export function parseFees(grid: Grid): FeeOption[] {
       id: `${platform}|${option}`,
       platform,
       option,
-      kind: /share|etf|broker/i.test(get(r, c.kind)) ? 'shares' : 'fund',
+      kind: /kiwi/i.test(get(r, c.kind)) ? 'kiwisaver' : /share|etf|broker/i.test(get(r, c.kind)) ? 'shares' : 'fund',
       fundFee: frac(get(r, c.fund)),
       adminFee: frac(get(r, c.admin)),
       monthly: num(get(r, c.monthly)),
@@ -253,6 +262,8 @@ export function yearCost(o: FeeOption, u: Usage, r: Rates): YearCost {
 /** One-off cost of selling `balance` on `from` (in `lines` holdings) and buying it again on `to`. */
 export function switchCost(from: FeeOption | null, to: FeeOption, balance: number, lines: number, foreign: number, r: Rates): number {
   if (balance <= 0 || (from && from.id === to.id)) return 0;
+  // KiwiSaver moves between schemes by transfer, with no selling fees.
+  if (to.kind === 'kiwisaver') return 0;
   // Moving between options on the same platform (e.g. a plan) usually needs no selling.
   if (from && from.platform === to.platform && from.kind === to.kind) return 0;
   const n = Math.max(1, Math.round(lines));
@@ -312,7 +323,12 @@ export function matchHoldings(holdings: Holding[], options: FeeOption[]): Yours[
   return [...by.entries()]
     .map(([platform, hs]) => {
       const p = platform.toLowerCase();
-      const cands = options.filter((o) => o.match.some((m) => p.includes(m)));
+      const names = hs.map((h) => h.name).join(' ').toLowerCase();
+      // KiwiSaver only matches KiwiSaver rows; the provider may be named in the platform or in the holdings' names.
+      const ks = /kiwi ?saver/.test(p);
+      const rows = options.filter((o) => (o.kind === 'kiwisaver') === ks);
+      const byPlatform = rows.filter((o) => o.match.some((m) => p.includes(m)));
+      const cands = byPlatform.length ? byPlatform : ks ? rows.filter((o) => o.match.some((m) => names.includes(m))) : [];
       const option = cands.find((o) => o.yours) ?? cands[0] ?? null;
       const value = hs.reduce((s, h) => s + h.value, 0);
       const foreignValue = hs.filter(isForeign).reduce((s, h) => s + h.value, 0);
@@ -489,4 +505,9 @@ export function chartBalances(around: number, n = 40): number[] {
   const unit = top > 500_000 ? 50_000 : top > 100_000 ? 10_000 : 5000;
   const max = Math.ceil(top / unit) * unit;
   return Array.from({ length: n + 1 }, (_, i) => Math.round((max * i) / n));
+}
+
+/** The options a pot can move to: KiwiSaver schemes for KiwiSaver, everything else otherwise. */
+export function optionsFor(options: FeeOption[], kiwisaver: boolean): FeeOption[] {
+  return options.filter((o) => (o.kind === 'kiwisaver') === kiwisaver);
 }

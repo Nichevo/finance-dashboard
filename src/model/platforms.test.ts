@@ -4,12 +4,12 @@ import { platformFeesTab } from '../sample/sampleSheet';
 import { readHoldings } from './invest';
 import {
   advise, BUILT_IN_FEES, breakevenBalance, cheapestByBalance, compare, comparePots, fxFee, matchHoldings, orderFee, parseFees, readFees,
-  switchCost, totalOver, yearCost, exitCost, costCurves, chartBalances, type FeeOption,
+  switchCost, totalOver, yearCost, exitCost, costCurves, chartBalances, optionsFor, type FeeOption,
 } from './platforms';
 
 const r = { usd: 1.7, aud: 1.1 };
 const opts = parseFees(BUILT_IN_FEES);
-const get = (platform: string, option = '') => opts.find((o) => o.platform === platform && o.option.includes(option))!;
+const get = (platform: string, option = '') => opts.find((o) => o.platform === platform && o.kind !== 'kiwisaver' && o.option.includes(option))!;
 
 describe('platform fees', () => {
   it('reads the built-in rows when the sheet has no tab', () => {
@@ -119,7 +119,7 @@ describe('platform fees', () => {
 describe('several pots', () => {
   it('adds up where the money is now and charges selling each pot to move', () => {
     const opts2 = parseFees(BUILT_IN_FEES);
-    const s = opts2.find((o) => o.platform === 'Simplicity')!;
+    const s = opts2.find((o) => o.platform === 'Simplicity' && o.kind === 'fund')!;
     const h = opts2.find((o) => o.platform === 'Hatch')!;
     const pots = [
       { option: s, value: 60_000, lines: 1, foreign: 0, label: 'Funds' },
@@ -161,7 +161,7 @@ describe('forex everywhere', () => {
     const u = { balance: 100_000, newMoney: 0, orders: 12, foreign: 1 };
     expect(exitCost(hatch, 100_000, 2, 1, r)).toBeCloseTo(2 * 3 * 1.7 + 500);
     expect(totalOver(hatch, u, 1, 0, r, true, 2) - totalOver(hatch, u, 1, 0, r)).toBeCloseTo(2 * 3 * 1.7 + 500);
-    expect(exitCost(o2.find((o) => o.platform === 'Simplicity')!, 100_000, 1, 1, r)).toBe(0);
+    expect(exitCost(o2.find((o) => o.platform === 'Simplicity' && o.kind === 'fund')!, 100_000, 1, 1, r)).toBe(0);
   });
 
   it('draws one line per platform at its cheapest option, with its FX part', () => {
@@ -193,5 +193,37 @@ describe('paid plans', () => {
     // NZ$1,000 a month by auto-invest: the $3 plan covers it; by hand only half.
     expect(yearCost(sh('$3'), u(12000, true), r).brokerage).toBe(0);
     expect(yearCost(sh('$3'), u(12000), r).brokerage).toBeGreaterThan(0);
+  });
+});
+
+describe('KiwiSaver', () => {
+  const o4 = parseFees(BUILT_IN_FEES);
+  const hold = (platform: string, name: string, value: number) => ({ platform, name, value, date: '', assetClass: 'Global shares', currency: 'NZD' });
+
+  it('matches a KiwiSaver platform by the provider in the holdings names, only to KiwiSaver rows', () => {
+    const ys = matchHoldings([
+      hold('KiwiSaver', 'Simplicity High Growth – shares', 1000),
+      hold('KiwiSaver', 'Simplicity High Growth – cash', 200),
+      hold('Simplicity', 'High Growth Investment Fund', 500),
+      hold('Term deposit', '', 900),
+      hold('Shares (direct)', 'Example Co (EXC) – 10 shares', 300),
+    ], o4);
+    const ks = ys.find((y) => y.platform === 'KiwiSaver')!;
+    expect(ks.option).toMatchObject({ platform: 'Simplicity', kind: 'kiwisaver' });
+    expect(ks.value).toBe(1200);
+    expect(ys.find((y) => y.platform === 'Simplicity')!.option?.kind).toBe('fund');
+    expect(ys.find((y) => y.platform === 'Term deposit')!.option).toBeNull();
+    expect(ys.find((y) => y.platform === 'Shares (direct)')!.option).toBeNull();
+  });
+
+  it('compares KiwiSaver only with schemes, and moving scheme is free', () => {
+    const ks = optionsFor(o4, true);
+    expect(ks.map((o) => o.platform).sort()).toEqual(['Kernel', 'Sharesies', 'Simplicity']);
+    expect(optionsFor(o4, false).some((o) => o.kind === 'kiwisaver')).toBe(false);
+    const simp = ks.find((o) => o.platform === 'Simplicity')!;
+    const rows = comparePots(ks, [{ option: simp, value: 100_000, lines: 5, foreign: 0.5, label: 'KiwiSaver' }],
+      { balance: 100_000, newMoney: 5000, orders: 12, foreign: 0.5 }, { years: 10, growth: 0.06, exit: true }, r);
+    expect(rows.every((x) => x.switchCost === 0)).toBe(true);
+    expect(rows[0].option.platform).toBe('Simplicity');
   });
 });

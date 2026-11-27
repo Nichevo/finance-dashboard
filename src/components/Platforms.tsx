@@ -4,7 +4,7 @@ import type { AppConfig } from '../config/appConfig';
 import type { Fmt } from '../format';
 import type { Holding } from '../model/invest';
 import {
-  advise, chartBalances, cheapestByBalance, comparePots, costCurves, FEES_CHECKED, matchHoldings, PLATFORM_DEFS, platformDefaults, rates, readFees,
+  advise, chartBalances, optionsFor, cheapestByBalance, comparePots, costCurves, FEES_CHECKED, matchHoldings, PLATFORM_DEFS, platformDefaults, rates, readFees,
   type Advice, type Compared, type FeeOption, type Pot,
 } from '../model/platforms';
 import { sanitise, type Assumptions } from '../model/scenario';
@@ -36,7 +36,8 @@ export function Platforms({ grid, holdings, cfg, fmt }: { grid: string[][] | und
   const base = useMemo(() => platformDefaults(cfg, yours), [cfg, yours]);
   const [pick, setPick] = useState<string>(matched.length ? ALL : NEW);
   const [saved, setSaved] = useState<Partial<Assumptions>>(load);
-  const potsFor = (p: string): Pot[] => (p === NEW ? [] : matched.filter((y) => p === ALL || y.platform === p))
+  const isKs = (y: (typeof matched)[0]) => y.option!.kind === 'kiwisaver';
+  const potsFor = (p: string): Pot[] => (p === NEW ? [] : matched.filter((y) => (p === ALL ? !isKs(y) : y.platform === p)))
     .map((y) => ({ option: y.option!, value: y.value, lines: y.lines, foreign: y.foreign, label: y.platform }));
   const pots = potsFor(pick);
   const potTotal = pots.reduce((s, p) => s + p.value, 0);
@@ -59,19 +60,22 @@ export function Platforms({ grid, holdings, cfg, fmt }: { grid: string[][] | und
   const r = rates(a);
   const usage = { balance: a.balance, newMoney: a.newMoney, orders: a.orders, foreign: a.foreign, dividends: a.dividends, auto: !!a.auto };
   const exit = !!a.exit;
-  const rows = comparePots(fees.options, pots, usage, { years: a.years, growth: a.growth, exit }, r);
+  const pickKs = pots.length > 0 && pots.every((p) => p.option.kind === 'kiwisaver');
+  const choices = optionsFor(fees.options, pickKs);
+  const everyday = optionsFor(fees.options, false);
+  const rows = comparePots(choices, pots, usage, { years: a.years, growth: a.growth, exit }, r);
   const advice = advise(rows);
   const oneOf = pots.length === 1;
   const holdTotal = holdings.reduce((s, h) => s + h.value, 0);
   const limit = loadLimits(cfg).limit_group;
 
   const perPlatform = matched.map((y) => {
-    const rs = comparePots(fees.options, [{ option: y.option!, value: y.value, lines: y.lines, foreign: y.foreign, label: y.platform }],
+    const rs = comparePots(optionsFor(fees.options, isKs(y)), [{ option: y.option!, value: y.value, lines: y.lines, foreign: y.foreign, label: y.platform }],
       { balance: y.value, newMoney: 0, orders: a.orders, foreign: y.foreign, dividends: a.dividends }, { years: a.years, growth: a.growth, exit }, r);
     return { y, rows: rs, advice: advise(rs) };
   });
 
-  const ladder = cheapestByBalance(fees.options, { ...usage, balance: 0 }, [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000], r);
+  const ladder = cheapestByBalance(everyday, { ...usage, balance: 0 }, [10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000], r);
 
   return (
     <>
@@ -105,9 +109,14 @@ export function Platforms({ grid, holdings, cfg, fmt }: { grid: string[][] | und
             })}
           />
         )}
+        <p className="small">
+          Compared: <strong>{fmt.money(matched.reduce((s, y) => s + y.value, 0))}</strong> of your {fmt.money(yours.reduce((s, y) => s + y.value, 0))} in investments.
+          {unmatched.length > 0 && <> Not compared, as no platform fee row matches them: {unmatched.map((u) => `${u.platform} ${fmt.money(u.value)}`).join(', ')}.</>}
+        </p>
         <p className="muted small">
           Holding the money as it is, with no new money; the switch cost is selling there and buying again (brokerage, currency exchange, buy/sell fees).
-          {unmatched.length > 0 && <> Not compared (no fee row matches): {unmatched.map((u) => u.platform).join(', ')}.</>}
+          KiwiSaver is compared only with other KiwiSaver schemes, and moving scheme costs nothing. Term deposits and shares held directly
+          (e.g. through an employer scheme or share registry) aren't on a platform; add a fee row with a Match word to include another platform.
         </p>
       </section>
 
@@ -116,7 +125,7 @@ export function Platforms({ grid, holdings, cfg, fmt }: { grid: string[][] | und
           <h2>Compare every option</h2>
           <label className="select">
             <select value={pick} onChange={(e) => choose(e.target.value)} aria-label="Money to compare">
-              {matched.length > 1 && <option value={ALL}>All your platform money</option>}
+              {matched.filter((y) => !isKs(y)).length > 1 && <option value={ALL}>All your platform money (not KiwiSaver)</option>}
               {matched.map((y) => <option key={y.platform} value={y.platform}>{y.platform}</option>)}
               <option value={NEW}>New money only (nowhere yet)</option>
             </select>
@@ -151,7 +160,7 @@ export function Platforms({ grid, holdings, cfg, fmt }: { grid: string[][] | und
         </p>
       </section>
 
-      <TradeOff options={fees.options} usage={usage} r={r} start={a.balance} fmt={fmt} />
+      <TradeOff options={everyday} usage={usage} r={r} start={a.balance} fmt={fmt} />
 
       <section className="card" id="plat-ladder">
         <h2>Cheapest at each balance</h2>
