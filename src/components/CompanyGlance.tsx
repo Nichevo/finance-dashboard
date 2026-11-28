@@ -21,6 +21,7 @@ function big(n: number, cur: string): string {
   if (a >= 1e9) return `${s}${(a / 1e9).toFixed(a >= 1e11 ? 0 : 1)}bn`;
   return `${s}${(a / 1e6).toFixed(0)}m`;
 }
+const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const shortDate = (d: string) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
 
@@ -38,9 +39,10 @@ function RangeBar({ at, label }: { at: number; label: string }) {
  * The quick read at the top of a company: last price and day move, where it sits in its 52-week range,
  * key figures, a scorecard from the checks further down, the next result or dividend, and your position.
  */
-export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt, onScore }: {
+export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt, onScore, beta, trading }: {
   r: Range52 | null; cur: string; value: Valuation | null; band: PeBand | null; divs: Dividends | null;
   next: Upcoming[]; score: ScoreRow[]; pos: Position | null; limit: number; fmt: Fmt; onScore: () => void;
+  beta?: { value: number; index: string } | null; trading?: { shares: number; value: number } | null;
 }) {
   const pe = value?.pe ?? band?.now ?? null;
   const results = next.find((u) => u.kind === 'results' || u.kind === 'annual');
@@ -69,6 +71,15 @@ export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt
         )}
         {divs?.yield != null && (
           <div className="stat"><span>Dividend yield{divs.grossYield != null ? ' · gross' : ''}</span><b>{pct(divs.yield)}{divs.grossYield != null ? ` · ${pct(divs.grossYield)}` : ''}</b></div>
+        )}
+        {beta && (
+          <div className="stat" title="How much the share tends to move when the index moves, from weekly returns over 5 years">
+            <span>Beta vs {beta.index}</span>
+            <b>{beta.value.toFixed(2)} <small className="muted">{Math.abs(beta.value) < 0.3 ? 'goes its own way' : beta.value < 0.8 ? 'steadier than the market' : beta.value > 1.2 ? 'swings more' : 'moves with it'}</small></b>
+          </div>
+        )}
+        {trading && (
+          <div className="stat"><span>Traded a day (3 months)</span><b>{big(trading.value, cur)} <small className="muted">{compact(trading.shares)} shares</small></b></div>
         )}
         {nextItem && (
           <div className="stat">

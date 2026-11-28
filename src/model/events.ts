@@ -13,10 +13,10 @@ import type { Profile } from './company';
 import { normName } from './company';
 import type { PriceHistory } from './price';
 
-export type EventKind = 'report' | 'results' | 'deal' | 'people' | 'warning' | 'dividend' | 'split' | 'move' | 'note';
+export type EventKind = 'report' | 'results' | 'deal' | 'people' | 'warning' | 'dividend' | 'split' | 'move' | 'note' | 'buy';
 
 /** Groups the chart's event filter offers. */
-export type EventGroup = 'filings' | 'dividends' | 'moves' | 'notes';
+export type EventGroup = 'filings' | 'dividends' | 'moves' | 'notes' | 'mine';
 
 export interface CompanyEvent {
   date: string;          // yyyy-mm-dd
@@ -29,7 +29,7 @@ export interface CompanyEvent {
 }
 
 export const groupOf = (k: EventKind): EventGroup =>
-  k === 'dividend' || k === 'split' ? 'dividends' : k === 'move' ? 'moves' : k === 'note' ? 'notes' : 'filings';
+  k === 'dividend' || k === 'split' ? 'dividends' : k === 'move' ? 'moves' : k === 'note' ? 'notes' : k === 'buy' ? 'mine' : 'filings';
 
 /** 8-K item numbers worth a marker, and what kind of event each is. Routine ones (votes, "other news") are left off. */
 const ITEM_KIND: Record<string, EventKind> = {

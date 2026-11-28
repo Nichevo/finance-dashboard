@@ -9,6 +9,12 @@ describe('share prices', () => {
     expect(h).toEqual({ symbol: 'CHPA', currency: 'USD', dates: ['2021-01-04', '2026-01-05'], closes: [10, 40] });
     expect(readYahooChart({ chart: { result: null } })).toBeNull();
   });
+  it('keeps daily volumes in line with the kept closes', () => {
+    const h = readYahooChart({ chart: { result: [{ meta: { symbol: 'X', currency: 'NZD' }, timestamp: [day('2026-01-05'), day('2026-01-06'), day('2026-01-07')], indicators: { quote: [{ close: [10, null, 11], volume: [500, 0, null] }] } }] } })!;
+    expect(h.closes).toEqual([10, 11]);
+    expect(h.volumes?.[0]).toBe(500);
+    expect(h.volumes?.[1]).toBeNaN();
+  });
   it('reads a Stooq CSV', () => {
     const h = readStooqCsv('Date,Open,High,Low,Close,Volume\n2025-11-14,1,2,1,20,100\n2025-11-21,1,2,1,22,100\nbad,row', 'rbth');
     expect(h).toEqual({ symbol: 'RBTH', currency: 'USD', dates: ['2025-11-14', '2025-11-21'], closes: [20, 22] });

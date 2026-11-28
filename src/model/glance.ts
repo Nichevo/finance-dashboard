@@ -7,6 +7,7 @@ import type { Check, CheckArea, Financials } from './company';
 import { normName } from './company';
 import type { Holding } from './invest';
 import type { PriceHistory } from './price';
+import type { CompanyEvent } from './events';
 import type { AssumptionDef, Assumptions } from './scenario';
 
 const DAY = 864e5;
@@ -302,4 +303,76 @@ export function rebaseOn(dates: string[], series: { dates: string[]; values: num
 export function perYear(change: number, from: string, to: string): number | null {
   const y = (t(to) - t(from)) / (365.25 * DAY);
   return y >= 1 ? (1 + change) ** (1 / y) - 1 : null;
+}
+
+// ── Beta, trading and your buys ───────────────────────────────────────────────
+
+/** Weekly closes (the last close of each week) as date → close. */
+function weekly(h: PriceHistory, from: string): Map<string, number> {
+  const out = new Map<string, number>();
+  h.dates.forEach((d, i) => {
+    if (d < from) return;
+    const ms = t(d), day = new Date(ms).getUTCDay();
+    const monday = new Date(ms - ((day + 6) % 7) * DAY).toISOString().slice(0, 10);
+    out.set(monday, h.closes[i]);
+  });
+  return out;
+}
+
+/**
+ * Beta: how much the share tends to move when the index moves, from weekly returns over up to
+ * `years` (1 = moves with the market, 2 = twice as much). Null with under a year of shared weeks.
+ */
+export function beta(share: PriceHistory | null, index: PriceHistory | null, years = 5): { beta: number; weeks: number } | null {
+  if (!share?.closes.length || !index?.closes.length) return null;
+  const last = share.dates[share.dates.length - 1];
+  const from = new Date(t(last) - years * 365.25 * DAY).toISOString().slice(0, 10);
+  const a = weekly(share, from), b = weekly(index, from);
+  const weeks = [...a.keys()].filter((k) => b.has(k)).sort();
+  const ra: number[] = [], rb: number[] = [];
+  for (let i = 1; i < weeks.length; i++) {
+    ra.push(a.get(weeks[i])! / a.get(weeks[i - 1])! - 1);
+    rb.push(b.get(weeks[i])! / b.get(weeks[i - 1])! - 1);
+  }
+  if (ra.length < 50) return null;
+  const ma = ra.reduce((s, x) => s + x, 0) / ra.length, mb = rb.reduce((s, x) => s + x, 0) / rb.length;
+  let cov = 0, vb = 0;
+  for (let i = 0; i < ra.length; i++) { cov += (ra[i] - ma) * (rb[i] - mb); vb += (rb[i] - mb) ** 2; }
+  return vb > 0 ? { beta: cov / vb, weeks: ra.length } : null;
+}
+
+/** Average shares traded a day over the last `days` (about 3 months), and that in money at the last price. */
+export function trading(h: PriceHistory | null, days = 91): { shares: number; value: number } | null {
+  if (!h?.volumes?.length) return null;
+  const from = t(h.dates[h.dates.length - 1]) - days * DAY;
+  const v = h.volumes.filter((x, i) => t(h.dates[i]) > from && Number.isFinite(x));
+  if (!v.length) return null;
+  const shares = v.reduce((s, x) => s + x, 0) / v.length;
+  return { shares, value: shares * h.closes[h.closes.length - 1] };
+}
+
+/** Your purchases of a company as chart events, from holdings rows with a Bought date. */
+export function buyEvents(holdings: Holding[], name: string, ticker: string): CompanyEvent[] {
+  const n = normName(name), tk = bare(ticker);
+  return holdings
+    .filter((h) => h.bought && (() => { const x = nameAndTicker(h.name); return (tk && x.ticker && bare(x.ticker) === tk) || (n && normName(x.name) === n); })())
+    .map((h) => ({
+      date: h.bought!, kind: 'buy' as const,
+      title: `You bought${h.units && Number.isFinite(h.units) ? ` ${h.units.toLocaleString('en-US')} shares` : ''}`,
+      detail: h.platform ? `on ${h.platform}` : undefined,
+    }));
+}
+
+/**
+ * "Why it moved": for each big price move, the headline published closest to it (from two days
+ * before to three days after), added as its link and detail.
+ */
+export function explainMoves(events: CompanyEvent[], news: { title: string; link: string; source: string; date: string }[]): CompanyEvent[] {
+  return events.map((e) => {
+    if (e.kind !== 'move' || e.url) return e;
+    const hits = news
+      .filter((x) => x.date && t(x.date) >= t(e.date) - 2 * DAY && t(x.date) <= t(e.date) + 3 * DAY)
+      .sort((a, b) => Math.abs(t(a.date) - t(e.date)) - Math.abs(t(b.date) - t(e.date)));
+    return hits.length ? { ...e, url: hits[0].link, detail: `News: ${hits[0].title}${hits[0].source ? ` (${hits[0].source})` : ''}` } : e;
+  });
 }

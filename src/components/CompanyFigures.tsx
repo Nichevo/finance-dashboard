@@ -158,6 +158,25 @@ function Split({ s }: { s: FigureSplit }) {
         })}
       </ul>
       {s.periods.length > 1 && (
+        <>
+          <div className="mix-bars" role="img" aria-label={`${s.metric} by ${s.groups.join(', ')}, each period as shares of its total`}>
+            {s.periods.map((p) => (
+              <div key={p.period} className="mix-row">
+                <span className="muted small">{p.period}</span>
+                <span className="mix-track">
+                  {s.groups.map((g, i) => {
+                    const v = p.parts.find((x) => x.group === g)?.value ?? 0;
+                    return p.total > 0 && v > 0 ? <i key={g} title={`${g}: ${pct(v / p.total, 0)}`} style={{ width: `${(v / p.total) * 100}%`, background: COLOURS[i % COLOURS.length] }} /> : null;
+                  })}
+                </span>
+                <span className="small">{showValue(p.total, s.unit)}</span>
+              </div>
+            ))}
+            <div className="mix-key">{s.groups.map((g, i) => <span key={g}><i style={{ background: COLOURS[i % COLOURS.length] }} />{g}</span>)}</div>
+          </div>
+        </>
+      )}
+      {s.periods.length > 1 && (
         <div className="hscroll">
           <table className="grid-table fin">
             <thead><tr><th>Share of total</th>{s.periods.map((p) => <th key={p.period}>{p.period}</th>)}</tr></thead>

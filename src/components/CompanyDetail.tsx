@@ -23,7 +23,7 @@ import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 import { DividendsSection, Glance, ValuationSection } from './CompanyGlance';
 import type { Holding } from '../model/invest';
-import { averageCost, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
+import { averageCost, beta, buyEvents, explainMoves, trading, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
 import { comingUp, nextDividends, nextResults, upcomingNotes } from '../model/upcoming';
 import { defaultsOf } from '../model/scenario';
 
@@ -52,7 +52,7 @@ function big(n: number | undefined, cur: string): string {
 const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 
 /** Deeper information on one of the biggest company exposures. */
-export function CompanyDetail({ company, notes = [], figures = [], holdings = [], limit = 0.1, fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void }) {
+export function CompanyDetail({ company, notes = [], figures = [], holdings = [], limit = 0.1, compareWith = [], fmt, onClose }: { compareWith?: { name: string; symbol: string }[]; company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void }) {
   // The SEC covers US-listed companies; NZX, ASX and other listings get their figures from Yahoo Finance.
   const outsideSec = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '') || /\.(NZ|AX)$/i.test(company.ticker);
   const sec = useLoad<SecCompany | null>(() => (outsideSec ? Promise.resolve(null) : secCompany(company.name, company.ticker)), `${company.name}|${company.ticker}`);
@@ -112,6 +112,9 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const sameCur = !!fin && !!priceH && (!priceH.currency || priceH.currency === fin.currency);
   const lastEps = fin ? [...fin.years].reverse().find((y) => y.eps != null && Number.isFinite(y.eps))?.eps ?? null : null;
   const expectedNow = sameCur && r ? impliedGrowth(r.last, lastEps, defaultsOf(expectDefs(band))) : null;
+  const idx = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(homeIndex(yahooSymbol).symbol, '5y').catch(() => null) : Promise.resolve(null)), `idx:${yahooSymbol}|${tickerWaiting}`);
+  const b = useMemo(() => beta(longH, idx.state === 'done' ? idx.value : null), [longH, idx]);
+  const trade = useMemo(() => trading(longH), [longH]);
   const score = useMemo(() => scorecard(fin ? companyChecks(fin) : [], valueChecks(band, expectedNow, pastGrowth(fin, 'eps'))), [fin, band, expectedNow]);
   const toChecks = () => document.getElementById('company-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -126,7 +129,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
         {company.note ? ` · ${company.note}` : ''}
         {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
-      <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} />
+      <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} beta={b ? { value: b.beta, index: homeIndex(yahooSymbol).label } : null} trading={trade} />
 
       <h3>What they do</h3>
       {wiki.state === 'loading' && <p className="muted small">Loading…</p>}
@@ -141,7 +144,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
 
       <CompanyNotes notes={notes} follow={!!company.follow} />
 
-      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={events} avgCost={avg} />
+      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={[...events, ...buyEvents(holdings, company.name, ticker)]} avgCost={avg} compareWith={compareWith} newsName={secName || company.name} />
 
       <ValuationSection band={band} fin={fin} price={r?.last ?? null} priceCurrency={priceH?.currency ?? ''} />
 
@@ -391,7 +394,7 @@ const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice
 const price = (n: number, cur: string) => `${cur === 'USD' || cur === 'NZD' ? '$' : cur === 'AUD' ? 'A$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 
 /** Share price over 1, 5 or 10 years, with the change, yearly growth and distance from the high. */
-function SharePrice({ symbol, waiting, guessed, events, avgCost }: { symbol: string; waiting: boolean; guessed: boolean; events: CompanyEvent[]; avgCost: number | null }) {
+function SharePrice({ symbol, waiting, guessed, events, avgCost, compareWith = [], newsName }: { symbol: string; waiting: boolean; guessed: boolean; events: CompanyEvent[]; avgCost: number | null; compareWith?: { name: string; symbol: string }[]; newsName: string }) {
   const [range, setRange] = useState<Range>('5y');
   const home = homeIndex(symbol);
   const [vsHome, setVsHome] = useState(false);
@@ -400,10 +403,26 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost }: { symbol: str
   const [showCost, setShowCost] = useState(true);
   const homeH = useLoad<PriceHistory | null>(() => (vsHome && symbol ? priceHistory(home.symbol, range).catch(() => null) : Promise.resolve(null)), `${home.symbol}|${range}|${vsHome}`);
   const worldH = useLoad<PriceHistory | null>(() => (vsWorld && symbol ? priceHistory(WORLD.symbol, range).catch(() => null) : Promise.resolve(null)), `${WORLD.symbol}|${range}|${vsWorld}`);
+  const [other, setOther] = useState('');
+  const otherC = compareWith.find((c) => c.symbol === other && c.symbol !== symbol) ?? null;
+  const otherH = useLoad<PriceHistory | null>(() => (otherC ? priceHistory(otherC.symbol, range).catch(() => null) : Promise.resolve(null)), `${otherC?.symbol ?? ''}|${range}`);
+  const [moveNews, setMoveNews] = useState<NewsItem[]>([]);
   const [flash, setFlash] = useState<number | null>(null);
   const h = useLoad<PriceHistory | null>(() => (symbol ? priceHistory(symbol, range) : Promise.resolve(null)), `${symbol}|${range}`);
   const hist = h.state === 'done' ? h.value : null;
-  const all = hist ? [...events, ...priceEvents(hist), ...bigMoves(hist)] : events;
+  const moves = useMemo(() => (hist ? bigMoves(hist) : []), [hist]);
+  // "Why it moved": a dated news search around each big move (Google News understands after:/before:).
+  useEffect(() => {
+    let live = true;
+    setMoveNews([]);
+    const day = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+    moves.forEach((m) => {
+      const q = `${newsName} after:${day(m.date, -3)} before:${day(m.date, 4)}`;
+      if (q.length <= 80) news(q).then((items) => live && setMoveNews((x) => [...x, ...items]), () => undefined);
+    });
+    return () => { live = false; };
+  }, [moves, newsName]);
+  const all = hist ? [...events, ...priceEvents(hist), ...explainMoves(moves, moveNews)] : events;
   const { shown, chips } = useEventFilter(all);
   const markers = hist ? placeEvents(shown, hist.dates) : [];
   const tapMarker = (n: number) => {
@@ -440,6 +459,12 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost }: { symbol: str
           <div className="chips" role="group" aria-label="Compare and show">
             <button className={`chip${vsHome ? ' on' : ''}`} aria-pressed={vsHome} onClick={() => setVsHome(!vsHome)}>vs {home.label}</button>
             <button className={`chip${vsWorld ? ' on' : ''}`} aria-pressed={vsWorld} onClick={() => setVsWorld(!vsWorld)}>vs {WORLD.label}</button>
+            {compareWith.filter((c) => c.symbol !== symbol).length > 0 && (
+              <select className={`chip${otherC ? ' on' : ''}`} aria-label="Compare with another company" value={other} onChange={(e) => setOther(e.target.value)}>
+                <option value="">vs a company…</option>
+                {compareWith.filter((c) => c.symbol !== symbol).map((c) => <option key={c.symbol} value={c.symbol}>{c.name}</option>)}
+              </select>
+            )}
             {!!h.value.dividends?.length && <button className={`chip${tr ? ' on' : ''}`} aria-pressed={tr} onClick={() => setTr(!tr)}>With dividends</button>}
             {avgCost != null && <button className={`chip${showCost ? ' on' : ''}`} aria-pressed={showCost} onClick={() => setShowCost(!showCost)}>My average cost</button>}
           </div>
@@ -450,12 +475,13 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost }: { symbol: str
             const others = [
               ...(vsHome && homeH.state === 'done' && homeH.value ? [{ key: 'home', label: home.label, h: homeH.value, colour: 'var(--want)' }] : []),
               ...(vsWorld && worldH.state === 'done' && worldH.value ? [{ key: 'world', label: WORLD.label, h: worldH.value, colour: 'var(--mixed)' }] : []),
+              ...(otherC && otherH.state === 'done' && otherH.value ? [{ key: 'other', label: otherC.name, h: otherH.value, colour: 'var(--need)' }] : []),
             ];
             const rebased = others.length > 0 || tr;
             const [ownR, ...othersR] = rebased ? rebaseOn(dates, [{ dates, values: own }, ...others.map((o) => ({ dates: o.h.dates, values: o.h.closes }))]) : [own];
             const ownChange = own[own.length - 1] / own[0] - 1;
             const costLine = avgCost != null && showCost ? (rebased ? (avgCost / hv.closes[0]) * 100 : avgCost) : null;
-            const loadingIdx = (vsHome && homeH.state === 'loading') || (vsWorld && worldH.state === 'loading');
+            const loadingIdx = (vsHome && homeH.state === 'loading') || (vsWorld && worldH.state === 'loading') || (!!otherC && otherH.state === 'loading');
             return (
               <>
                 <div className="tiles">
@@ -485,7 +511,7 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost }: { symbol: str
                   markers={chartMarkers(markers)}
                   onMarker={tapMarker}
                 />
-                {rebased && <p className="muted small">All lines start at 100.{tr ? ' The share line adds dividends back in as if reinvested.' : ''}{others.length ? ' Indexes are as published: the NZX 50 includes dividends, most others are price only.' : ''}</p>}
+                {rebased && <p className="muted small">All lines start at 100.{tr ? ' The share line adds dividends back in as if reinvested.' : ''}{others.some((o) => o.key !== 'other') ? ' Indexes are as published: the NZX 50 includes dividends, most others are price only.' : ''}{otherC ? ` ${otherC.name} is its price in its own currency.` : ''}</p>}
                 {costLine != null && <p className="muted small">Your average cost is what you paid per share in NZD, converted at today's exchange rate.</p>}
               </>
             );

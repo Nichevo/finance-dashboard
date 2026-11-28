@@ -74,7 +74,7 @@ function Period({ p }: { p: ReturnType<typeof noteSections>[number] }) {
   );
 }
 
-const GROUPS: [EventGroup, string][] = [['filings', 'Reports and announcements'], ['dividends', 'Dividends and splits'], ['moves', 'Big moves'], ['notes', 'From my notes']];
+const GROUPS: [EventGroup, string][] = [['filings', 'Reports and announcements'], ['dividends', 'Dividends and splits'], ['moves', 'Big moves'], ['notes', 'From my notes'], ['mine', 'My buys']];
 
 /** Which event groups are shown, as chips; returns the visible events. */
 export function useEventFilter(events: CompanyEvent[]) {
