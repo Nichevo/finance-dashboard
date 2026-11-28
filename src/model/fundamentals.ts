@@ -82,6 +82,8 @@ export interface Valuation {
   forwardPe: number | null;
   marketCap: number | null;
   currency: string;
+  /** The date of the market value. */
+  capAsOf: string;
   asOf: string;
 }
 
@@ -98,6 +100,6 @@ export function readYahooValuation(json: unknown): Valuation | null {
   const pos = (p: Point) => (p && p.reportedValue!.raw! > 0 ? p.reportedValue!.raw! : null);
   return {
     pe: pos(pe), forwardPe: pos(fwd), marketCap: cap ? cap.reportedValue!.raw! : null,
-    currency: cap?.currencyCode ?? '', asOf: [pe, fwd, cap].map((p) => p?.asOfDate ?? '').sort().at(-1) ?? '',
+    currency: cap?.currencyCode ?? '', capAsOf: cap?.asOfDate ?? '', asOf: [pe, fwd, cap].map((p) => p?.asOfDate ?? '').sort().at(-1) ?? '',
   };
 }
