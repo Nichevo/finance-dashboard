@@ -12,6 +12,7 @@ import { LineChart } from './LineChart';
 import { COLOURS, Diverging, Tile, nice, p1, pts } from './investUi';
 import { Companies } from './Companies';
 import { Markets } from './Markets';
+import { Platforms } from './Platforms';
 import { Concentration, Currency, FundFitTable, GapHistory, HedgesPlan, IndexCheck, YearByYear } from './InvestmentsMore';
 import { formulaKeys } from '../model/formula';
 import type { Ledger } from '../data/ledger';
@@ -21,9 +22,9 @@ import { MyReturns } from './MyReturns';
 import { ConcentrationFlags, HoldingsTiles, LiveHoldings } from './HoldingsView';
 
 type Datasets = Record<string, string[][] | undefined>;
-type View = 'returns' | 'holdings' | 'risk' | 'companies' | 'currency';
+type View = 'returns' | 'holdings' | 'risk' | 'companies' | 'currency' | 'platforms';
 const VIEWS: { id: View; label: string }[] = [
-  { id: 'returns', label: 'Returns' }, { id: 'holdings', label: 'Holdings' }, { id: 'risk', label: 'Risk' }, { id: 'companies', label: 'Companies' }, { id: 'currency', label: 'Currency' },
+  { id: 'returns', label: 'Returns' }, { id: 'holdings', label: 'Holdings' }, { id: 'risk', label: 'Risk' }, { id: 'companies', label: 'Companies' }, { id: 'currency', label: 'Currency' }, { id: 'platforms', label: 'Platforms' },
 ];
 const VIEW_KEY = 'fd.invest.view';
 const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: SheetData['config']) => boolean }[] = [
@@ -43,6 +44,11 @@ const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: 
   { id: 'inv-gaps', view: 'risk', label: 'World gaps', show: (ds) => !!ds.gaps },
   { id: 'inv-currency', view: 'currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
   { id: 'inv-hedges', view: 'currency', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
+  { id: 'plat-yours', view: 'platforms', label: 'Yours', show: (ds) => !!ds.holdings },
+  { id: 'plat-compare', view: 'platforms', label: 'Compare', show: () => true },
+  { id: 'plat-chart', view: 'platforms', label: 'Trade-off', show: () => true },
+  { id: 'plat-ladder', view: 'platforms', label: 'By balance', show: () => true },
+  { id: 'plat-fees', view: 'platforms', label: 'Fees', show: () => true },
 ];
 
 export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Ledger; fmt: Fmt }) {
@@ -163,6 +169,12 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
           <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
           <Currency series={series} holdings={holdings} choices={ds.hedgechoices} cfg={cfg} fmt={fmt} nameOf={nameOf} />
           <HedgesPlan inputs={ds.hedgeinputs} plan={ds.hedgeplan} cfg={cfg} fmt={fmt} />
+        </>
+      )}
+      {view === 'platforms' && (
+        <>
+          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
+          <Platforms grid={ds.platformfees} holdings={holdings} cfg={cfg} fmt={fmt} />
         </>
       )}
       <p className="muted small">All figures come from your holdings workbook and are before tax. Growth lines show how today's mix would have done, not money-weighted returns.</p>

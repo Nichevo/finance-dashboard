@@ -161,7 +161,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .mhead > span { font-size: 12px; color: var(--muted); }
 .mrow.bold > span:first-child { font-weight: 600; }
 .mname { min-width: 0; overflow-wrap: break-word; }
-.mname small { display: block; font-size: 11px; color: var(--muted); }
+.mname small, .ytable .num small { display: block; font-size: 11px; color: var(--muted); }
 .mtable .muted { font-size: 13px; margin: 0; }
 .wide-only { display: none; }
 @media (min-width: 600px) { .mtable { grid-template-columns: minmax(160px, 1fr) auto auto auto 56px; } .wide-only { display: block; } }
@@ -404,3 +404,4 @@ button.more-link { background: none; border: none; color: var(--accent); font-we
 .dbar .up { background: var(--good); }
 .dbar .down { background: var(--bad); }
 @media (max-width: 599px) { .drivers-table .sub { display: block; font-size: 11px; } .drivers { padding: 10px 8px; } }
+.plain-list { list-style: none; padding: 0; margin: 0; }

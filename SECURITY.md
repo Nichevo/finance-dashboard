@@ -75,6 +75,8 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   and Yahoo's symbol search through
   `/api/lookup` (the company name only) to guess a missing ticker. The SEC asks callers to identify themselves: set the Pages
   variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.
+- Investments → Platforms works out platform fees and switching costs on the device from the holdings and the
+  Platform fees tab (or built-in public fees). It makes no network calls; its source links just open the platforms' own pages.
 - The optional Dropbox sync uses App folder access only. Its refresh token is kept in that device's
   localStorage; More → Disconnect (or signing out and forgetting the device) revokes and removes it.
 - Privacy mode (Hide amounts, top of every screen) hides dollar amounts on screen for showing the app
