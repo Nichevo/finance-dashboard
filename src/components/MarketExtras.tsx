@@ -11,6 +11,7 @@ import { marketMoves } from '../model/markets';
 import type { Kind, MoodInfo } from '../model/marketView';
 import { US_RATES, US_SECTORS, biggestMoves, currencyEffect, moveQuery, pickHeadline, moveSplit, movers, proxySymbol, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
 import type { PriceHistory } from '../model/price';
+import { pairsOutOfStep, step, stepText, together } from '../model/comove';
 import { nice, p1 } from './investUi';
 
 type Row = Market & { kind: Kind; moves: MarketMoves | null };
@@ -49,6 +50,19 @@ function useHeadlines(queries: { key: string; q: string }[], on: boolean, days: 
 function Headline({ item }: { item: NewsItem | null | undefined }) {
   if (!item) return null;
   return <a className="move-news" href={item.link} target="_blank" rel="noreferrer">{item.title}{item.source ? <span className="muted"> · {item.source}</span> : null}</a>;
+}
+
+/** Price histories for a list of symbols (cached, so shared with the moves), once `on`. */
+function useHists(symbols: string[], on: boolean): Record<string, PriceHistory | null> | null {
+  const [out, setOut] = useState<Record<string, PriceHistory | null> | null>(null);
+  const key = symbols.join(',');
+  useEffect(() => {
+    if (!on || !symbols.length) return;
+    let live = true;
+    Promise.all(symbols.map((s) => priceHistory(s, '1y').then((h) => [s, h] as const, () => [s, null] as const))).then((pairs) => live && setOut(Object.fromEntries(pairs)));
+    return () => { live = false; };
+  }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
+  return out;
 }
 
 /** A card folded on phones and open on wider screens; its contents load when it opens. */
@@ -112,6 +126,15 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
   const sectors = US_SECTORS.map((s) => ({ ...s, move: sectorMoves?.[s.symbol]?.[span] ?? null })).sort((a, b) => (b.move ?? -9) - (a.move ?? -9));
   const maxSector = Math.max(0.005, ...sectors.map((s) => Math.abs(s.move ?? 0)));
   const days = span === 'day' ? 3 : 8;
+  // Sectors out of step: with the S&P 500, and pairs that usually move together but split.
+  const sectorHists = useHists([...US_SECTORS.map((x) => x.symbol), '^GSPC'], sectorsOn);
+  const offIndex = useMemo(() => {
+    const m: Record<string, string> = {};
+    if (!sectorHists) return m;
+    for (const x of US_SECTORS) { const t = stepText(step('the S&P 500', together(sectorHists[x.symbol], sectorHists['^GSPC'], 1))); if (t) m[x.symbol] = t.text; }
+    return m;
+  }, [sectorHists]);
+  const splitPairs = useMemo(() => (sectorHists ? pairsOutOfStep(US_SECTORS.map((x) => ({ label: x.label, h: sectorHists[x.symbol] }))).slice(0, 3) : []), [sectorHists]);
   const sectorNews = useHeadlines(sectorMoves ? biggestMoves(sectors, 2).map((x) => ({ key: x.symbol, q: moveQuery(x.label, span, 'sector') })) : [], sectorsOn, days);
   const moverNews = useHeadlines(memberMoves ? [...nzxMoves.up.slice(0, 2), ...nzxMoves.down.slice(0, 2)].map((m) => ({ key: m.ticker, q: moveQuery(m.name, span, 'company') })) : [], moversOn, days);
   const share = rows.filter((r) => r.kind === 'shares' && r.moves);
@@ -190,7 +213,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
               <div className="sector-bars">
                 {sectors.map((s) => (
                   <div key={s.symbol} className="sector-bar">
-                    <span>{s.label}</span>
+                    <span>{s.label}{offIndex[s.symbol] && <small className="step-tag" title={offIndex[s.symbol]}> out of step</small>}</span>
                     <span className="sector-track" aria-hidden="true">
                       {s.move != null && <i className={s.move >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(s.move) / maxSector) * 50}%` }} />}
                     </span>
@@ -199,7 +222,13 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
                   </div>
                 ))}
               </div>
-              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). Headlines are the latest news search for the biggest movers: a likely reason, not a certain one.</p>
+              {(splitPairs.length > 0 || Object.keys(offIndex).length > 0) && (
+                <ul className="step-list small">
+                  {Object.entries(offIndex).slice(0, 2).map(([sym, txt]) => <li key={sym}><b>{US_SECTORS.find((x) => x.symbol === sym)?.label}</b>: {txt.replace(/^Out of step/, 'out of step')}</li>)}
+                  {splitPairs.map((p) => <li key={p.a + p.b}>{p.text}</li>)}
+                </ul>
+              )}
+              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). "Out of step" compares the latest week and month with the last year: a sector that usually follows the market, or a pair that usually moves together, splitting by more than almost every past week or month. Headlines are the latest news search for the biggest movers: a likely reason, not a certain one.</p>
             </>
           ))}
         </Fold>

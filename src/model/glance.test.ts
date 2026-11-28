@@ -3,7 +3,7 @@ import type { Financials } from './company';
 import type { Holding } from './invest';
 import type { PriceHistory } from './price';
 import {
-  averageCost, beta, buyEvents, dividends, explainMoves, expectDefs, grossUp, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand,
+  averageCost, beta, buyEvents, holdingSector, dividends, explainMoves, expectDefs, grossUp, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand,
   perYear, position, range52, rebaseOn, scorecard, totalReturn, trading, valueChecks,
 } from './glance';
 
@@ -193,5 +193,13 @@ describe('gap fills', () => {
     expect(out[0]).toMatchObject({ url: 'b', detail: 'News: Profit beats forecast (NZ Herald)' });
     expect(out[1].url).toBeUndefined();
     expect(out[2]).toBe(moves[2]);
+  });
+});
+
+describe('holding sector', () => {
+  it('finds the Sector column for a company', () => {
+    const hs = [{ ...holding('Sample Health (SMH) – shares', 'Broker', 100), sector: 'Health Care' }, holding('Other', 'Broker', 1)];
+    expect(holdingSector(hs, 'Sample Health', 'SMH.NZ')).toBe('Health Care');
+    expect(holdingSector(hs, 'Nope', 'NOPE')).toBe('');
   });
 });
