@@ -5,6 +5,8 @@ import type { Valuation } from '../model/fundamentals';
 import type { AppConfig } from '../config/appConfig';
 import type { MarketMoves } from '../model/markets';
 import { CHART_DEFAULT, marketMoves, readMarkets, rebaseTogether } from '../model/markets';
+import { membersFor } from '../model/indexMembers';
+import { IndexDrivers } from './IndexDrivers';
 
 const CHART_KEY = 'fd.markets.chart';
 import type { PriceHistory } from '../model/price';
@@ -62,6 +64,8 @@ export interface MoveRowDef {
   country?: string;
   fx?: boolean;
   rate?: boolean;
+  /** Not tappable even when the table is. */
+  noOpen?: boolean;
 }
 
 /** Dividend yield over the last 12 months of a daily history, or null. */
@@ -161,7 +165,7 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
           {groups.map((g, gi) => g.rows.length > 0 && (
             <tbody key={g.title ?? gi}>
               {multi && g.title && <tr className="group"><th colSpan={extras ? 9 : 7}>{g.title}</th></tr>}
-              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} />)}
+              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen && !r.noOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} />)}
             </tbody>
           ))}
         </table>
@@ -188,14 +192,29 @@ export function Markets({ cfg }: { cfg: AppConfig }) {
     setPicked(next);
     try { localStorage.setItem(CHART_KEY, JSON.stringify(next)); } catch { /* private mode */ }
   };
+  const [open, setOpen] = useState<string | null>(null);
+  const opened = list.find((m) => m.symbol === open) ?? null;
+  const openMembers = useMemo(() => (opened ? membersFor(opened.symbol, cfg.settings) : []), [opened, cfg.settings]);
+  const openMoves = useMemo(() => (opened && hs[opened.symbol] ? marketMoves(hs[opened.symbol]!) : null), [opened, hs]);
+  const tap = (sym: string) => {
+    setOpen(open === sym ? null : sym);
+    if (open !== sym) setTimeout(() => document.getElementById('index-drivers')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+  };
   const chart = useMemo(() => rebaseTogether(chartable.filter((m) => picked.includes(m.symbol) && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [chartable, picked, hs]);
   if (!list.length) return null;
   const latest = Object.values(hs).map((h) => h?.dates.at(-1)).filter(Boolean).sort().at(-1);
   return (
     <section className="card" id="inv-markets">
       <h2>Market update</h2>
-      <p className="muted small">The main share indexes, exchange rates, interest rates and gold{latest ? `, last close ${nice(latest!)}` : ''}. Changes are price only (no dividends); interest rates move in percentage points.</p>
-      <MovesTable label="Market update" groups={[{ rows: list.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate })) }]} onHistories={setHs} />
+      <p className="muted small">The main share indexes, exchange rates, interest rates and gold{latest ? `, last close ${nice(latest!)}` : ''}. Changes are price only (no dividends); interest rates move in percentage points. Tap a share index to see which sectors and companies moved it.</p>
+      <MovesTable
+        label="Market update"
+        groups={[{ rows: list.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate, noOpen: !membersFor(m.symbol, cfg.settings).length })) }]}
+        onHistories={setHs}
+        onOpen={tap}
+        openKey={open}
+      />
+      {opened && openMembers.length > 0 && <IndexDrivers key={opened.symbol} label={opened.label} symbol={opened.symbol} members={openMembers} moves={openMoves} onClose={() => setOpen(null)} />}
       <h3 className="small">Last 12 months, start = 100</h3>
       <div className="chips" role="group" aria-label="Indexes on the chart">
         {chartable.map((m) => (

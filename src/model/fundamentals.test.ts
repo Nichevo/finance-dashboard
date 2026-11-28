@@ -41,7 +41,7 @@ describe('valuation', () => {
       { meta: { type: ['trailingForwardPeRatio'] }, trailingForwardPeRatio: [pt('2026-11-25', 18)] },
       { meta: { type: ['trailingMarketCap'] }, trailingMarketCap: [pt('2026-11-25', 5e9)] },
     ] } });
-    expect(v).toEqual({ pe: 22.5, forwardPe: 18, marketCap: 5e9, currency: 'NZD', asOf: '2026-11-25' });
+    expect(v).toEqual({ pe: 22.5, forwardPe: 18, marketCap: 5e9, currency: 'NZD', capAsOf: '2026-11-25', asOf: '2026-11-25' });
     expect(readYahooValuation({ timeseries: { result: [] } })).toBeNull();
     const loss = readYahooValuation({ timeseries: { result: [{ meta: { type: ['trailingPeRatio'] }, trailingPeRatio: [pt('2026-11-25', -5)] }] } })!;
     expect(loss.pe).toBeNull();
