@@ -9,7 +9,9 @@ import type { ResearchCompany } from '../model/watchlist';
 import { researchCompanies } from '../model/watchlist';
 import { CompanyDetail } from './CompanyDetail';
 import { limitDefaults } from '../model/holdings';
-import { MovesTable, companyRows } from './Markets';
+import { MovesTable, companyRows, heat } from './Markets';
+import type { PriceHistory } from '../model/price';
+import { marketMoves } from '../model/markets';
 import { ComingUp } from './ComingUp';
 
 type Grid = string[][];
@@ -21,6 +23,7 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
   const allNotes = useMemo(() => readCompanyNotes(notes), [notes]);
   const allFigures = useMemo(() => readCompanyFigures(figures), [figures]);
   const [open, setOpen] = useState<string | null>(null);
+  const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
   const picked = list.find((c) => c.name === open) ?? null;
   if (!list.length) return null;
   const pick = (c: ResearchCompany) => {
@@ -31,8 +34,10 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
     <section className="card" id="inv-companies">
       <h2>Companies</h2>
       <p className="muted small">Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
+      <HeatMap list={list} hs={hs} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }} />
       <MovesTable
         extras
+        onHistories={setHs}
         label="Companies"
         groups={GROUPS.map(([g, title]) => ({ title, rows: companyRows(list.filter((c) => c.group === g)) }))}
         onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}
@@ -45,5 +50,39 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
         a <code>watchlist</code> tab (Company, Ticker, Note, Follow), and shares on the platforms in <code>company_platforms</code>. Leave any out with <code>company_skip</code>.
       </p>
     </section>
+  );
+}
+
+type HeatPeriod = 'day' | 'week' | 'month' | 'year';
+const HEAT_PERIODS: { id: HeatPeriod; label: string }[] = [{ id: 'day', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'year', label: 'Year' }];
+const FULL: Record<HeatPeriod, number> = { day: 0.03, week: 0.06, month: 0.1, year: 0.3 };
+
+/** Every company as a tile: wider for a bigger exposure, coloured by its move. Tap a tile to open the company. */
+function HeatMap({ list, hs, onOpen }: { list: ResearchCompany[]; hs: Record<string, PriceHistory | null>; onOpen: (name: string) => void }) {
+  const [period, setPeriod] = useState<HeatPeriod>('week');
+  const sized = list.filter((c) => c.total != null && Number.isFinite(c.total) && c.total > 0);
+  const small = sized.length ? Math.min(...sized.map((c) => c.total!)) : 1;
+  const tiles = list.map((c) => {
+    const h = hs[c.name];
+    const m = h ? marketMoves(h) : null;
+    return { c, move: m ? m[period] : null, weight: c.total != null && c.total > 0 ? Math.sqrt(c.total / small) : 1, loaded: c.name in hs };
+  });
+  if (!tiles.some((t) => t.loaded)) return null;
+  return (
+    <div className="heatmap-wrap">
+      <div className="segmented sort-switch" role="group" aria-label="Heat map period">
+        {HEAT_PERIODS.map((p) => <button key={p.id} aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
+      </div>
+      <div className="heatmap">
+        {tiles.map(({ c, move, weight }) => (
+          <button key={c.name} className={`heat-tile${c.group === 'watch' ? ' watch' : ''}`} style={{ flex: `${weight} 1 ${Math.round(70 * Math.min(3, weight))}px`, background: heat(move, FULL[period]) }}
+            onClick={() => onOpen(c.name)} title={c.name}>
+            <b>{c.ticker || c.name}</b>
+            <span>{move == null ? '–' : `${move > 0 ? '+' : move < 0 ? '−' : ''}${Math.abs(move * 100).toFixed(1)}%`}</span>
+          </button>
+        ))}
+      </div>
+      <p className="muted small">Wider tiles are bigger exposures; dashed ones you only watch. Green up, red down, in each company's own currency.</p>
+    </div>
   );
 }

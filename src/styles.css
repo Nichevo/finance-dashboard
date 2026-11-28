@@ -446,3 +446,42 @@ button.scorecard:focus-visible { outline: 2px solid var(--accent); outline-offse
 .div-stack i { display: block; border-radius: 2px; background: var(--accent); min-height: 1px; }
 .div-stack i.p1 { background: var(--mixed); }
 .div-table td, .div-table th { font-variant-numeric: tabular-nums; }
+
+/* Market update: summary, regions, range bars, extras; Companies heat map */
+.market-summary { font-size: 14px; line-height: 1.5; background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.region-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+@media (min-width: 700px) { .region-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+button.region-tile { all: unset; box-sizing: border-box; cursor: pointer; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; color: var(--text); border: 2px solid transparent; font-variant-numeric: tabular-nums; font-size: 13px; }
+button.region-tile b { font-size: 14px; }
+button.region-tile.on { border-color: var(--accent); }
+button.region-tile:focus-visible, button.heat-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.moves .range-cell { width: 40px; min-width: 36px; padding-right: 2px; }
+@media (min-width: 600px) { .moves .range-cell { width: 64px; min-width: 52px; } }
+.range-bar.small-bar { display: block; margin-top: 0; height: 5px; }
+.range-bar.small-bar .range-mark { top: -4px; height: 13px; width: 3px; }
+.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.chart-head h3 { margin: 0; }
+.market-extras { margin-top: 16px; }
+.market-extras > h3 { margin-bottom: 4px; }
+.extras-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 8px; }
+@media (min-width: 900px) { .extras-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; } }
+details.extra-card { border: 1px solid var(--grid); border-radius: 12px; padding: 8px 12px; min-width: 0; }
+details.extra-card > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
+details.extra-card[open] > summary { margin-bottom: 4px; }
+.key-dates { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.key-dates li { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; border-bottom: 1px solid var(--grid); padding-bottom: 6px; }
+.sector-bars { display: grid; gap: 5px; }
+.sector-bar { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr) 52px; gap: 8px; align-items: center; font-size: 12px; }
+.sector-bar b { text-align: right; font-variant-numeric: tabular-nums; }
+.sector-track { position: relative; height: 10px; }
+.sector-track::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+.sector-track i { position: absolute; top: 0; height: 10px; border-radius: 3px; }
+.sector-track i.up { left: 50%; background: var(--good); }
+.sector-track i.down { right: 50%; background: var(--bad); }
+.heatmap-wrap { margin: 8px 0 4px; }
+.heatmap { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+button.heat-tile { all: unset; box-sizing: border-box; cursor: pointer; min-height: 56px; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; overflow: hidden; }
+button.heat-tile b { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.heat-tile.watch { outline: 2px dashed var(--field); outline-offset: -4px; }
+.extra-card .glance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.extra-card .moves th small { display: block; font-weight: 400; }
