@@ -493,3 +493,13 @@ button.heat-tile.watch { outline: 2px dashed var(--field); outline-offset: -4px;
 .mix-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
 .mix-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 select.chip { font: inherit; font-size: 13px; appearance: auto; }
+
+/* Market open / closed */
+.mstat { display: block; font-size: 11px; font-weight: 400; }
+.mstat.open { color: var(--good); }
+.mstat.shut { color: var(--muted); }
+.open-now { margin: 6px 0; }
+.open-now .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: middle; }
+.open-now .dot.open { background: var(--good); }
+.open-now .dot.shut { background: var(--muted); }
+.open-now small { font-size: inherit; }
