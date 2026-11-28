@@ -6,6 +6,7 @@ import type { Dividends, PeBand, Position, Range52, ScoreRow } from '../model/gl
 import { expectDefs, impliedGrowth, pastGrowth } from '../model/glance';
 import type { PriceHistory } from '../model/price';
 import type { Upcoming } from '../model/upcoming';
+import type { Analysts } from '../model/analysts';
 import { defaultsOf, sanitise } from '../model/scenario';
 import { AssumptionControls } from './AssumptionControls';
 import { LineChart } from './LineChart';
@@ -169,7 +170,7 @@ export function ValuationSection({ band, fin, price, priceCurrency }: { band: Pe
           {Object.keys(values).length > 0 && <button className="ghost small" onClick={() => setValues({})}>Back to the starting values</button>}
           <p className="muted small">
             {pastEps && g < pastEps.rate ? 'The price asks for less earnings growth than the company managed recently. ' : pastEps ? 'The price asks for more earnings growth than the company managed recently. ' : ''}
-            Dividends are left out, so this is a little demanding. Analyst price targets aren't shown: Yahoo only gives them to signed-in browsers.
+            Dividends are left out, so this is a little demanding.
           </p>
         </>
       )}
@@ -227,6 +228,61 @@ export function DividendsSection({ divs, h, next, units, fxToYours, imputedKnown
         {/\.AX$/i.test(h.symbol) ? 'Australian franking credits don\'t count for NZ tax, so there is no gross yield for ASX shares. ' : ''}
         {income != null ? 'Your amounts use your units and today\'s exchange rate.' : ''}
       </p>
+    </>
+  );
+}
+
+/** Analyst price targets (low, average, high against today's price), ratings and results against forecast. */
+export function AnalystsSection({ a, price }: { a: Analysts | null; price: number | null }) {
+  if (!a) return null;
+  const lo = a.low ?? a.mean, hi = a.high ?? a.mean;
+  const min = Math.min(...[lo, price].filter((x): x is number => x != null)), max = Math.max(...[hi, price].filter((x): x is number => x != null));
+  const at = (v: number) => (max > min ? ((v - min) / (max - min)) * 100 : 50);
+  const money = (v: number | null) => (v == null ? '–' : v.toFixed(v < 10 ? 2 : 1));
+  const total = a.trend ? a.trend.buy + a.trend.hold + a.trend.sell : 0;
+  return (
+    <>
+      <h3>What analysts say</h3>
+      {a.mean != null && (
+        <>
+          <p className="small">
+            Average price target <b>{money(a.mean)}{a.currency ? ` ${a.currency}` : ''}</b>
+            {price != null && <>, <b className={a.mean >= price ? 'good' : 'bad'}>{pct(a.mean / price - 1, true)}</b> from today's {money(price)}</>}
+            {a.low != null && a.high != null && <> (range {money(a.low)} to {money(a.high)})</>}
+            {a.count ? <> from {a.count} analyst{a.count === 1 ? '' : 's'}</> : null}.
+          </p>
+          {lo != null && hi != null && price != null && (<>
+            <div className="target-bar" aria-hidden="true">
+              <span className="target-range" style={{ left: `${at(lo)}%`, width: `${Math.max(1, at(hi) - at(lo))}%` }} />
+              <span className="target-mean" style={{ left: `${at(a.mean)}%` }} title="Average target" />
+              <span className="target-price" style={{ left: `${at(price)}%` }} title="Price today" />
+            </div>
+            <p className="mix-key"><span><i className="key-today" />Today</span><span><i style={{ background: 'var(--accent)' }} />Average target</span><span><i style={{ background: 'color-mix(in srgb, var(--accent) 30%, var(--grid))' }} />Low to high</span></p>
+          </>)}
+        </>
+      )}
+      {a.trend && total > 0 && (
+        <div className="mix-row ratings">
+          <span className="small">Ratings{a.ratingKey ? ` · ${a.ratingKey}` : ''}</span>
+          <span className="mix-track" aria-label={`${a.trend.buy} buy, ${a.trend.hold} hold, ${a.trend.sell} sell`}>
+            <i style={{ width: `${(a.trend.buy / total) * 100}%`, background: 'var(--good)' }} />
+            <i style={{ width: `${(a.trend.hold / total) * 100}%`, background: 'var(--muted)' }} />
+            <i style={{ width: `${(a.trend.sell / total) * 100}%`, background: 'var(--bad)' }} />
+          </span>
+          <span className="small muted">{a.trend.buy} buy · {a.trend.hold} hold · {a.trend.sell} sell</span>
+        </div>
+      )}
+      {a.beats.length > 0 && (
+        <table className="moves">
+          <thead><tr><th>Results</th><th className="num">Earnings a share</th><th className="num">Forecast</th><th className="num">Beat or miss</th></tr></thead>
+          <tbody>
+            {a.beats.map((b) => (
+              <tr key={b.period}><th scope="row">{b.period}</th><td className="num">{b.actual.toFixed(3)}</td><td className="num">{b.estimate.toFixed(3)}</td><td className={`num ${b.surprise >= 0 ? 'good' : 'bad'}`}>{b.surprise >= 0 ? 'Beat ' : 'Missed '}{pct(Math.abs(b.surprise))}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="muted small">From {a.source}. Analysts are often wrong and tend to be optimistic: treat targets as one view, not a forecast. {a.source === 'Company figures' ? '' : 'Rows with Metric Price target or EPS forecast in Company figures fill in what Yahoo lacks.'}</p>
     </>
   );
 }

@@ -65,3 +65,21 @@ describe('fundamentals pass-through', () => {
     expect(fundamentalsUrl('ABC.NZ', 0, 'other')).toBeNull();
   });
 });
+
+import { analystsUrl, cookiesFrom } from '../functions/api/analysts.js';
+
+describe('analysts proxy', () => {
+  it('builds the quoteSummary URL with the crumb and rejects odd tickers', () => {
+    const u = new URL(analystsUrl('fph.nz', 'ab/c'));
+    expect(u.pathname).toBe('/v10/finance/quoteSummary/FPH.NZ');
+    expect(u.searchParams.get('crumb')).toBe('ab/c');
+    expect(u.searchParams.get('modules')).toMatch(/financialData/);
+    expect(analystsUrl('../x', 'c')).toBeNull();
+  });
+  it('turns Set-Cookie headers into a Cookie header', () => {
+    const h = new Headers();
+    h.append('set-cookie', 'A3=d=xyz; Expires=Wed, 01 Dec 2027 00:00:00 GMT; Domain=.yahoo.com');
+    h.append('set-cookie', 'B=1; Path=/');
+    expect(cookiesFrom(h)).toBe('A3=d=xyz; B=1');
+  });
+});
