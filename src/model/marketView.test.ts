@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketMoves } from './markets';
 import {
-  currencyEffect, exposureCurrency, inNzd, kindOf, marketSummary, movers, movesInNzd, nearHighs, nzdPair, periodStart,
+  currencyEffect, exposureCurrency, inNzd, kindOf, marketSummary, moveSplit, movers, proxySymbol, movesInNzd, nearHighs, nzdPair, periodStart,
   quoteCurrency, readMarketDates, readOcr, regionMoves, regionOf, upcomingDates, usualRange,
 } from './marketView';
 
@@ -81,5 +81,30 @@ describe('market view', () => {
     expect(readOcr({})).toEqual({ rate: null, next: '' });
     expect(periodStart('ytd', '2026-11-27')).toBe('2025-12-31');
     expect(periodStart('1m', '2026-11-27')).toBe('2026-10-28');
+  });
+});
+
+describe('your move split into share prices and currency', () => {
+  const h = (name: string, assetClass: string, currency: string, value: number, region = '') => ({ name, assetClass, currency, value, region });
+  it('picks a price for each holding', () => {
+    expect(proxySymbol(h('Sample Health (SMH) – ordinary shares', 'NZ shares', 'NZD', 1))).toBe('SMH.NZ');
+    expect(proxySymbol(h('Sample Rockets (SRKT)', 'US shares', 'USD', 1))).toBe('SRKT');
+    expect(proxySymbol(h('World index fund', 'Global shares', 'Global mix, unhedged', 1))).toBe('URTH');
+    expect(proxySymbol(h('US index fund', 'US shares', 'USD', 1))).toBe('^GSPC');
+    expect(proxySymbol(h('Home market fund', 'NZ shares', 'NZD', 1))).toBe('^NZ50');
+    expect(proxySymbol(h('Term deposit', 'Cash / term deposit', 'NZD', 1))).toBe('');
+  });
+  it('adds share price and currency effects', () => {
+    const s = moveSplit([
+      h('World index fund', 'Global shares', 'Global mix, unhedged', 1000),
+      h('Hedged world', 'Global shares', 'NZD', 1000),
+      h('Home market fund', 'NZ shares', 'NZD', 500),
+      h('Term deposit', 'Cash / term deposit', 'NZD', 2000),
+    ], { URTH: 0.02, '^NZ50': -0.01 }, { USD: 0.01 });
+    expect(s.shares).toBeCloseTo(2000 * 0.02 - 5);
+    expect(s.currency).toBeCloseTo(1000 * (1 / 1.01 - 1));
+    expect(s.covered).toBe(2500);
+    expect(s.left).toBe(2000);
+    expect(s.rows[0]).toMatchObject({ symbol: 'URTH', value: 2000 });
   });
 });

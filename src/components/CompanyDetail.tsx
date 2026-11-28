@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { SecCompany, WikiSummary } from '../data/companyData';
-import { guessTicker, news, priceHistory, secCompany, valuation, wikiSummary, yahooFinancials, yahooHalves } from '../data/companyData';
+import { analysts, guessTicker, news, priceHistory, secCompany, valuation, wikiSummary, yahooFinancials, yahooHalves } from '../data/companyData';
 import type { Valuation } from '../model/fundamentals';
 import type { HalfFigures } from '../model/halves';
 import { mergeSheetYears, sheetHalves } from '../model/sheetYears';
@@ -21,11 +21,15 @@ import { CompanyCompare } from './CompanyCompare';
 import { CompanyForecast, CompanyNotes, EventList, chartMarkers, useEventFilter } from './CompanyInsights';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
-import { DividendsSection, Glance, ValuationSection } from './CompanyGlance';
+import { AnalystsSection, DividendsSection, Glance, ValuationSection } from './CompanyGlance';
+import type { Analysts } from '../model/analysts';
+import { mergeAnalysts, sheetAnalysts } from '../model/analysts';
 import type { Holding } from '../model/invest';
 import { averageCost, beta, buyEvents, explainMoves, trading, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
 import { comingUp, nextDividends, nextResults, upcomingNotes } from '../model/upcoming';
 import { defaultsOf } from '../model/scenario';
+import { peMemo } from '../model/shareAlerts';
+import { savePeMemo } from '../peMemo';
 
 type Load<T> = { state: 'loading' } | { state: 'done'; value: T } | { state: 'error'; message: string };
 
@@ -94,6 +98,11 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const priceH = longH ?? (today.state === 'done' ? today.value : null);
   const r = range52(priceH);
   const band = useMemo(() => peBand(longH, fin), [longH, fin]);
+  const fromYahoo = useLoad<Analysts | null>(() => (yahooSymbol && !tickerWaiting ? analysts(yahooSymbol).catch(() => null) : Promise.resolve(null)), `analysts:${yahooSymbol}|${tickerWaiting}`);
+  const analystView = useMemo(() => mergeAnalysts(fromYahoo.state === 'done' ? fromYahoo.value : null,
+    sheetAnalysts(figures, (fin?.years ?? []).filter((y) => y.eps != null && Number.isFinite(y.eps)).map((y) => ({ period: `FY${y.year}`, value: y.eps! })))), [fromYahoo, figures, fin]);
+  // Remember the usual P/E range so Home can say when the price moves outside it.
+  useEffect(() => { const m = peMemo(band, longH); if (m && yahooSymbol) savePeMemo(yahooSymbol, m); }, [band, longH, yahooSymbol]);
   const imputed = imputationOf(figures);
   const divs = useMemo(() => dividends(priceH, fin, nz ? imputed : null), [priceH, fin, nz, imputed]);
   const pos = useMemo(() => position(holdings, company.name, ticker), [holdings, company.name, ticker]);
@@ -147,6 +156,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
       <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={[...events, ...buyEvents(holdings, company.name, ticker)]} avgCost={avg} compareWith={compareWith} newsName={secName || company.name} />
 
       <ValuationSection band={band} fin={fin} price={r?.last ?? null} priceCurrency={priceH?.currency ?? ''} />
+      <AnalystsSection a={analystView} price={r?.last ?? null} />
 
       <h3>Revenue and profit over time</h3>
       {(sec.state === 'loading' || (!secFigures && sec.state === 'done' && (tickerWaiting || (needYahoo && yahoo.state === 'loading')))) && <p className="muted small">Loading figures…</p>}

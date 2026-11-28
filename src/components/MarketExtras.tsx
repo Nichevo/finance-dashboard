@@ -8,7 +8,7 @@ import type { Holding } from '../model/invest';
 import type { Market, MarketMoves } from '../model/markets';
 import { marketMoves } from '../model/markets';
 import type { Kind, MoodInfo } from '../model/marketView';
-import { US_RATES, US_SECTORS, currencyEffect, movers, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
+import { US_RATES, US_SECTORS, currencyEffect, moveSplit, movers, proxySymbol, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
 import type { PriceHistory } from '../model/price';
 import { nice, p1 } from './investUi';
 
@@ -74,6 +74,16 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
     return currencyEffect(holdings.filter((h) => !/cash|term deposit/i.test(h.assetClass)), m);
   }, [holdings, fx]);
 
+  // Your holdings' move split into share prices and currency, for the chosen period.
+  const proxies = useMemo(() => [...new Set(holdings.map(proxySymbol).filter(Boolean))], [holdings]);
+  const proxyMoves = useMoves(proxies.filter((s) => !hs[s]), !!fmt && holdings.length > 0);
+  const split = useMemo(() => {
+    const pm: Record<string, number | null> = {}, nm: Record<string, number | null> = {};
+    for (const sym of proxies) pm[sym] = (hs[sym] ? marketMoves(hs[sym]!) : proxyMoves?.[sym] ?? null)?.[span] ?? null;
+    for (const [pair, mv] of Object.entries(fx)) nm[pair.slice(3, 6)] = mv?.[span] ?? null;
+    return moveSplit(holdings, pm, nm);
+  }, [proxies, hs, proxyMoves, fx, holdings, span]);
+
   const dates = upcomingDates(readMarketDates(cfg.settings.market_dates), today(), 30);
   const ocr = readOcr(cfg.settings);
   const rate = (sym: string) => (hs[sym] ? marketMoves(hs[sym]!, true) : rateMoves?.[sym] ?? null);
@@ -88,6 +98,26 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
       <h3>More on the markets</h3>
       <SpanSwitch span={span} set={setSpan} />
       <div className="extras-grid">
+        {fmt && split.covered > 0 && (
+          <Fold title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
+            {() => (
+              <>
+                <p className="small">
+                  About <b className={cls(split.shares + split.currency)}>{split.shares + split.currency >= 0 ? '+' : '−'}{fmt.money(Math.abs(split.shares + split.currency))}</b>:{' '}
+                  share prices <b className={cls(split.shares)}>{split.shares >= 0 ? '+' : '−'}{fmt.money(Math.abs(split.shares))}</b>, the NZD <b className={cls(split.currency)}>{split.currency >= 0 ? '+' : '−'}{fmt.money(Math.abs(split.currency))}</b>.
+                </p>
+                <table className="moves">
+                  <tbody>
+                    {split.rows.slice(0, 6).map((r) => (
+                      <tr key={r.symbol}><th scope="row">{rows.find((x) => x.symbol === r.symbol)?.label ?? (holdings.find((h) => proxySymbol(h) === r.symbol)?.name.replace(/\s*\(.*$/, '') || r.symbol)}</th><td className="num">{fmt.money(r.value)}</td><td className={`num ${cls(r.move)}`}>{p1(r.move, true)}</td><td className={`num ${cls(r.effect)}`}>{r.effect >= 0 ? '+' : '−'}{fmt.money(Math.abs(r.effect))}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="muted small">An estimate from the latest holdings values. Funds follow an index for their asset class (NZX 50, S&amp;P 500, MSCI World…), shares with a ticker in brackets follow their own price. {split.left > 0 ? `${fmt.money(split.left)} in cash, bonds or without a price is left out.` : ''}</p>
+              </>
+            )}
+          </Fold>
+        )}
         {fmt && effect.rows.length > 0 && (
           <Fold title="Currency and your investments">
             {() => (

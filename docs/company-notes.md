@@ -84,6 +84,14 @@ margins and the forecast, and rows with Period `HY2025` (or `H1 2025`, `H2 2025`
 view. The figures from the SEC or Yahoo win where both have a year. Units like `NZD m`, `USD bn`
 and `cents` are read as such.
 
+**Analyst views.** The company page's *What analysts say* comes from Yahoo Finance when it answers.
+Rows fill in what Yahoo lacks (often the case for NZX companies):
+
+- Metric `Price target`, Period the month it was gathered (e.g. `2026-11`), Group `Low`, `Average`,
+  `High` or `Analysts` (how many), Unit the currency. The latest Period is shown.
+- Metric `EPS forecast`, Period `FY2026` or `HY2026`, no Group: the consensus earnings per share
+  before the result. Compared with the actual `EPS` for the same period to show a beat or miss.
+
 ## Instructions for the writer
 
 These are the same whoever writes the notes.
@@ -139,6 +147,9 @@ These are the same whoever writes the notes.
      `NZD m` / `AUD m` (or the report's currency) and EPS and dividends in `cents` or the currency.
    - For NZX companies, an `Imputation` row (blank Group, Unit `%`) with how much of the latest
      dividend was imputed, e.g. `100` for fully imputed. The app uses it for the gross dividend yield.
+   - Where public sources give them (company research pages, NZX/ASX market news), `Price target`
+     rows (Low / Average / High / Analysts) each run, and an `EPS forecast` row before each result.
+     Skip them when no public source has them; never guess.
 4. Every row gets a `Source` link and `Written by`. State facts from the source; mark opinions
    as such. Don't recommend buying or selling.
 5. Append rows; don't change or delete rows someone else wrote.

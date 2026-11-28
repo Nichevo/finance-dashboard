@@ -60,7 +60,7 @@ export interface Position {
 }
 
 /** "Example Co (EXC) – ordinary shares" → name "Example Co", ticker "EXC"; "Example Co shares" → "Example Co". */
-function nameAndTicker(s: string): { name: string; ticker: string } {
+export function nameAndTicker(s: string): { name: string; ticker: string } {
   const m = /^(.*?)\s*\(([A-Z0-9.:-]{1,12})\)/.exec(s.trim());
   return { name: (m ? m[1] : s).replace(/\s+(shares|ordinary shares|stock)$/i, '').trim(), ticker: m ? m[2] : '' };
 }

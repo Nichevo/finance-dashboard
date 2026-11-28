@@ -158,6 +158,60 @@ export function currencyEffect(holdings: Pick<Holding, 'currency' | 'assetClass'
   return { rows, total: rows.reduce((s, r) => s + r.effect, 0), exposed: rows.reduce((s, r) => s + r.value, 0) };
 }
 
+// ── Your move split into share prices and currency ───────────────────────────
+
+/**
+ * The price that stands in for a holding: its own share when the name carries a ticker in brackets
+ * (e.g. "Example Co (EXC)"), else a market index for its asset class. Empty for cash and unknowns.
+ */
+export function proxySymbol(h: Pick<Holding, 'name' | 'assetClass' | 'region'>): string {
+  const a = h.assetClass ?? '';
+  if (/cash|term deposit|bond|fixed/i.test(a)) return '';
+  const m = /\(([A-Z0-9.]{1,10})\)/.exec(h.name ?? '');
+  if (m) {
+    const country = /nz|new zealand/i.test(a) || /new zealand/i.test(h.region ?? '') ? 'NZ' : /austral/i.test(a) || /australia/i.test(h.region ?? '') ? 'AU' : '';
+    return m[1].includes('.') || !country ? m[1] : `${m[1]}.${country === 'NZ' ? 'NZ' : 'AX'}`;
+  }
+  if (/nz|new zealand|home/i.test(a)) return '^NZ50';
+  if (/austral/i.test(a)) return '^AXJO';
+  if (/\bus\b|united states|american/i.test(a)) return '^GSPC';
+  if (/emerging/i.test(a)) return 'EEM';
+  if (/global|world|international|overseas|shares|equit/i.test(a)) return 'URTH';
+  return '';
+}
+
+export interface MoveSplit {
+  /** Estimated change in NZD from share prices (in their own currency) and from the NZD's moves. */
+  shares: number;
+  currency: number;
+  /** Holdings value covered by a price, and what was left out (cash, bonds, no price). */
+  covered: number;
+  left: number;
+  rows: { symbol: string; value: number; move: number; effect: number }[];
+}
+
+/**
+ * Estimate of how much your holdings moved over a period, split into share prices and currency:
+ * value × price move (local currency), plus value × (1 ÷ (1 + NZD move) − 1) for unhedged overseas
+ * holdings. Uses the latest holdings values, so it is a guide, not a valuation.
+ */
+export function moveSplit(holdings: Pick<Holding, 'name' | 'assetClass' | 'region' | 'currency' | 'value'>[], priceMoves: Record<string, number | null>, nzdMoves: Record<string, number | null>): MoveSplit {
+  const by = new Map<string, { value: number; move: number }>();
+  let left = 0, currency = 0;
+  for (const h of holdings) {
+    if (!Number.isFinite(h.value) || h.value <= 0) continue;
+    const sym = proxySymbol(h), m = sym ? priceMoves[sym] : null;
+    if (m == null) { left += h.value; continue; }
+    const r = by.get(sym) ?? { value: 0, move: m };
+    r.value += h.value;
+    by.set(sym, r);
+    const c = exposureCurrency(h), n = c === 'NZD' ? null : nzdMoves[c];
+    if (n != null) currency += h.value * (1 / (1 + n) - 1);
+  }
+  const rows = [...by.entries()].map(([symbol, r]) => ({ symbol, value: r.value, move: r.move, effect: r.value * r.move })).sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect));
+  return { shares: rows.reduce((s, r) => s + r.effect, 0), currency, covered: rows.reduce((s, r) => s + r.value, 0), left, rows };
+}
+
 // ── Key dates ─────────────────────────────────────────────────────────────────
 
 export interface MarketDate { date: string; title: string }

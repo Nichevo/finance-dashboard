@@ -1,3 +1,5 @@
+import type { Analysts } from '../model/analysts';
+import { readYahooAnalysts } from '../model/analysts';
 /**
  * Fetches public company information for the drill-down. Only the company's
  * name or ticker leaves the device, never amounts or holdings:
@@ -207,5 +209,14 @@ export function yahooFinancials(symbol: string): Promise<Financials> {
     if (r.status === 404 && !r.headers.get('X-Reason')) throw new Error('Company figures need the site to be running on Cloudflare.');
     if (!r.ok) throw new Error(r.headers.get('X-Reason') ? (await r.text()).slice(0, 300) : `Couldn't load company figures (${r.status}).`);
     return readYahooFundamentals(await r.json());
+  });
+}
+
+/** Analyst targets, ratings and results against forecast (through /api/analysts); null when Yahoo won't say. */
+export function analysts(symbol: string): Promise<Analysts | null> {
+  return once(`analysts:${symbol}`, async () => {
+    const r = await yahooFetch(`/api/analysts?s=${encodeURIComponent(symbol)}`);
+    if (!r.ok) return null;
+    return readYahooAnalysts(await r.json());
   });
 }

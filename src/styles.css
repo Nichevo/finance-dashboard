@@ -243,6 +243,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .alerts .bad i { background: var(--bad); }
 .alerts .warn i { background: var(--mixed); }
 .alerts .info i { background: var(--accent); }
+.alerts .good i { background: var(--good); }
 .alerts button > span, .insights button { flex-direction: column; gap: 2px; font-size: 14px; }
 .alerts .small { display: block; }
 .insights span { color: var(--text); line-height: 1.4; }
@@ -503,3 +504,9 @@ select.chip { font: inherit; font-size: 13px; appearance: auto; }
 .open-now .dot.open { background: var(--good); }
 .open-now .dot.shut { background: var(--muted); }
 .open-now small { font-size: inherit; }
+.target-bar { position: relative; height: 18px; margin: 4px 6px 10px; border-bottom: 1px solid var(--grid); }
+.target-range { position: absolute; top: 6px; height: 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 30%, var(--grid)); }
+.target-mean, .target-price { position: absolute; top: 2px; width: 3px; height: 14px; margin-left: -1px; border-radius: 2px; background: var(--accent); }
+.target-price { background: var(--text, currentColor); }
+.mix-row.ratings { grid-template-columns: auto minmax(0, 1fr) auto; }
+.mix-key i.key-today { background: var(--text); }
