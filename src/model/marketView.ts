@@ -254,6 +254,28 @@ export function movers<T extends { move: number | null }>(rows: T[], n = 3): { u
   };
 }
 
+// ── Headlines behind the moves ────────────────────────────────────────────────
+
+/** News search for a sector or company move over the chosen period (Google News understands `when:`). */
+export function moveQuery(subject: string, span: 'day' | 'week', kind: 'sector' | 'company'): string {
+  const what = kind === 'sector' ? `${subject.replace(/^Consumer /, 'consumer ')} stocks` : `"${subject}" shares`;
+  return `${what} when:${span === 'day' ? '2d' : '7d'}`;
+}
+
+/** The items worth a headline: the `n` biggest moves either way (by size), so only a few searches run. */
+export function biggestMoves<T extends { move: number | null }>(rows: T[], n = 2): T[] {
+  const m = movers(rows, n);
+  return [...m.up, ...m.down];
+}
+
+/** The newest headline from the last `days` before `today`, skipping ones that are only a price list or a ticker. */
+export function pickHeadline<T extends { title: string; date: string }>(items: T[], today: string, days: number): T | null {
+  const from = Date.parse(`${today}T00:00:00Z`) - days * 864e5;
+  return items
+    .filter((x) => x.title && (!x.date || Date.parse(`${x.date}T00:00:00Z`) >= from) && !/^(stock|share) (price|quote)|\bstock price today\b|^[A-Z.]{2,8}$/i.test(x.title))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0] ?? null;
+}
+
 /** The `ocr` setting ("2.25" or "2.25%") as a percentage number, and `ocr_next` as a date. */
 export function readOcr(settings: Record<string, string>): { rate: number | null; next: string } {
   const n = parseFloat((settings.ocr ?? '').replace('%', ''));

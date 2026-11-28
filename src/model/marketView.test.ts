@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketMoves } from './markets';
 import {
-  currencyEffect, exposureCurrency, inNzd, kindOf, marketSummary, moveSplit, movers, proxySymbol, movesInNzd, nearHighs, nzdPair, periodStart,
+  biggestMoves, currencyEffect, exposureCurrency, inNzd, kindOf, marketSummary, moveQuery, moveSplit, movers, pickHeadline, proxySymbol, movesInNzd, nearHighs, nzdPair, periodStart,
   quoteCurrency, readMarketDates, readOcr, regionMoves, regionOf, upcomingDates, usualRange,
 } from './marketView';
 
@@ -106,5 +106,22 @@ describe('your move split into share prices and currency', () => {
     expect(s.covered).toBe(2500);
     expect(s.left).toBe(2000);
     expect(s.rows[0]).toMatchObject({ symbol: 'URTH', value: 2000 });
+  });
+});
+
+describe('headlines behind the moves', () => {
+  it('builds searches and picks the newest useful headline', () => {
+    expect(moveQuery('Utilities', 'day', 'sector')).toBe('Utilities stocks when:2d');
+    expect(moveQuery('Sample Health', 'week', 'company')).toBe('"Sample Health" shares when:7d');
+    const rows = [{ k: 'a', move: 0.03 }, { k: 'b', move: 0.01 }, { k: 'c', move: 0.02 }, { k: 'd', move: -0.04 }, { k: 'e', move: null }];
+    expect(biggestMoves(rows, 2).map((r) => r.k)).toEqual(['a', 'c', 'd']);
+    const items = [
+      { title: 'Old story', date: '2026-11-01' },
+      { title: 'SMH stock price today', date: '2026-11-27' },
+      { title: 'Power prices lift utilities', date: '2026-11-26' },
+      { title: 'Rates fall', date: '2026-11-25' },
+    ];
+    expect(pickHeadline(items, '2026-11-28', 3)?.title).toBe('Power prices lift utilities');
+    expect(pickHeadline(items.slice(0, 1), '2026-11-28', 3)).toBeNull();
   });
 });

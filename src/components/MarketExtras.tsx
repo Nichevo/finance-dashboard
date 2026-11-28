@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AppConfig } from '../config/appConfig';
-import { priceHistory } from '../data/companyData';
+import { news, priceHistory } from '../data/companyData';
+import type { NewsItem } from '../model/news';
 import type { Fmt } from '../format';
 import { membersFor } from '../model/indexMembers';
 import type { Holding } from '../model/invest';
 import type { Market, MarketMoves } from '../model/markets';
 import { marketMoves } from '../model/markets';
 import type { Kind, MoodInfo } from '../model/marketView';
-import { US_RATES, US_SECTORS, currencyEffect, moveSplit, movers, proxySymbol, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
+import { US_RATES, US_SECTORS, biggestMoves, currencyEffect, moveQuery, pickHeadline, moveSplit, movers, proxySymbol, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
 import type { PriceHistory } from '../model/price';
 import { nice, p1 } from './investUi';
 
@@ -29,6 +30,25 @@ function useMoves(symbols: string[], on: boolean, rate = false): Record<string, 
     return () => { live = false; };
   }, [key, on, rate]); // eslint-disable-line react-hooks/exhaustive-deps
   return out;
+}
+
+/** The newest relevant headline for each search, fetched once `on`. */
+function useHeadlines(queries: { key: string; q: string }[], on: boolean, days: number): Record<string, NewsItem | null> {
+  const [out, setOut] = useState<Record<string, NewsItem | null>>({});
+  const key = queries.map((x) => x.q).join('|');
+  useEffect(() => {
+    if (!on || !queries.length) return;
+    let live = true;
+    Promise.all(queries.map((x) => news(x.q).then((items) => [x.key, pickHeadline(items, today(), days)] as const, () => [x.key, null] as const)))
+      .then((pairs) => live && setOut(Object.fromEntries(pairs)));
+    return () => { live = false; };
+  }, [key, on, days]); // eslint-disable-line react-hooks/exhaustive-deps
+  return out;
+}
+
+function Headline({ item }: { item: NewsItem | null | undefined }) {
+  if (!item) return null;
+  return <a className="move-news" href={item.link} target="_blank" rel="noreferrer">{item.title}{item.source ? <span className="muted"> · {item.source}</span> : null}</a>;
 }
 
 /** A card folded on phones and open on wider screens; its contents load when it opens. */
@@ -91,6 +111,9 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
   const nzxMoves = movers(nzx.map((m) => ({ ...m, move: memberMoves?.[m.ticker]?.[span] ?? null })), 3);
   const sectors = US_SECTORS.map((s) => ({ ...s, move: sectorMoves?.[s.symbol]?.[span] ?? null })).sort((a, b) => (b.move ?? -9) - (a.move ?? -9));
   const maxSector = Math.max(0.005, ...sectors.map((s) => Math.abs(s.move ?? 0)));
+  const days = span === 'day' ? 3 : 8;
+  const sectorNews = useHeadlines(sectorMoves ? biggestMoves(sectors, 2).map((x) => ({ key: x.symbol, q: moveQuery(x.label, span, 'sector') })) : [], sectorsOn, days);
+  const moverNews = useHeadlines(memberMoves ? [...nzxMoves.up.slice(0, 2), ...nzxMoves.down.slice(0, 2)].map((m) => ({ key: m.ticker, q: moveQuery(m.name, span, 'company') })) : [], moversOn, days);
   const share = rows.filter((r) => r.kind === 'shares' && r.moves);
 
   return (
@@ -153,8 +176,8 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
             {(o) => (!o ? null : !memberMoves ? <p className="muted small">Loading {nzx.length} companies…</p> : (
               <table className="moves">
                 <tbody>
-                  {nzxMoves.up.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small></th><td className="num good">{p1(m.move, true)}</td></tr>)}
-                  {nzxMoves.down.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small></th><td className="num bad">{p1(m.move, true)}</td></tr>)}
+                  {nzxMoves.up.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small><Headline item={moverNews[m.ticker]} /></th><td className="num good">{p1(m.move, true)}</td></tr>)}
+                  {nzxMoves.down.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small><Headline item={moverNews[m.ticker]} /></th><td className="num bad">{p1(m.move, true)}</td></tr>)}
                   {!nzxMoves.up.length && !nzxMoves.down.length && <tr><td className="muted small">No moves found.</td></tr>}
                 </tbody>
               </table>
@@ -172,10 +195,11 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
                       {s.move != null && <i className={s.move >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(s.move) / maxSector) * 50}%` }} />}
                     </span>
                     <b className={cls(s.move)}>{s.move != null ? p1(s.move, true) : '–'}</b>
+                    {sectorNews[s.symbol] && <Headline item={sectorNews[s.symbol]} />}
                   </div>
                 ))}
               </div>
-              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on).</p>
+              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). Headlines are the latest news search for the biggest movers: a likely reason, not a certain one.</p>
             </>
           ))}
         </Fold>
