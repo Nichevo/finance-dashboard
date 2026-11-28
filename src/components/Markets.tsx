@@ -6,6 +6,8 @@ import type { AppConfig } from '../config/appConfig';
 import type { MarketMoves } from '../model/markets';
 import { CHART_DEFAULT, marketMoves, readMarkets, rebaseTogether } from '../model/markets';
 import { membersFor } from '../model/indexMembers';
+import type { MarketStatus } from '../model/marketHours';
+import { marketStatus, whenText } from '../model/marketHours';
 import { IndexDrivers } from './IndexDrivers';
 
 const CHART_KEY = 'fd.markets.chart';
@@ -78,6 +80,8 @@ export interface MoveRowDef {
   rate?: boolean;
   /** Not tappable even when the table is. */
   noOpen?: boolean;
+  /** Open / closed line under the name. */
+  status?: ReactNode;
 }
 
 /** Dividend yield over the last 12 months of a daily history, or null. */
@@ -136,7 +140,7 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowD
   return (
     <tr className={onOpen ? `click${open ? ' on' : ''}` : undefined} onClick={onOpen} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
       onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}>
-      <th scope="row">{row.label}{row.sub ? <small className="muted"> {row.sub}</small> : null}</th>
+      <th scope="row">{row.label}{row.sub ? <small className="muted"> {row.sub}</small> : null}{row.status}</th>
       {cells}
     </tr>
   );
@@ -217,6 +221,39 @@ function useHistories(symbols: string[], range: '1y' | '5y'): Record<string, Pri
 
 const PERIODS: { id: Period; label: string }[] = [{ id: 'day', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'year', label: 'Year' }];
 
+/** The time now, updated every minute so open / closed labels stay right. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60e3);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+/** "Open · closes in 2h 10m" or "Closed · opens Mon 11:30 am" under a market's name. */
+function StatusLine({ s, now }: { s: MarketStatus | undefined; now: Date }) {
+  if (!s) return null;
+  const when = s.next ? ` · ${s.open ? 'closes' : 'opens'} ${whenText(s.next, now)}` : '';
+  return <small className={`mstat ${s.open ? 'open' : 'shut'}`} title={`${s.exchange} regular hours (public holidays not included)`}>{s.open ? 'Open' : 'Closed'}{when}</small>;
+}
+
+/** One line on which share markets are trading now and which opens next. */
+function OpenNow({ statuses, now }: { statuses: (MarketStatus | undefined)[]; now: Date }) {
+  const ss = statuses.filter((s): s is MarketStatus => !!s);
+  if (!ss.length) return null;
+  const open = [...new Set(ss.filter((s) => s.open).map((s) => s.exchange))];
+  const next = ss.filter((s) => !s.open && s.next).sort((a, b) => a.next!.getTime() - b.next!.getTime())[0];
+  return (
+    <p className="small open-now">
+      <span className={`dot ${open.length ? 'open' : 'shut'}`} aria-hidden="true" />
+      {open.length ? <>Trading now: {open.join(', ')}.</> : <>All share markets are closed.</>}
+      {next ? <> Next to open: {next.exchange} {whenText(next.next!, now)}.</> : null}
+      <small className="muted"> Regular hours; public holidays aren't included.</small>
+    </p>
+  );
+}
+
 /** Market update: a written summary, regions, the main share indexes, the dollar, rates and more, from the `market_indexes` setting. */
 export function Markets({ cfg, holdings = [], fmt }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt }) {
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
@@ -241,6 +278,8 @@ export function Markets({ cfg, holdings = [], fmt }: { cfg: AppConfig; holdings?
   const [nzd, setNzd] = useState(() => read(NZD_KEY) === '1');
   const [cp, setCp] = useState<ChartPeriod>('1y');
   const [open, setOpen] = useState<string | null>(null);
+  const now = useNow();
+  const statuses = useMemo(() => Object.fromEntries(list.map((m) => [m.symbol, marketStatus(m.symbol, now)])), [list, now]);
   const opened = list.find((m) => m.symbol === open) ?? null;
   const openMembers = useMemo(() => (opened ? membersFor(opened.symbol, cfg.settings) : []), [opened, cfg.settings]);
   const openMoves = useMemo(() => (opened && hs[opened.symbol] ? marketMoves(hs[opened.symbol]!) : null), [opened, hs]);
@@ -317,9 +356,10 @@ export function Markets({ cfg, holdings = [], fmt }: { cfg: AppConfig; holdings?
         {latest ? `Last close ${nice(latest)}. ` : ''}Changes are price only (no dividends); interest rates move in percentage points.
         {nzd ? ' In NZD: overseas moves are converted to what a NZ investor got, after the NZD’s own move.' : ''} The bar shows where each sits between its 52-week low and high. Tap a share index to see which sectors and companies moved it.
       </p>
+      <OpenNow statuses={list.filter((m) => kindOf(m) === 'shares').map((m) => statuses[m.symbol])} now={now} />
       <MovesTable
         label="Market update"
-        groups={[{ rows: shown.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate, noOpen: !membersFor(m.symbol, cfg.settings).length })) }]}
+        groups={[{ rows: shown.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate, noOpen: !membersFor(m.symbol, cfg.settings).length, status: <StatusLine s={statuses[m.symbol]} now={now} /> })) }]}
         onHistories={(x) => setHs((old) => ({ ...old, ...x }))}
         onOpen={tap}
         openKey={open}
