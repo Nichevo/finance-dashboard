@@ -192,7 +192,8 @@ A block of cells the Investments screen reads from another workbook.
   `funds` (growth of 100 per fund, same dates), `subjects` (picker list: id, label, group,
   method, show), `holdings` (platform, holding, value, value date, asset class, currency
   exposure; then optional columns found by their header: `Units`, `Cost (NZD)` (what you paid in
-  total, for gain or loss), `Fees`, a header containing `sector` and one containing `region`. Write
+  total, for gain or loss), `Fees`, a header containing `sector`, one containing `region`, and `Bought` (the date you bought, shown
+  as a marker on the company's price chart). Write
   the ticker in brackets in the holding's name, e.g. `Example Co (EXC) – 10 shares`, so lines for the
   same company are added together), `returns12m` (12-month return by holding; a last text-only row becomes the note)
   or `gaps` (category, kind Sector/Region/Adjustment, your $, your %, market %, gap).

@@ -12,6 +12,7 @@
  * Column names come from each dataset's first row, so nothing about the
  * real funds is in the code.
  */
+import { isoDate } from './events';
 import type { AppConfig } from '../config/appConfig';
 import { toNumber } from '../data/types';
 import { evalFormula } from './formula';
@@ -197,6 +198,8 @@ export interface Holding {
   fee?: number;
   sector?: string;
   region?: string;
+  /** When it was bought (yyyy-mm-dd), from an optional "Bought" / "Date bought" / "Purchase date" column. */
+  bought?: string;
 }
 
 /** The first six columns by position; Units, Cost, Fees, sector and region by their header. */
@@ -204,7 +207,7 @@ export function readHoldings(grid: Grid | undefined): Holding[] {
   if (!grid?.length) return [];
   const head = grid[0].map((h) => (h ?? '').trim());
   const at = (re: RegExp) => head.findIndex((h, i) => i > 5 && re.test(h));
-  const ui = at(/^(units?|shares|quantity)\b/i), ci = at(/^cost\b/i), fi = at(/^fees?\b/i), si = at(/sector/i), ri = at(/region/i);
+  const ui = at(/^(units?|shares|quantity)\b/i), ci = at(/^cost\b/i), fi = at(/^fees?\b/i), si = at(/sector/i), ri = at(/region/i), bi = at(/^(bought|date bought|purchased?|purchase date|buy date)\b/i);
   const opt = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
   return grid.slice(1)
     .map((r) => ({
@@ -222,6 +225,7 @@ export function readHoldings(grid: Grid | undefined): Holding[] {
       })(),
       sector: opt(r, si),
       region: opt(r, ri),
+      bought: isoDate(opt(r, bi)) || undefined,
     }))
     .filter((h) => h.platform && Number.isFinite(h.value));
 }

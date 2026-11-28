@@ -60,6 +60,8 @@ describe('investments on the sample', () => {
     const d = await load();
     const hs = readHoldings(d.datasets.holdings);
     expect(hs).toHaveLength(13);
+    const withDate = readHoldings([['Platform', 'Holding', 'Value', 'Date', 'Class', 'Currency', 'Units', 'Bought'], ['B', 'Sample Health', '100', '2026-11-21', 'Shares', 'NZD', '10', '2/05/2024'], ['B', 'Other', '50', '2026-11-21', 'Shares', 'NZD', '1', '']]);
+    expect(withDate.map((h) => h.bought)).toEqual(['2024-05-02', undefined]);
     const c = currencySplit(hs, d.config);
     expect(c.hedged).toBe(41000);
     expect(c.unhedged).toBe(41000 + 25000 + 7000 + 2400 + 1500);

@@ -3,8 +3,8 @@ import type { Financials } from './company';
 import type { Holding } from './invest';
 import type { PriceHistory } from './price';
 import {
-  averageCost, dividends, expectDefs, grossUp, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand,
-  perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks,
+  averageCost, beta, buyEvents, dividends, explainMoves, expectDefs, grossUp, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand,
+  perYear, position, range52, rebaseOn, scorecard, totalReturn, trading, valueChecks,
 } from './glance';
 
 const hist = (pairs: [string, number][], extra: Partial<PriceHistory> = {}): PriceHistory => ({ symbol: 'X', currency: 'NZD', dates: pairs.map((p) => p[0]), closes: pairs.map((p) => p[1]), ...extra });
@@ -147,5 +147,51 @@ describe('price comparisons', () => {
     expect(b.slice(1)).toEqual([100, 120]);
     expect(perYear(0.21, '2024-01-01', '2026-01-01')).toBeCloseTo(0.1, 2);
     expect(perYear(0.1, '2026-01-01', '2026-06-01')).toBeNull();
+  });
+});
+
+describe('gap fills', () => {
+  it('works out beta from weekly returns against the index', () => {
+    const idx = weekly('2024-01-01', 80, (i) => 100 * (1 + 0.02 * Math.sin(i)));
+    const twice = weekly('2024-01-01', 80, (i) => 100 * (1 + 0.04 * Math.sin(i)));
+    const b = beta(twice, idx)!;
+    expect(b.weeks).toBe(79);
+    expect(b.beta).toBeGreaterThan(1.8);
+    expect(b.beta).toBeLessThan(2.2);
+    expect(beta(weekly('2024-01-01', 20, (i) => 1 + i), idx)).toBeNull(); // too few weeks
+    expect(beta(null, idx)).toBeNull();
+  });
+  it('averages daily volume over about three months', () => {
+    const h = hist([['2026-01-01', 5], ['2026-10-01', 5], ['2026-11-01', 10]], { volumes: [999, 100, 300] });
+    expect(trading(h)).toEqual({ shares: 200, value: 2000 });
+    expect(trading(hist([['2026-01-01', 1]]))).toBeNull();
+  });
+  it('turns holdings with a Bought date into chart events', () => {
+    const hs = [
+      { ...holding('Sample Health (SMH)', 'Broker A', 5000, 300), bought: '2024-05-02' },
+      { ...holding('Sample Health', 'Broker B', 1000), bought: '2025-01-10' },
+      holding('Sample Health', 'Broker C', 1000),
+      { ...holding('Other Co', 'Broker A', 1000), bought: '2025-01-10' },
+    ];
+    const ev = buyEvents(hs, 'Sample Health', 'SMH.NZ');
+    expect(ev).toHaveLength(2);
+    expect(ev[0]).toMatchObject({ date: '2024-05-02', kind: 'buy', title: 'You bought 300 shares', detail: 'on Broker A' });
+    expect(ev[1].title).toBe('You bought');
+  });
+  it('links each big move to the nearest headline', () => {
+    const moves = [
+      { date: '2026-03-10', kind: 'move' as const, title: 'Up 12% in a day' },
+      { date: '2026-06-10', kind: 'move' as const, title: 'Down 9% in a day' },
+      { date: '2026-03-10', kind: 'results' as const, title: 'Result' },
+    ];
+    const news = [
+      { title: 'Earlier story', link: 'a', source: 'X', date: '2026-03-07' },
+      { title: 'Profit beats forecast', link: 'b', source: 'NZ Herald', date: '2026-03-11' },
+      { title: 'Later story', link: 'c', source: '', date: '2026-03-12' },
+    ];
+    const out = explainMoves(moves, news);
+    expect(out[0]).toMatchObject({ url: 'b', detail: 'News: Profit beats forecast (NZ Herald)' });
+    expect(out[1].url).toBeUndefined();
+    expect(out[2]).toBe(moves[2]);
   });
 });
