@@ -9,7 +9,7 @@ describe('company figures', () => {
   const rows = readCompanyFigures(companyFiguresTab());
 
   it('reads the tab and matches a company by ticker or name', () => {
-    expect(rows.length).toBe(15);
+    expect(rows.length).toBe(16);
     expect(figuresFor(rows, 'Robot maker H', '')).toHaveLength(15);
     expect(figuresFor(rows, 'Someone else', 'RBTH.NZ')).toHaveLength(15);
     expect(figuresFor(rows, 'Someone else', 'XYZ')).toHaveLength(0);

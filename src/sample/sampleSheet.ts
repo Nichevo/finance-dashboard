@@ -264,7 +264,7 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), 'Platform fees': platformFeesTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no'], ['Sample Health', 'SMH.NZ', 'Held at the broker', '']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), 'Platform fees': platformFeesTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
 }
 
 /** FAKE notes on a made-up company, as Claude or a local model would write them from its annual report. */
@@ -297,6 +297,7 @@ export function companyFiguresTab(): Grid {
   rows.push(['Robot maker H', 'RBTH', 'FY2025', 'Revenue by segment', 'Robots', '760', 'USD m', src, 'Claude']);
   rows.push(['Robot maker H', 'RBTH', 'FY2025', 'Revenue by segment', 'Service plans', '235', 'USD m', src, 'Claude']);
   rows.push(['Robot maker H', 'RBTH', 'FY2025', 'Order backlog', '', '1300', 'USD m', src, 'Claude']);
+  rows.push(['Sample Health', 'SMH.NZ', 'FY2025', 'Imputation', '', '100', '%', src, 'Claude']);
   return rows;
 }
 
@@ -580,6 +581,9 @@ export function sampleConfig(): Grid {
     ['dataset', 'companyfigures', '', 'Company figures', 'A1:J2000', '', '', '', '', '', 'Figures from annual reports: staff, revenue by market or segment, other numbers'],
     ['setting', 'company_platforms', '', '', '', '', '', '', '', 'Shares', 'Shares held here get the company drill-down'],
     ['setting', 'company_top_count', '', '', '', '', '', '', '', '5', ''],
+    ['setting', 'market_dates', '', '', '', '', '', '', '', sampleDates(), 'Made-up economic dates'],
+    ['setting', 'ocr', '', '', '', '', '', '', '', '2.25', 'Made-up cash rate'],
+    ['setting', 'ocr_next', '', '', '', '', '', '', '', sampleDay(40), ''],
     ['dataset', 'tax', '', 'Tax', 'A1:J40', '', '', '', '', '', 'Tax in IRD layout'],
     ['dataset', 'assets', '', 'Purchases', 'A1:J40', '', '', '', '', '', 'Things owned'],
     ['setting', 'partner_from', '', '', '', '', '', '', '', 'Mar/2027', ''],
@@ -587,4 +591,15 @@ export function sampleConfig(): Grid {
     ['balance', 'retirement', 'Retirement fund', '', '', '', '', 'locked', 'retirement_in', '', ''],
     ['balance', 'home_loan', 'Home loan', '', '', '', '', 'debt', '', '', ''],
   ];
+}
+
+/** A date `days` from today, for made-up upcoming events. */
+function sampleDay(days: number): string {
+  return new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
+}
+
+/** FAKE economic dates over the next month, for the market update. */
+function sampleDates(): string {
+  return [[3, 'US jobs report'], [9, 'US inflation (CPI)'], [12, 'US Federal Reserve rate decision'], [20, 'NZ GDP'], [26, 'Australian inflation (CPI)']]
+    .map(([d, t]) => `${sampleDay(d as number)} ${t}`).join('; ');
 }

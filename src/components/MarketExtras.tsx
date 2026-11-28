@@ -1,0 +1,179 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { AppConfig } from '../config/appConfig';
+import { priceHistory } from '../data/companyData';
+import type { Fmt } from '../format';
+import { membersFor } from '../model/indexMembers';
+import type { Holding } from '../model/invest';
+import type { Market, MarketMoves } from '../model/markets';
+import { marketMoves } from '../model/markets';
+import type { Kind, MoodInfo } from '../model/marketView';
+import { US_RATES, US_SECTORS, currencyEffect, movers, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
+import type { PriceHistory } from '../model/price';
+import { nice, p1 } from './investUi';
+
+type Row = Market & { kind: Kind; moves: MarketMoves | null };
+type Span = 'day' | 'week';
+const today = () => new Date().toISOString().slice(0, 10);
+const wide = () => { try { return window.matchMedia('(min-width: 900px)').matches; } catch { return false; } };
+
+/** Moves for a list of symbols, fetched only once `on` (a folded card loads when opened). */
+function useMoves(symbols: string[], on: boolean, rate = false): Record<string, MarketMoves | null> | null {
+  const [out, setOut] = useState<Record<string, MarketMoves | null> | null>(null);
+  const key = symbols.join(',');
+  useEffect(() => {
+    if (!on || !symbols.length) return;
+    let live = true;
+    Promise.all(symbols.map((s) => priceHistory(s, '1y').then((h) => [s, h ? marketMoves(h, rate) : null] as const, () => [s, null] as const)))
+      .then((pairs) => live && setOut(Object.fromEntries(pairs)));
+    return () => { live = false; };
+  }, [key, on, rate]); // eslint-disable-line react-hooks/exhaustive-deps
+  return out;
+}
+
+/** A card folded on phones and open on wider screens; its contents load when it opens. */
+function Fold({ title, children, onOpen }: { title: string; children: (open: boolean) => ReactNode; onOpen?: () => void }) {
+  const [open, setOpen] = useState(wide);
+  return (
+    <details className="extra-card" open={open} onToggle={(e) => { const o = (e.target as HTMLDetailsElement).open; setOpen(o); if (o) onOpen?.(); }}>
+      <summary>{title}</summary>
+      {children(open)}
+    </details>
+  );
+}
+
+function SpanSwitch({ span, set }: { span: Span; set: (s: Span) => void }) {
+  return (
+    <div className="segmented sort-switch" role="group" aria-label="Period">
+      <button aria-pressed={span === 'day'} onClick={() => set('day')}>Today</button>
+      <button aria-pressed={span === 'week'} onClick={() => set('week')}>Week</button>
+    </div>
+  );
+}
+
+const cls = (x: number | null | undefined) => (x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : '');
+
+/** Below the market table: your currency effect, key dates, NZX 50 movers, US sectors, rates and mood. */
+export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
+  cfg: AppConfig; hs: Record<string, PriceHistory | null>; rows: Row[]; fx: Record<string, MarketMoves | null>;
+  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null;
+}) {
+  const [span, setSpan] = useState<Span>('day');
+  const [moversOn, setMoversOn] = useState(wide);
+  const [sectorsOn, setSectorsOn] = useState(wide);
+  const [ratesOn, setRatesOn] = useState(wide);
+  const nzx = useMemo(() => membersFor('^NZ50', cfg.settings), [cfg.settings]);
+  const memberMoves = useMoves(nzx.map((m) => m.ticker), moversOn);
+  const sectorMoves = useMoves(US_SECTORS.map((s) => s.symbol), sectorsOn);
+  const rateMoves = useMoves(US_RATES.map((r) => r.symbol).filter((s) => !hs[s]), ratesOn, true);
+
+  // Currency effect over the week on overseas holdings.
+  const effect = useMemo(() => {
+    const m: Record<string, number | null> = {};
+    for (const [pair, mv] of Object.entries(fx)) m[pair.slice(3, 6)] = mv?.week ?? null;
+    return currencyEffect(holdings.filter((h) => !/cash|term deposit/i.test(h.assetClass)), m);
+  }, [holdings, fx]);
+
+  const dates = upcomingDates(readMarketDates(cfg.settings.market_dates), today(), 30);
+  const ocr = readOcr(cfg.settings);
+  const rate = (sym: string) => (hs[sym] ? marketMoves(hs[sym]!, true) : rateMoves?.[sym] ?? null);
+  const r3m = rate('^IRX'), r10 = rate('^TNX');
+  const nzxMoves = movers(nzx.map((m) => ({ ...m, move: memberMoves?.[m.ticker]?.[span] ?? null })), 3);
+  const sectors = US_SECTORS.map((s) => ({ ...s, move: sectorMoves?.[s.symbol]?.[span] ?? null })).sort((a, b) => (b.move ?? -9) - (a.move ?? -9));
+  const maxSector = Math.max(0.005, ...sectors.map((s) => Math.abs(s.move ?? 0)));
+  const share = rows.filter((r) => r.kind === 'shares' && r.moves);
+
+  return (
+    <div className="market-extras">
+      <h3>More on the markets</h3>
+      <SpanSwitch span={span} set={setSpan} />
+      <div className="extras-grid">
+        {fmt && effect.rows.length > 0 && (
+          <Fold title="Currency and your investments">
+            {() => (
+              <>
+                <p className="small">
+                  This week the NZD's moves {effect.total <= 0 ? 'took' : 'added'} about <b className={cls(effect.total)}>{fmt.money(Math.abs(effect.total))}</b> {effect.total <= 0 ? 'off' : 'to'} the {fmt.money(effect.exposed)} you hold in other currencies, before any change in share prices.
+                </p>
+                <table className="moves">
+                  <tbody>
+                    {effect.rows.map((r) => (
+                      <tr key={r.currency}><th scope="row">{r.currency}</th><td className="num">{fmt.money(r.value)}</td><td className="num"><span className={cls(-r.nzdMove)}>NZD {p1(r.nzdMove, true)}</span></td><td className={`num ${cls(r.effect)}`}>{r.effect >= 0 ? '+' : '−'}{fmt.money(Math.abs(r.effect))}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="muted small">From each holding's currency column (unhedged global funds count as US dollars) and the latest holdings values. Hedged and NZD holdings aren't affected.</p>
+              </>
+            )}
+          </Fold>
+        )}
+        <Fold title="Coming up">
+          {() => (
+            <>
+              {ocr.next && <p className="small"><b>{nice(ocr.next)}</b> RBNZ official cash rate decision</p>}
+              {dates.length ? (
+                <ul className="key-dates">{dates.map((d) => <li key={d.date + d.title}><span className="muted">{nice(d.date)}</span><span>{d.title}</span></li>)}</ul>
+              ) : !ocr.next && <p className="muted small">No dates in the next 30 days.</p>}
+              <p className="muted small">From the <code>market_dates</code> setting, e.g. <code>2026-12-10 Fed rate decision; 2027-01-21 NZ CPI</code>. Your companies' results and dividends are under Coming up in the Companies card.</p>
+            </>
+          )}
+        </Fold>
+        {nzx.length > 0 && (
+          <Fold title={`NZX 50 movers ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setMoversOn(true)}>
+            {(o) => (!o ? null : !memberMoves ? <p className="muted small">Loading {nzx.length} companies…</p> : (
+              <table className="moves">
+                <tbody>
+                  {nzxMoves.up.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small></th><td className="num good">{p1(m.move, true)}</td></tr>)}
+                  {nzxMoves.down.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small></th><td className="num bad">{p1(m.move, true)}</td></tr>)}
+                  {!nzxMoves.up.length && !nzxMoves.down.length && <tr><td className="muted small">No moves found.</td></tr>}
+                </tbody>
+              </table>
+            ))}
+          </Fold>
+        )}
+        <Fold title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>
+          {(o) => (!o ? null : !sectorMoves ? <p className="muted small">Loading sectors…</p> : (
+            <>
+              <div className="sector-bars">
+                {sectors.map((s) => (
+                  <div key={s.symbol} className="sector-bar">
+                    <span>{s.label}</span>
+                    <span className="sector-track" aria-hidden="true">
+                      {s.move != null && <i className={s.move >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(s.move) / maxSector) * 50}%` }} />}
+                    </span>
+                    <b className={cls(s.move)}>{s.move != null ? p1(s.move, true) : '–'}</b>
+                  </div>
+                ))}
+              </div>
+              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on).</p>
+            </>
+          ))}
+        </Fold>
+        <Fold title="Rates and mood" onOpen={() => setRatesOn(true)}>
+          {() => (
+            <>
+              <table className="moves">
+                <thead><tr><th /><th className="num">Now</th><th className="num">Month</th></tr></thead>
+                <tbody>
+                  {ocr.rate != null && <tr><th scope="row">NZ official cash rate</th><td className="num">{ocr.rate.toFixed(2)}%</td><td className="num muted">–</td></tr>}
+                  {US_RATES.map((r) => { const m = rate(r.symbol); return (
+                    <tr key={r.symbol}><th scope="row">{r.label}</th><td className="num">{m ? `${m.last.toFixed(2)}%` : '…'}</td><td className={`num ${cls(m?.month)}`}>{m?.month != null ? `${m.month * 100 > 0 ? '+' : ''}${(m.month * 100).toFixed(2)} pts` : '–'}</td></tr>
+                  ); })}
+                </tbody>
+              </table>
+              {r3m && r10 && <p className="small">10-year minus 3-month: <b>{(r10.last - r3m.last).toFixed(2)} points</b> {r10.last < r3m.last ? '(upside down: often a sign of slower growth ahead)' : '(normal slope)'}.</p>}
+              {ocr.rate == null && <p className="muted small">Add settings <code>ocr</code> (e.g. 2.25) and <code>ocr_next</code> (the next decision date) for the NZ cash rate: Yahoo doesn't carry it.</p>}
+              <div className="glance-stats">
+                {vix?.vix != null && (
+                  <div className="stat"><span>VIX{vix.vixLow != null && vix.vixHigh != null ? ` · usual ${vix.vixLow.toFixed(0)}–${vix.vixHigh.toFixed(0)}` : ''}</span>
+                    <b className={vix.vixLow != null && vix.vix < vix.vixLow ? 'good' : vix.vixHigh != null && vix.vix > vix.vixHigh ? 'bad' : ''}>{vix.vix.toFixed(1)} {vix.vixLow != null && vix.vix < vix.vixLow ? 'calm' : vix.vixHigh != null && vix.vix > vix.vixHigh ? 'nervous' : 'normal'}</b></div>
+                )}
+                {share.length > 0 && <div className="stat"><span>Share indexes within 5% of their high</span><b>{vix?.nearHigh ?? 0} of {vix?.shareCount ?? share.length}</b></div>}
+              </div>
+            </>
+          )}
+        </Fold>
+      </div>
+    </div>
+  );
+}

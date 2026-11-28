@@ -13,6 +13,12 @@ import type { PriceHistory } from '../model/price';
 import { priceSymbol } from '../model/price';
 import type { ResearchCompany } from '../model/watchlist';
 import { LineChart } from './LineChart';
+import { range52 } from '../model/glance';
+import type { ChartPeriod, Kind, MoodInfo, Period, Region } from '../model/marketView';
+import { CHART_PERIODS, KINDS, kindOf, marketSummary, movesInNzd, nearHighs, nzdPair, periodStart, quoteCurrency, regionMoves, regionOf, usualRange } from '../model/marketView';
+import type { Holding } from '../model/invest';
+import type { Fmt } from '../format';
+import { MarketExtras } from './MarketExtras';
 import { COLOURS, nice, p1, pts } from './investUi';
 
 type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null; symbol: string } | { state: 'error'; message: string };
@@ -49,10 +55,16 @@ export function Sparkline({ h, days = 92 }: { h: PriceHistory; days?: number }) 
 const move = (x: number | null, rate = false) => <span className={x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : ''}>{rate ? pts(x) : p1(x, true)}</span>;
 const level = (n: number, fx: boolean) => n.toLocaleString(undefined, fx ? { minimumFractionDigits: 4, maximumFractionDigits: 4 } : { maximumFractionDigits: n >= 1000 ? 0 : 2, minimumFractionDigits: n >= 1000 ? 0 : 2 });
 
-export type SortKey = 'list' | 'week' | 'month' | 'year' | 'fromHigh';
+export type SortKey = 'list' | 'day' | 'week' | 'month' | 'year' | 'fromHigh';
 const SORTS: { id: SortKey; label: string }[] = [
   { id: 'list', label: 'Your order' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'year', label: 'Year' }, { id: 'fromHigh', label: 'From high' },
 ];
+const MARKET_SORTS: { id: SortKey; label: string }[] = [
+  { id: 'list', label: 'Your order' }, { id: 'day', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'year', label: 'Year' }, { id: 'fromHigh', label: 'From high' },
+];
+
+/** Market tables: a Today column, a 52-week range bar, and moves in NZD when `nzd` is on. */
+export interface MarketCols { nzd: boolean; fx: Record<string, MarketMoves | null> }
 
 export interface MoveRowDef {
   key: string;
@@ -89,13 +101,18 @@ function useValuation(symbol: string, on: boolean): Valuation | null {
 }
 
 /** One table row; reports its moves upward so the table can sort. */
-function MoveRow({ row, onMoves, onOpen, open, extras }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean; extras?: boolean }) {
+function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean; extras?: boolean; market?: MarketCols }) {
   const s = useHistory(row.symbol, row.name, row.country);
   const h = s.state === 'done' ? s.h : null;
   const v = useValuation(s.state === 'done' ? s.symbol : '', !!extras);
   const yld = extras ? trailingYield(h) : null;
-  const span = extras ? 8 : 6;
-  const m = useMemo(() => (h ? marketMoves(h, !!row.rate) : null), [h, row.rate]);
+  const span = extras ? 8 : market ? 7 : 6;
+  const raw = useMemo(() => (h ? marketMoves(h, !!row.rate) : null), [h, row.rate]);
+  const cur = h ? quoteCurrency(row.symbol, h.currency) : '';
+  const convert = !!market?.nzd && !!raw && !row.fx && !row.rate && row.symbol !== '^VIX';
+  const pair = convert ? nzdPair(cur) : null;
+  const m = useMemo(() => (raw && convert ? movesInNzd(raw, cur, pair ? market!.fx[pair] ?? null : null) : raw), [raw, convert, cur, pair, market]);
+  const r52 = market && h ? range52(h) : null;
   useEffect(() => { if (s.state !== 'loading') onMoves(row.key, m, h); }, [s.state, m]); // eslint-disable-line react-hooks/exhaustive-deps
   const cells = s.state === 'loading'
     ? <td colSpan={span} className="muted small">Loading…</td>
@@ -105,10 +122,13 @@ function MoveRow({ row, onMoves, onOpen, open, extras }: { row: MoveRowDef; onMo
         <>
           <td><Sparkline h={h!} /></td>
           <td className="num">{level(m.last, !!row.fx)}{row.rate ? '%' : ''}{h!.currency && !row.fx && !row.rate ? <small className="muted cur"> {h!.currency}</small> : null}</td>
-          <td className="num">{move(m.week, row.rate)}</td>
+          {market && <td className="num">{move(m.day, row.rate)}</td>}
+          <td className={`num${market ? ' wide-cell' : ''}`}>{move(m.week, row.rate)}</td>
           <td className="num wide-cell">{move(m.month, row.rate)}</td>
           <td className="num">{move(m.year, row.rate)}</td>
-          <td className="num wide-cell">{move(m.fromHigh, row.rate)}</td>
+          {market
+            ? <td className="range-cell">{r52 && <span className="range-bar small-bar" role="img" aria-label={`52-week range ${level(r52.low, !!row.fx)} to ${level(r52.high, !!row.fx)}`}><span className="range-mark" style={{ left: `${r52.at * 100}%` }} /></span>}</td>
+            : <td className="num wide-cell">{move(m.fromHigh, row.rate)}</td>}
           {extras && <td className="num" title={v?.forwardPe != null ? `Forward P/E ${v.forwardPe.toFixed(1)}` : undefined}>{v?.pe != null ? v.pe.toFixed(1) : <span className="muted">–</span>}</td>}
           {extras && <td className="num wide-cell">{yld != null ? p1(yld) : <span className="muted">–</span>}</td>}
         </>
@@ -123,8 +143,12 @@ function MoveRow({ row, onMoves, onOpen, open, extras }: { row: MoveRowDef; onMo
 }
 
 /** A table of prices with a small graph and week / month / year moves. Rows can be grouped and tapped. */
-export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras }: {
+export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras, market, sortBy }: {
   groups: { title?: string; rows: MoveRowDef[] }[];
+  /** Market update: Today column, range bar, NZD moves. */
+  market?: MarketCols;
+  /** Start sorted this way (the table keeps its own choice after that). */
+  sortBy?: SortKey;
   /** Company tables: P/E and dividend yield columns too. */
   extras?: boolean;
   label: string;
@@ -132,7 +156,8 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
   openKey?: string | null;
   onHistories?: (hs: Record<string, PriceHistory | null>) => void;
 }) {
-  const [sort, setSort] = useState<SortKey>('list');
+  const [sort, setSort] = useState<SortKey>(sortBy ?? 'list');
+  useEffect(() => { if (sortBy) setSort(sortBy); }, [sortBy]);
   const [moves, setMoves] = useState<Record<string, MarketMoves | null>>({});
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
   const report = (k: string, m: MarketMoves | null, h: PriceHistory | null) => {
@@ -155,17 +180,17 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
     <>
       <div className="segmented sort-switch" role="group" aria-label={`Sort ${label}`}>
         <span className="muted small">Sort:</span>
-        {SORTS.map((s) => <button key={s.id} aria-pressed={sort === s.id} onClick={() => setSort(s.id)}>{s.label}</button>)}
+        {(market ? MARKET_SORTS : SORTS).map((s) => <button key={s.id} aria-pressed={sort === s.id} onClick={() => setSort(s.id)}>{s.label}</button>)}
       </div>
       <div className="hscroll">
         <table className="moves" aria-label={label}>
           <thead>
-            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th><th className="num">Week</th><th className="num wide-cell">Month</th><th className="num">Year</th><th className="num wide-cell">From high</th>{extras && <><th className="num">P/E</th><th className="num wide-cell">Yield</th></>}</tr>
+            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th>{market && <th className="num">Today</th>}<th className={`num${market ? ' wide-cell' : ''}`}>Week</th><th className="num wide-cell">Month</th><th className="num">Year</th>{market ? <th className="small muted range-cell">52 weeks</th> : <th className="num wide-cell">From high</th>}{extras && <><th className="num">P/E</th><th className="num wide-cell">Yield</th></>}</tr>
           </thead>
           {groups.map((g, gi) => g.rows.length > 0 && (
             <tbody key={g.title ?? gi}>
-              {multi && g.title && <tr className="group"><th colSpan={extras ? 9 : 7}>{g.title}</th></tr>}
-              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen && !r.noOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} />)}
+              {multi && g.title && <tr className="group"><th colSpan={extras ? 9 : market ? 8 : 7}>{g.title}</th></tr>}
+              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen && !r.noOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} market={market} />)}
             </tbody>
           ))}
         </table>
@@ -174,8 +199,26 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
   );
 }
 
-/** Market update: the main share indexes and the dollar, from the `market_indexes` setting. */
-export function Markets({ cfg }: { cfg: AppConfig }) {
+const NZD_KEY = 'fd.markets.nzd';
+const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+
+/** Histories for symbols that aren't rows of the table (exchange rates for NZD moves, 5-year chart lines). */
+function useHistories(symbols: string[], range: '1y' | '5y'): Record<string, PriceHistory | null> {
+  const [out, setOut] = useState<Record<string, PriceHistory | null>>({});
+  const key = symbols.join(',');
+  useEffect(() => {
+    let live = true;
+    symbols.forEach((s) => priceHistory(s, range).then((h) => live && setOut((x) => ({ ...x, [s]: h })), () => live && setOut((x) => ({ ...x, [s]: null }))));
+    return () => { live = false; };
+  }, [key, range]); // eslint-disable-line react-hooks/exhaustive-deps
+  return out;
+}
+
+const PERIODS: { id: Period; label: string }[] = [{ id: 'day', label: 'Today' }, { id: 'week', label: 'Week' }, { id: 'month', label: 'Month' }, { id: 'year', label: 'Year' }];
+
+/** Market update: a written summary, regions, the main share indexes, the dollar, rates and more, from the `market_indexes` setting. */
+export function Markets({ cfg, holdings = [], fmt }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt }) {
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
   const chartable = list.filter((m) => !m.noChart);
@@ -190,8 +233,13 @@ export function Markets({ cfg }: { cfg: AppConfig }) {
   const toggle = (sym: string) => {
     const next = picked.includes(sym) ? picked.filter((x) => x !== sym) : [...picked, sym];
     setPicked(next);
-    try { localStorage.setItem(CHART_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    write(CHART_KEY, JSON.stringify(next));
   };
+  const [period, setPeriod] = useState<Period>('day');
+  const [region, setRegion] = useState<Region | null>(null);
+  const [kind, setKind] = useState<Kind | 'all'>('all');
+  const [nzd, setNzd] = useState(() => read(NZD_KEY) === '1');
+  const [cp, setCp] = useState<ChartPeriod>('1y');
   const [open, setOpen] = useState<string | null>(null);
   const opened = list.find((m) => m.symbol === open) ?? null;
   const openMembers = useMemo(() => (opened ? membersFor(opened.symbol, cfg.settings) : []), [opened, cfg.settings]);
@@ -200,41 +248,116 @@ export function Markets({ cfg }: { cfg: AppConfig }) {
     setOpen(open === sym ? null : sym);
     if (open !== sym) setTimeout(() => document.getElementById('index-drivers')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
   };
-  const chart = useMemo(() => rebaseTogether(chartable.filter((m) => picked.includes(m.symbol) && hs[m.symbol]).map((m) => ({ key: m.symbol, h: hs[m.symbol]! }))), [chartable, picked, hs]);
+
+  // Moves of every row (as loaded), for the summary, region tiles and mood.
+  const rowMoves = useMemo(() => list.map((m) => ({ ...m, kind: kindOf(m), moves: hs[m.symbol] ? marketMoves(hs[m.symbol]!, m.rate) : null })), [list, hs]);
+  // NZD against each currency the share rows are priced in (for "In NZD" and the currency effect).
+  const currencies = useMemo(() => [...new Set(['USD', 'AUD', ...list.filter((m) => kindOf(m) === 'shares' || kindOf(m) === 'commodities').map((m) => (hs[m.symbol] ? quoteCurrency(m.symbol, hs[m.symbol]!.currency) : '')).filter((c) => c && c !== 'NZD')])], [list, hs]);
+  const fxHs = useHistories(currencies.map((c) => nzdPair(c)!).filter((p) => !(p in hs)), '1y');
+  const fx = useMemo(() => {
+    const out: Record<string, MarketMoves | null> = {};
+    for (const c of currencies) { const p = nzdPair(c)!; const h = hs[p] ?? fxHs[p]; out[p] = h ? marketMoves(h) : null; }
+    return out;
+  }, [currencies, hs, fxHs]);
+  const market = useMemo(() => ({ nzd, fx }), [nzd, fx]);
+
+  const regions = useMemo(() => regionMoves(rowMoves.filter((r) => r.kind === 'shares').map((r) => ({ symbol: r.symbol, moves: r.moves })), period), [rowMoves, period]);
+  const vixH = hs['^VIX'];
+  const vixRange = vixH ? usualRange(vixH.closes) : null;
+  const near = nearHighs(rowMoves);
+  const mood: MoodInfo | null = vixH ? { vix: vixH.closes.at(-1) ?? null, vixLow: vixRange?.low ?? null, vixHigh: vixRange?.high ?? null, nearHigh: near.near, shareCount: near.count } : null;
+  const summary = marketSummary({ regions, nzdUsd: fx['NZDUSD=X']?.[period] ?? null, us10: rowMoves.find((r) => r.symbol === '^TNX')?.moves?.[period] ?? null, mood, period });
+
+  const shown = list.filter((m) => (kind === 'all' || kindOf(m) === kind) && (!region || regionOf(m.symbol) === region));
+  const pickRegion = (r: Region) => { if (region === r) setRegion(null); else { setRegion(r); setKind('shares'); } };
+  const pickKind = (k: Kind | 'all') => { setKind(k); if (k !== 'shares') setRegion(null); };
+
+  const long = useHistories(cp === '5y' ? picked : [], '5y');
+  const chart = useMemo(() => {
+    const src = cp === '5y' ? long : hs;
+    const lines = chartable.filter((m) => picked.includes(m.symbol) && src[m.symbol]).map((m) => ({ key: m.symbol, h: src[m.symbol]! }));
+    if (!lines.length) return { dates: [] as string[], lines: [] as { key: string; values: number[] }[] };
+    const last = lines.map((l) => l.h.dates.at(-1) ?? '').sort().at(-1)!;
+    const from = periodStart(cp, last);
+    const cut = lines.map((l) => {
+      const i = l.h.dates.findIndex((d) => d >= from);
+      const start = Math.max(0, i - 1);
+      return { key: l.key, h: { ...l.h, dates: l.h.dates.slice(start), closes: l.h.closes.slice(start) } };
+    });
+    return rebaseTogether(cut);
+  }, [chartable, picked, hs, long, cp]);
   if (!list.length) return null;
   const latest = Object.values(hs).map((h) => h?.dates.at(-1)).filter(Boolean).sort().at(-1);
+  const fmtMove = (x: number | null) => (x == null ? '–' : p1(x, true));
   return (
     <section className="card" id="inv-markets">
       <h2>Market update</h2>
-      <p className="muted small">The main share indexes, exchange rates, interest rates and gold{latest ? `, last close ${nice(latest!)}` : ''}. Changes are price only (no dividends); interest rates move in percentage points. Tap a share index to see which sectors and companies moved it.</p>
+      <div className="segmented sort-switch" role="group" aria-label="Period for the summary and regions">
+        {PERIODS.map((p) => <button key={p.id} aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
+      </div>
+      {summary && <p className="market-summary">{summary}</p>}
+      {regions.length > 0 && (
+        <div className="region-tiles" role="group" aria-label="Regions">
+          {regions.map((r) => (
+            <button key={r.region} className={`region-tile${region === r.region ? ' on' : ''}`} aria-pressed={region === r.region} onClick={() => pickRegion(r.region)}
+              style={{ background: heat(r.move) }}>
+              <b>{r.region}</b><span>{fmtMove(r.move)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="chips" role="group" aria-label="Show">
+        <button className={`chip${kind === 'all' && !region ? ' on' : ''}`} aria-pressed={kind === 'all' && !region} onClick={() => { setKind('all'); setRegion(null); }}>All {list.length}</button>
+        {KINDS.filter((k) => list.some((m) => kindOf(m) === k.id)).map((k) => (
+          <button key={k.id} className={`chip${kind === k.id ? ' on' : ''}`} aria-pressed={kind === k.id} onClick={() => pickKind(k.id)}>{k.label}{region && k.id === 'shares' ? `: ${region}` : ''}</button>
+        ))}
+        <button className={`chip${nzd ? ' on' : ''}`} aria-pressed={nzd} onClick={() => { setNzd(!nzd); write(NZD_KEY, nzd ? '0' : '1'); }}>In NZD</button>
+      </div>
+      <p className="muted small">
+        {latest ? `Last close ${nice(latest)}. ` : ''}Changes are price only (no dividends); interest rates move in percentage points.
+        {nzd ? ' In NZD: overseas moves are converted to what a NZ investor got, after the NZD’s own move.' : ''} The bar shows where each sits between its 52-week low and high. Tap a share index to see which sectors and companies moved it.
+      </p>
       <MovesTable
         label="Market update"
-        groups={[{ rows: list.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate, noOpen: !membersFor(m.symbol, cfg.settings).length })) }]}
-        onHistories={setHs}
+        groups={[{ rows: shown.map((m) => ({ key: m.symbol, label: m.label, symbol: m.symbol, fx: m.fx, rate: m.rate, noOpen: !membersFor(m.symbol, cfg.settings).length })) }]}
+        onHistories={(x) => setHs((old) => ({ ...old, ...x }))}
         onOpen={tap}
         openKey={open}
+        market={market}
       />
       {opened && openMembers.length > 0 && <IndexDrivers key={opened.symbol} label={opened.label} symbol={opened.symbol} members={openMembers} moves={openMoves} onClose={() => setOpen(null)} />}
-      <h3 className="small">Last 12 months, start = 100</h3>
+      <div className="chart-head">
+        <h3 className="small">Start = 100</h3>
+        <div className="segmented sort-switch" role="group" aria-label="Chart period">
+          {CHART_PERIODS.map((p) => <button key={p.id} aria-pressed={cp === p.id} onClick={() => setCp(p.id)}>{p.label}</button>)}
+        </div>
+      </div>
       <div className="chips" role="group" aria-label="Indexes on the chart">
         {chartable.map((m) => (
           <button key={m.symbol} className={`chip${picked.includes(m.symbol) ? ' on' : ''}`} aria-pressed={picked.includes(m.symbol)} onClick={() => toggle(m.symbol)}>{m.label}</button>
         ))}
       </div>
       {chart.dates.length > 1 && (
-        <>
-          <LineChart
-            dates={chart.dates}
-            lines={chart.lines.map((l, i) => ({ key: l.key, label: list.find((m) => m.symbol === l.key)?.label ?? l.key, values: l.values, colour: COLOURS[i % COLOURS.length] }))}
-            fmtY={(n) => n.toFixed(0)}
-            zero={100}
-            label="Share indexes over the last 12 months, rebased to 100"
-          />
-        </>
+        <LineChart
+          dates={chart.dates}
+          lines={chart.lines.map((l, i) => ({ key: l.key, label: list.find((m) => m.symbol === l.key)?.label ?? l.key, values: l.values, colour: COLOURS[i % COLOURS.length] }))}
+          fmtY={(n) => n.toFixed(0)}
+          zero={100}
+          label={`Share indexes, rebased to 100 at the start of the period`}
+        />
       )}
+      {cp === '5y' && picked.some((s) => !(s in long)) && <p className="muted small">Loading five years…</p>}
+      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} />
       <p className="muted small">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</p>
     </section>
   );
+}
+
+/** A tile colour from a move: green up, red down, stronger with size (±3% is full). */
+export function heat(move: number | null, full = 0.03): string {
+  if (move == null || !Number.isFinite(move)) return 'var(--grid)';
+  const a = Math.min(1, Math.abs(move) / full);
+  return `color-mix(in srgb, ${move >= 0 ? 'var(--good)' : 'var(--bad)'} ${Math.round(25 + 60 * a)}%, var(--card))`;
 }
 
 /** The company table for the Companies card: one row per company, tap to open its drill-down. */
