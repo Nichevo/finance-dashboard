@@ -243,6 +243,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .alerts .bad i { background: var(--bad); }
 .alerts .warn i { background: var(--mixed); }
 .alerts .info i { background: var(--accent); }
+.alerts .good i { background: var(--good); }
 .alerts button > span, .insights button { flex-direction: column; gap: 2px; font-size: 14px; }
 .alerts .small { display: block; }
 .insights span { color: var(--text); line-height: 1.4; }

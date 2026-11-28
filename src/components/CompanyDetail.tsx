@@ -26,6 +26,8 @@ import type { Holding } from '../model/invest';
 import { averageCost, beta, buyEvents, explainMoves, trading, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
 import { comingUp, nextDividends, nextResults, upcomingNotes } from '../model/upcoming';
 import { defaultsOf } from '../model/scenario';
+import { peMemo } from '../model/shareAlerts';
+import { savePeMemo } from '../peMemo';
 
 type Load<T> = { state: 'loading' } | { state: 'done'; value: T } | { state: 'error'; message: string };
 
@@ -94,6 +96,8 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const priceH = longH ?? (today.state === 'done' ? today.value : null);
   const r = range52(priceH);
   const band = useMemo(() => peBand(longH, fin), [longH, fin]);
+  // Remember the usual P/E range so Home can say when the price moves outside it.
+  useEffect(() => { const m = peMemo(band, longH); if (m && yahooSymbol) savePeMemo(yahooSymbol, m); }, [band, longH, yahooSymbol]);
   const imputed = imputationOf(figures);
   const divs = useMemo(() => dividends(priceH, fin, nz ? imputed : null), [priceH, fin, nz, imputed]);
   const pos = useMemo(() => position(holdings, company.name, ticker), [holdings, company.name, ticker]);
