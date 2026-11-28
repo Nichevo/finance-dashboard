@@ -66,6 +66,12 @@ export function nameAndTicker(s: string): { name: string; ticker: string } {
 }
 const bare = (x: string) => x.trim().toUpperCase().replace(/\.(NZ|AX|US)$/, '');
 
+/** The Sector column of the first holdings row for a company (matched by ticker in brackets or name), or ''. */
+export function holdingSector(holdings: Holding[], name: string, ticker: string): string {
+  const n = normName(name), tk = bare(ticker);
+  return holdings.find((h) => { const x = nameAndTicker(h.name); return !!h.sector && ((tk && x.ticker && bare(x.ticker) === tk) || (n && normName(x.name) === n)); })?.sector ?? '';
+}
+
 /** Your holdings of one company across platforms, matched by ticker in brackets or by name. Null when you hold none. */
 export function position(holdings: Holding[], name: string, ticker: string): Position | null {
   const n = normName(name), tk = bare(ticker);
@@ -308,7 +314,7 @@ export function perYear(change: number, from: string, to: string): number | null
 // ── Beta, trading and your buys ───────────────────────────────────────────────
 
 /** Weekly closes (the last close of each week) as date → close. */
-function weekly(h: PriceHistory, from: string): Map<string, number> {
+export function weekly(h: PriceHistory, from: string): Map<string, number> {
   const out = new Map<string, number>();
   h.dates.forEach((d, i) => {
     if (d < from) return;

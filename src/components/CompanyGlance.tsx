@@ -7,6 +7,8 @@ import { expectDefs, impliedGrowth, pastGrowth } from '../model/glance';
 import type { PriceHistory } from '../model/price';
 import type { Upcoming } from '../model/upcoming';
 import type { Analysts } from '../model/analysts';
+import type { Step } from '../model/comove';
+import { closeness, stepText } from '../model/comove';
 import { defaultsOf, sanitise } from '../model/scenario';
 import { AssumptionControls } from './AssumptionControls';
 import { LineChart } from './LineChart';
@@ -40,10 +42,10 @@ function RangeBar({ at, label }: { at: number; label: string }) {
  * The quick read at the top of a company: last price and day move, where it sits in its 52-week range,
  * key figures, a scorecard from the checks further down, the next result or dividend, and your position.
  */
-export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt, onScore, beta, trading }: {
+export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt, onScore, beta, trading, steps = [] }: {
   r: Range52 | null; cur: string; value: Valuation | null; band: PeBand | null; divs: Dividends | null;
   next: Upcoming[]; score: ScoreRow[]; pos: Position | null; limit: number; fmt: Fmt; onScore: () => void;
-  beta?: { value: number; index: string } | null; trading?: { shares: number; value: number } | null;
+  beta?: { value: number; index: string } | null; trading?: { shares: number; value: number } | null; steps?: Step[];
 }) {
   const pe = value?.pe ?? band?.now ?? null;
   const results = next.find((u) => u.kind === 'results' || u.kind === 'annual');
@@ -79,6 +81,12 @@ export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt
             <b>{beta.value.toFixed(2)} <small className="muted">{Math.abs(beta.value) < 0.3 ? 'goes its own way' : beta.value < 0.8 ? 'steadier than the market' : beta.value > 1.2 ? 'swings more' : 'moves with it'}</small></b>
           </div>
         )}
+        {steps.length > 0 && (
+          <div className="stat" title="How closely its weekly moves have followed each line over the last 2 years (correlation, 1 = always together)">
+            <span>Moves with</span>
+            {steps.map((x) => <b key={x.label} className="moves-with">{x.label.replace(/^the /, '')} <small className="muted">{closeness(x.corr)} ({x.corr.toFixed(2)})</small></b>)}
+          </div>
+        )}
         {trading && (
           <div className="stat"><span>Traded a day (3 months)</span><b>{big(trading.value, cur)} <small className="muted">{compact(trading.shares)} shares</small></b></div>
         )}
@@ -89,6 +97,9 @@ export function Glance({ r, cur, value, band, divs, next, score, pos, limit, fmt
           </div>
         )}
       </div>
+      {steps.map((x) => stepText(x)).filter((x): x is NonNullable<typeof x> => !!x).slice(0, 1).map((x) => (
+        <p key="step" className={`step-note ${x.gap < 0 ? 'bad' : 'good'}`}>{x.text} Check the news and the key events below for why.</p>
+      ))}
       {score.length > 0 && (
         <button className="scorecard" onClick={onScore} aria-label="Scorecard: show the checks">
           {score.map((s) => (

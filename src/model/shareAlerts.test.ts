@@ -36,3 +36,13 @@ describe('Home share alerts', () => {
     expect(shareAlerts([{ name: 'A', held: true, h: year(20), pe: { ...memo, currency: 'USD' } }], '2026-11-28').map((x) => x.kind)).toEqual(['near-low']);
   });
 });
+
+describe('out-of-step alert', () => {
+  it('turns an unusual step into a Home alert', () => {
+    const s = { label: 'the NZX 50', corr: 0.8, week: null, month: { a: -0.06, b: 0.012, gap: -0.07, rank: 0.99, corr: 0.8, weeks: 50, unusual: true } };
+    const a = shareAlerts([{ name: 'Sample Health', held: true, h: null, steps: [s] }], '2026-11-28');
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ kind: 'out-of-step', tone: 'bad' });
+    expect(a[0].detail).toMatch(/^This month: down 6\.0% while the NZX 50 rose 1\.2%\. It usually moves very closely with it/);
+  });
+});

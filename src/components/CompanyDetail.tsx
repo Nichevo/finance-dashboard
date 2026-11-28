@@ -25,10 +25,13 @@ import { AnalystsSection, DividendsSection, Glance, ValuationSection } from './C
 import type { Analysts } from '../model/analysts';
 import { mergeAnalysts, sheetAnalysts } from '../model/analysts';
 import type { Holding } from '../model/invest';
-import { averageCost, beta, buyEvents, explainMoves, trading, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
+import { averageCost, beta, holdingSector, buyEvents, explainMoves, trading, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
 import { comingUp, nextDividends, nextResults, upcomingNotes } from '../model/upcoming';
 import { defaultsOf } from '../model/scenario';
 import { peMemo } from '../model/shareAlerts';
+import type { Step } from '../model/comove';
+import { basket, sectorFund, step, together } from '../model/comove';
+import { membersFor } from '../model/indexMembers';
 import { savePeMemo } from '../peMemo';
 
 type Load<T> = { state: 'loading' } | { state: 'done'; value: T } | { state: 'error'; message: string };
@@ -123,6 +126,34 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const expectedNow = sameCur && r ? impliedGrowth(r.last, lastEps, defaultsOf(expectDefs(band))) : null;
   const idx = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(homeIndex(yahooSymbol).symbol, '5y').catch(() => null) : Promise.resolve(null)), `idx:${yahooSymbol}|${tickerWaiting}`);
   const b = useMemo(() => beta(longH, idx.state === 'done' ? idx.value : null), [longH, idx]);
+  // Who it moves with: its sector (NZX 50 peers in the same sector, or the US sector fund) and its home index.
+  // Sector: from the company list, else the Sector column of a holdings row for it, else the index lists.
+  const sectorName = useMemo(() => company.sector || holdingSector(holdings, company.name, ticker), [company.sector, company.name, holdings, ticker]);
+  const peers = useMemo(() => {
+    if (!/\.NZ$/i.test(yahooSymbol)) return [];
+    const all = membersFor('^NZ50', {});
+    const sector = sectorName || all.find((m) => m.ticker === yahooSymbol.toUpperCase())?.sector || '';
+    return sector ? all.filter((m) => m.sector.toLowerCase() === sector.toLowerCase() && m.ticker !== yahooSymbol.toUpperCase()).slice(0, 6) : [];
+  }, [yahooSymbol, sectorName]);
+  const fund = /\.(NZ|AX)$/i.test(yahooSymbol) ? '' : sectorFund(sectorName);
+  const sectorLine = useLoad<{ label: string; h: PriceHistory } | null>(async () => {
+    if (tickerWaiting || !yahooSymbol) return null;
+    if (peers.length >= 2) {
+      const hs = await Promise.all(peers.map((m) => priceHistory(m.ticker, '1y').catch(() => null)));
+      const h = basket(hs);
+      return h ? { label: `NZ ${peers[0].sector.toLowerCase()} shares`, h } : null;
+    }
+    if (fund) { const h = await priceHistory(fund, '5y').catch(() => null); return h ? { label: `US ${sectorName.toLowerCase() || 'sector'} shares`, h } : null; }
+    return null;
+  }, `sectorline:${yahooSymbol}|${peers.map((m) => m.ticker).join(',')}|${fund}|${tickerWaiting}`);
+  const steps = useMemo(() => {
+    const out: Step[] = [];
+    const sl = sectorLine.state === 'done' ? sectorLine.value : null;
+    if (sl) { const s = step(sl.label, together(longH, sl.h, 2)); if (s) out.push(s); }
+    const ih = idx.state === 'done' ? idx.value : null;
+    if (ih) { const s = step(`the ${homeIndex(yahooSymbol).label}`, together(longH, ih, 2)); if (s) out.push(s); }
+    return out;
+  }, [sectorLine, idx, longH, yahooSymbol]);
   const trade = useMemo(() => trading(longH), [longH]);
   const score = useMemo(() => scorecard(fin ? companyChecks(fin) : [], valueChecks(band, expectedNow, pastGrowth(fin, 'eps'))), [fin, band, expectedNow]);
   const toChecks = () => document.getElementById('company-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -138,7 +169,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
         {company.note ? ` · ${company.note}` : ''}
         {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
-      <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} beta={b ? { value: b.beta, index: homeIndex(yahooSymbol).label } : null} trading={trade} />
+      <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} beta={b ? { value: b.beta, index: homeIndex(yahooSymbol).label } : null} trading={trade} steps={steps} />
 
       <h3>What they do</h3>
       {wiki.state === 'loading' && <p className="muted small">Loading…</p>}
