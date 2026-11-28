@@ -137,6 +137,8 @@ These are the same whoever writes the notes.
      Add the half-year results too, with Period `HY2026` for the six months, so the app can show
      first and second halves (it works out the second half from the full year). Put amounts in
      `NZD m` / `AUD m` (or the report's currency) and EPS and dividends in `cents` or the currency.
+   - For NZX companies, an `Imputation` row (blank Group, Unit `%`) with how much of the latest
+     dividend was imputed, e.g. `100` for fully imputed. The app uses it for the gross dividend yield.
 4. Every row gets a `Source` link and `Written by`. State facts from the source; mark opinions
    as such. Don't recommend buying or selling.
 5. Append rows; don't change or delete rows someone else wrote.

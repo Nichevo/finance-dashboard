@@ -8,6 +8,7 @@ import { readTable, readTopCompanies } from '../model/portfolio';
 import type { ResearchCompany } from '../model/watchlist';
 import { researchCompanies } from '../model/watchlist';
 import { CompanyDetail } from './CompanyDetail';
+import { limitDefaults } from '../model/holdings';
 import { MovesTable, companyRows } from './Markets';
 import { ComingUp } from './ComingUp';
 
@@ -38,7 +39,7 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
         openKey={open}
       />
       <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />
-      {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} fmt={fmt} onClose={() => setOpen(null)} />}
+      {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} holdings={holdings} limit={limitDefaults(cfg).limit_company} fmt={fmt} onClose={() => setOpen(null)} />}
       <p className="muted small">
         You choose these in the sheet: the top {list.filter((c) => c.group === 'top').length} from the top-companies tab (setting <code>company_top_count</code>),
         a <code>watchlist</code> tab (Company, Ticker, Note, Follow), and shares on the platforms in <code>company_platforms</code>. Leave any out with <code>company_skip</code>.

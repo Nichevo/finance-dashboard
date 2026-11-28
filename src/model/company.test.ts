@@ -140,7 +140,7 @@ describe('which companies get the drill-down', () => {
     const list = researchCompanies(readTopCompanies(readTable(data.datasets.topcos)), data.datasets.watchlist, readHoldings(data.datasets.holdings), data.config);
     expect(list.filter((c) => c.group === 'top')).toHaveLength(5);
     // Chipmaker A is in the top list already, so the watchlist only adds the robot maker.
-    expect(list.filter((c) => c.group === 'watch').map((c) => c.name)).toEqual(['Robot maker H']);
+    expect(list.filter((c) => c.group === 'watch').map((c) => c.name)).toEqual(['Robot maker H', 'Sample Health']);
     expect(list.find((c) => c.name === 'Robot maker H')?.follow).toBe(true);
     expect(list.find((c) => c.name === 'Chipmaker A')?.follow).toBe(false);
     expect(list.filter((c) => c.group === 'top' && c.name !== 'Chipmaker A').every((c) => c.follow)).toBe(true);

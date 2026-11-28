@@ -21,6 +21,11 @@ import { CompanyCompare } from './CompanyCompare';
 import { CompanyForecast, CompanyNotes, EventList, chartMarkers, useEventFilter } from './CompanyInsights';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
+import { DividendsSection, Glance, ValuationSection } from './CompanyGlance';
+import type { Holding } from '../model/invest';
+import { averageCost, dividends, expectDefs, homeIndex, impliedGrowth, imputationOf, pastGrowth, peBand, perYear, position, range52, rebaseOn, scorecard, totalReturn, valueChecks } from '../model/glance';
+import { comingUp, nextDividends, nextResults, upcomingNotes } from '../model/upcoming';
+import { defaultsOf } from '../model/scenario';
 
 type Load<T> = { state: 'loading' } | { state: 'done'; value: T } | { state: 'error'; message: string };
 
@@ -47,7 +52,7 @@ function big(n: number | undefined, cur: string): string {
 const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 
 /** Deeper information on one of the biggest company exposures. */
-export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; fmt: Fmt; onClose: () => void }) {
+export function CompanyDetail({ company, notes = [], figures = [], holdings = [], limit = 0.1, fmt, onClose }: { company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void }) {
   // The SEC covers US-listed companies; NZX, ASX and other listings get their figures from Yahoo Finance.
   const outsideSec = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '') || /\.(NZ|AX)$/i.test(company.ticker);
   const sec = useLoad<SecCompany | null>(() => (outsideSec ? Promise.resolve(null) : secCompany(company.name, company.ticker)), `${company.name}|${company.ticker}`);
@@ -83,6 +88,32 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
   const today = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(yahooSymbol, '1y') : Promise.resolve(null)), `today:${yahooSymbol}|${tickerWaiting}`);
   const lastPrice = today.state === 'done' && today.value?.closes.length ? today.value.closes[today.value.closes.length - 1] : null;
   const events: CompanyEvent[] = [...(sec.state === 'done' && sec.value ? secEvents(sec.value.profile) : []), ...noteEvents(notes)];
+  // The quick read, valuation and dividends use ten years of prices (cached, shared with the chart's 10-year view).
+  const long = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(yahooSymbol, '10y').catch(() => null) : Promise.resolve(null)), `long:${yahooSymbol}|${tickerWaiting}`);
+  const longH = long.state === 'done' ? long.value : null;
+  const priceH = longH ?? (today.state === 'done' ? today.value : null);
+  const r = range52(priceH);
+  const band = useMemo(() => peBand(longH, fin), [longH, fin]);
+  const imputed = imputationOf(figures);
+  const divs = useMemo(() => dividends(priceH, fin, nz ? imputed : null), [priceH, fin, nz, imputed]);
+  const pos = useMemo(() => position(holdings, company.name, ticker), [holdings, company.name, ticker]);
+  const avg = averageCost(pos, r?.last ?? null);
+  const fxToYours = pos?.units && r ? pos.value / pos.units / r.last : null;
+  const nowIso = new Date().toISOString().slice(0, 10);
+  const next = useMemo(() => {
+    const items = [...upcomingNotes(notes, nowIso), ...nextDividends(priceH?.dividends, nowIso, priceH?.currency ?? '')];
+    const p = sec.state === 'done' && sec.value ? sec.value.profile : null;
+    if (p) {
+      const res = nextResults(p.announcements.filter((a) => a.items?.includes('2.02')).map((a) => a.filed), nowIso);
+      if (res) items.push(res);
+    }
+    return comingUp(items, nowIso, 200);
+  }, [notes, priceH, sec, nowIso]);
+  const sameCur = !!fin && !!priceH && (!priceH.currency || priceH.currency === fin.currency);
+  const lastEps = fin ? [...fin.years].reverse().find((y) => y.eps != null && Number.isFinite(y.eps))?.eps ?? null : null;
+  const expectedNow = sameCur && r ? impliedGrowth(r.last, lastEps, defaultsOf(expectDefs(band))) : null;
+  const score = useMemo(() => scorecard(fin ? companyChecks(fin) : [], valueChecks(band, expectedNow, pastGrowth(fin, 'eps'))), [fin, band, expectedNow]);
+  const toChecks = () => document.getElementById('company-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   return (
     <section className="card company" id="company-detail">
@@ -95,6 +126,7 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
         {company.note ? ` · ${company.note}` : ''}
         {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
+      <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} />
 
       <h3>What they do</h3>
       {wiki.state === 'loading' && <p className="muted small">Loading…</p>}
@@ -109,7 +141,9 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
 
       <CompanyNotes notes={notes} follow={!!company.follow} />
 
-      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={events} />
+      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={events} avgCost={avg} />
+
+      <ValuationSection band={band} fin={fin} price={r?.last ?? null} priceCurrency={priceH?.currency ?? ''} />
 
       <h3>Revenue and profit over time</h3>
       {(sec.state === 'loading' || (!secFigures && sec.state === 'done' && (tickerWaiting || (needYahoo && yahoo.state === 'loading')))) && <p className="muted small">Loading figures…</p>}
@@ -128,6 +162,7 @@ export function CompanyDetail({ company, notes = [], figures = [], fmt, onClose 
             value={value.state === 'done' ? value.value : null}
             history={today.state === 'done' ? today.value : null}
           />
+          <DividendsSection divs={divs} h={priceH} next={next} units={pos?.units ?? null} fxToYours={fxToYours} imputedKnown={imputed != null} nz={nz} fmt={fmt} />
           <Checks fin={fin} />
         </>
       )}
@@ -322,7 +357,7 @@ function Checks({ fin }: { fin: Financials }) {
           </ul>
         </>
       )}
-      <h3>Checks</h3>
+      <h3 id="company-checks">Checks</h3>
       <div className="check-areas">
         {AREAS.map(([area, label]) => {
           const cs = list.filter((x) => x.area === area);
@@ -349,14 +384,22 @@ function Checks({ fin }: { fin: Financials }) {
 }
 
 const RANGES = ['1y', '5y', '10y'] as const;
+const WORLD = { symbol: 'URTH', label: 'MSCI World' };
 type Range = typeof RANGES[number];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
-const price = (n: number, cur: string) => `${cur === 'USD' ? '$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
+const price = (n: number, cur: string) => `${cur === 'USD' || cur === 'NZD' ? '$' : cur === 'AUD' ? 'A$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 
 /** Share price over 1, 5 or 10 years, with the change, yearly growth and distance from the high. */
-function SharePrice({ symbol, waiting, guessed, events }: { symbol: string; waiting: boolean; guessed: boolean; events: CompanyEvent[] }) {
+function SharePrice({ symbol, waiting, guessed, events, avgCost }: { symbol: string; waiting: boolean; guessed: boolean; events: CompanyEvent[]; avgCost: number | null }) {
   const [range, setRange] = useState<Range>('5y');
+  const home = homeIndex(symbol);
+  const [vsHome, setVsHome] = useState(false);
+  const [vsWorld, setVsWorld] = useState(false);
+  const [tr, setTr] = useState(false);
+  const [showCost, setShowCost] = useState(true);
+  const homeH = useLoad<PriceHistory | null>(() => (vsHome && symbol ? priceHistory(home.symbol, range).catch(() => null) : Promise.resolve(null)), `${home.symbol}|${range}|${vsHome}`);
+  const worldH = useLoad<PriceHistory | null>(() => (vsWorld && symbol ? priceHistory(WORLD.symbol, range).catch(() => null) : Promise.resolve(null)), `${WORLD.symbol}|${range}|${vsWorld}`);
   const [flash, setFlash] = useState<number | null>(null);
   const h = useLoad<PriceHistory | null>(() => (symbol ? priceHistory(symbol, range) : Promise.resolve(null)), `${symbol}|${range}`);
   const hist = h.state === 'done' ? h.value : null;
@@ -394,22 +437,59 @@ function SharePrice({ symbol, waiting, guessed, events }: { symbol: string; wait
       {h.state === 'done' && !st && <p className="muted small">No prices found for {symbol}. Check the ticker (add .NZ for the NZX or .AX for the ASX).</p>}
       {h.state === 'done' && h.value && st && (
         <>
-          <div className="tiles">
-            <Tile label={`Price ${st.lastDate}`} value={price(st.last, cur)} sub={symbol} />
-            <Tile label={`Change over ${range === '1y' ? '1 year' : range === '5y' ? '5 years' : '10 years'}`} value={pct(st.change)} sub={st.yearly != null ? `${pct(st.yearly)} a year` : undefined} tone={st.change >= 0 ? 'good' : 'bad'} />
-            <Tile label="Below its high" value={pct(st.fromHigh)} sub={`high ${price(st.high, cur)}, low ${price(st.low, cur)}`} tone={st.fromHigh < -0.2 ? 'bad' : undefined} />
+          <div className="chips" role="group" aria-label="Compare and show">
+            <button className={`chip${vsHome ? ' on' : ''}`} aria-pressed={vsHome} onClick={() => setVsHome(!vsHome)}>vs {home.label}</button>
+            <button className={`chip${vsWorld ? ' on' : ''}`} aria-pressed={vsWorld} onClick={() => setVsWorld(!vsWorld)}>vs {WORLD.label}</button>
+            {!!h.value.dividends?.length && <button className={`chip${tr ? ' on' : ''}`} aria-pressed={tr} onClick={() => setTr(!tr)}>With dividends</button>}
+            {avgCost != null && <button className={`chip${showCost ? ' on' : ''}`} aria-pressed={showCost} onClick={() => setShowCost(!showCost)}>My average cost</button>}
           </div>
-          <LineChart
-            dates={h.value.dates}
-            lines={[{ key: 'px', label: 'Price', values: h.value.closes, colour: 'var(--accent)', bold: true }]}
-            fmtY={(n) => price(n, cur)}
-            height={200}
-            xFormat={monthYear}
-            {...(range === '1y' ? { xEvery: Math.max(1, Math.ceil(h.value.dates.length / 4)), xTick: (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` } : {})}
-            label={`Share price of ${symbol}`}
-            markers={chartMarkers(markers)}
-            onMarker={tapMarker}
-          />
+          {(() => {
+            const hv = h.value;
+            const dates = hv.dates;
+            const own = tr ? totalReturn(hv) : hv.closes;
+            const others = [
+              ...(vsHome && homeH.state === 'done' && homeH.value ? [{ key: 'home', label: home.label, h: homeH.value, colour: 'var(--want)' }] : []),
+              ...(vsWorld && worldH.state === 'done' && worldH.value ? [{ key: 'world', label: WORLD.label, h: worldH.value, colour: 'var(--mixed)' }] : []),
+            ];
+            const rebased = others.length > 0 || tr;
+            const [ownR, ...othersR] = rebased ? rebaseOn(dates, [{ dates, values: own }, ...others.map((o) => ({ dates: o.h.dates, values: o.h.closes }))]) : [own];
+            const ownChange = own[own.length - 1] / own[0] - 1;
+            const costLine = avgCost != null && showCost ? (rebased ? (avgCost / hv.closes[0]) * 100 : avgCost) : null;
+            const loadingIdx = (vsHome && homeH.state === 'loading') || (vsWorld && worldH.state === 'loading');
+            return (
+              <>
+                <div className="tiles">
+                  <Tile label={`Price ${st.lastDate}`} value={price(st.last, cur)} sub={symbol} />
+                  <Tile label={`${tr ? 'Return with dividends' : 'Change'} over ${range === '1y' ? '1 year' : range === '5y' ? '5 years' : '10 years'}`} value={pct(ownChange)} sub={perYear(ownChange, dates[0], st.lastDate) != null ? `${pct(perYear(ownChange, dates[0], st.lastDate))} a year` : undefined} tone={ownChange >= 0 ? 'good' : 'bad'} />
+                  {others.map((o, i) => {
+                    const v = othersR[i].filter(Number.isFinite);
+                    const ch = v.length > 1 ? v[v.length - 1] / v[0] - 1 : NaN;
+                    return <Tile key={o.key} label={`${o.label}, same time`} value={pct(ch)} sub={perYear(ch, dates[0], st.lastDate) != null ? `${pct(perYear(ch, dates[0], st.lastDate))} a year` : undefined} tone={ch >= 0 ? 'good' : 'bad'} />;
+                  })}
+                  {!others.length && <Tile label="Below its high" value={pct(st.fromHigh)} sub={`high ${price(st.high, cur)}, low ${price(st.low, cur)}`} tone={st.fromHigh < -0.2 ? 'bad' : undefined} />}
+                </div>
+                {loadingIdx && <p className="muted small">Loading the index…</p>}
+                <LineChart
+                  dates={dates}
+                  lines={[
+                    { key: 'px', label: rebased ? symbol : 'Price', values: ownR, colour: 'var(--accent)', bold: true },
+                    ...others.map((o, i) => ({ key: o.key, label: o.label, values: othersR[i], colour: o.colour })),
+                    ...(costLine != null ? [{ key: 'cost', label: 'Your average cost', values: dates.map(() => costLine), colour: 'var(--muted)', dashed: true }] : []),
+                  ]}
+                  fmtY={(n) => (rebased ? n.toFixed(0) : price(n, cur))}
+                  height={200}
+                  zero={rebased ? 100 : undefined}
+                  xFormat={monthYear}
+                  {...(range === '1y' ? { xEvery: Math.max(1, Math.ceil(dates.length / 4)), xTick: (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(2, 4)}` } : {})}
+                  label={`Share price of ${symbol}${rebased ? ', start = 100' : ''}`}
+                  markers={chartMarkers(markers)}
+                  onMarker={tapMarker}
+                />
+                {rebased && <p className="muted small">All lines start at 100.{tr ? ' The share line adds dividends back in as if reinvested.' : ''}{others.length ? ' Indexes are as published: the NZX 50 includes dividends, most others are price only.' : ''}</p>}
+                {costLine != null && <p className="muted small">Your average cost is what you paid per share in NZD, converted at today's exchange rate.</p>}
+              </>
+            );
+          })()}
           <h4>Key events</h4>
           {chips}
           <EventList markers={markers} flash={flash} />

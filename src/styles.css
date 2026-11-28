@@ -405,3 +405,44 @@ button.more-link { background: none; border: none; color: var(--accent); font-we
 .dbar .down { background: var(--bad); }
 @media (max-width: 599px) { .drivers-table .sub { display: block; font-size: 11px; } .drivers { padding: 10px 8px; } }
 .plain-list { list-style: none; padding: 0; margin: 0; }
+
+/* Company at a glance, valuation and dividends */
+.glance { display: grid; gap: 10px; margin: 8px 0 4px; }
+.glance-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.glance-last { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.range-bar { position: relative; height: 6px; border-radius: 6px; background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 35%, var(--grid)), var(--grid), color-mix(in srgb, var(--good) 35%, var(--grid))); margin-top: 6px; }
+.range-mark { position: absolute; top: -5px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text); }
+.range-ends { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
+.glance-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 6px 0; }
+@media (min-width: 700px) { .glance-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.glance-stats .stat { border: 1px solid var(--grid); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.glance-stats .stat span { font-size: 12px; color: var(--muted); }
+.glance-stats .stat b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.glance-stats .stat b small { font-size: 11px; font-weight: 500; }
+button.scorecard { all: unset; box-sizing: border-box; display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--grid); border-radius: 12px; cursor: pointer; }
+button.scorecard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.score-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) 34px; gap: 8px; align-items: center; font-size: 13px; }
+.score-bars { display: flex; gap: 3px; }
+.score-bars i { flex: 1; height: 8px; border-radius: 3px; background: var(--grid); }
+.score-bars i.on { background: var(--accent); }
+.position { border: 1px solid var(--grid); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; }
+.position-head, .position-value { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.position .glance-last { font-size: 20px; }
+.position p { margin: 0; }
+.gauge { height: 10px; border-radius: 6px; background: var(--grid); overflow: hidden; }
+.gauge span { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+.gauge.over span { background: var(--bad); }
+.hbars { display: grid; gap: 6px; margin: 6px 0 10px; }
+.hbar { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) 52px; gap: 8px; align-items: center; font-size: 13px; }
+.hbar b { text-align: right; font-variant-numeric: tabular-nums; }
+.hbar-track { height: 12px; }
+.hbar-track i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.hbar-track i.past { background: var(--need); }
+.hbar-track i.rev { background: var(--mixed); }
+.div-bars { display: flex; align-items: flex-end; gap: 6px; height: 130px; margin: 8px 0 4px; }
+.div-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 4px; min-width: 0; }
+.div-col > span { font-size: 11px; color: var(--muted); text-align: center; }
+.div-stack { display: flex; flex-direction: column-reverse; gap: 1px; min-height: 2px; }
+.div-stack i { display: block; border-radius: 2px; background: var(--accent); min-height: 1px; }
+.div-stack i.p1 { background: var(--mixed); }
+.div-table td, .div-table th { font-variant-numeric: tabular-nums; }
