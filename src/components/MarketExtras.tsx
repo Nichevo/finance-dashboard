@@ -12,6 +12,10 @@ import type { Kind, MoodInfo } from '../model/marketView';
 import { US_RATES, US_SECTORS, biggestMoves, currencyEffect, moveQuery, pickHeadline, moveSplit, movers, proxySymbol, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
 import type { PriceHistory } from '../model/price';
 import { pairsOutOfStep, step, stepText, together } from '../model/comove';
+import type { CompanyNote } from '../model/events';
+import type { Sector } from '../model/sectors';
+import { canonicalSector } from '../model/sectors';
+import { LeadersTable, ReactsTable, SectorPanel, YourSectorsTable } from './SectorView';
 import { nice, p1 } from './investUi';
 
 type Row = Market & { kind: Kind; moves: MarketMoves | null };
@@ -66,8 +70,8 @@ function useHists(symbols: string[], on: boolean): Record<string, PriceHistory |
 }
 
 /** A card folded on phones and open on wider screens; its contents load when it opens. */
-function Fold({ title, children, onOpen }: { title: string; children: (open: boolean) => ReactNode; onOpen?: () => void }) {
-  const [open, setOpen] = useState(wide);
+function Fold({ title, children, onOpen, startClosed }: { title: string; children: (open: boolean) => ReactNode; onOpen?: () => void; startClosed?: boolean }) {
+  const [open, setOpen] = useState(() => !startClosed && wide());
   return (
     <details className="extra-card" open={open} onToggle={(e) => { const o = (e.target as HTMLDetailsElement).open; setOpen(o); if (o) onOpen?.(); }}>
       <summary>{title}</summary>
@@ -88,10 +92,18 @@ function SpanSwitch({ span, set }: { span: Span; set: (s: Span) => void }) {
 const cls = (x: number | null | undefined) => (x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : '');
 
 /** Below the market table: your currency effect, key dates, NZX 50 movers, US sectors, rates and mood. */
-export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
+export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = [] }: {
   cfg: AppConfig; hs: Record<string, PriceHistory | null>; rows: Row[]; fx: Record<string, MarketMoves | null>;
-  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null;
+  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null; notes?: CompanyNote[];
 }) {
+  const [pick, setPick] = useState<Sector | null>(null);
+  const [reactsOn, setReactsOn] = useState(false);
+  const [leadersOn, setLeadersOn] = useState(wide);
+  const open = (s: Sector | null) => {
+    if (!s) return;
+    setPick(s); setSectorsOn(true);
+    setTimeout(() => { try { document.getElementById('sector-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* old browsers */ } }, 50);
+  };
   const [span, setSpan] = useState<Span>('day');
   const [moversOn, setMoversOn] = useState(wide);
   const [sectorsOn, setSectorsOn] = useState(wide);
@@ -127,7 +139,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
   const maxSector = Math.max(0.005, ...sectors.map((s) => Math.abs(s.move ?? 0)));
   const days = span === 'day' ? 3 : 8;
   // Sectors out of step: with the S&P 500, and pairs that usually move together but split.
-  const sectorHists = useHists([...US_SECTORS.map((x) => x.symbol), '^GSPC'], sectorsOn);
+  const sectorHists = useHists([...US_SECTORS.map((x) => x.symbol), '^GSPC'], sectorsOn || leadersOn || !!pick);
   const offIndex = useMemo(() => {
     const m: Record<string, string> = {};
     if (!sectorHists) return m;
@@ -144,6 +156,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
       <h3>More on the markets</h3>
       <SpanSwitch span={span} set={setSpan} />
       <div className="extras-grid">
+        {pick && fmt && <div id="sector-panel" className="sector-panel-wrap"><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)} /></div>}
         {fmt && split.covered > 0 && (
           <Fold title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
             {() => (
@@ -199,8 +212,8 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
             {(o) => (!o ? null : !memberMoves ? <p className="muted small">Loading {nzx.length} companies…</p> : (
               <table className="moves">
                 <tbody>
-                  {nzxMoves.up.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small><Headline item={moverNews[m.ticker]} /></th><td className="num good">{p1(m.move, true)}</td></tr>)}
-                  {nzxMoves.down.map((m) => <tr key={m.ticker}><th scope="row">{m.name}<small className="muted"> {m.sector}</small><Headline item={moverNews[m.ticker]} /></th><td className="num bad">{p1(m.move, true)}</td></tr>)}
+                  {nzxMoves.up.map((m) => <tr key={m.ticker}><th scope="row">{m.name} <button className="linkish muted small" onClick={() => open(canonicalSector(m.sector))}>{m.sector}</button><Headline item={moverNews[m.ticker]} /></th><td className="num good">{p1(m.move, true)}</td></tr>)}
+                  {nzxMoves.down.map((m) => <tr key={m.ticker}><th scope="row">{m.name} <button className="linkish muted small" onClick={() => open(canonicalSector(m.sector))}>{m.sector}</button><Headline item={moverNews[m.ticker]} /></th><td className="num bad">{p1(m.move, true)}</td></tr>)}
                   {!nzxMoves.up.length && !nzxMoves.down.length && <tr><td className="muted small">No moves found.</td></tr>}
                 </tbody>
               </table>
@@ -213,7 +226,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
               <div className="sector-bars">
                 {sectors.map((s) => (
                   <div key={s.symbol} className="sector-bar">
-                    <span>{s.label}{offIndex[s.symbol] && <small className="step-tag" title={offIndex[s.symbol]}> out of step</small>}</span>
+                    <span><button className="linkish" onClick={() => open(canonicalSector(s.label))}>{s.label}</button>{offIndex[s.symbol] && <small className="step-tag" title={offIndex[s.symbol]}> out of step</small>}</span>
                     <span className="sector-track" aria-hidden="true">
                       {s.move != null && <i className={s.move >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(s.move) / maxSector) * 50}%` }} />}
                     </span>
@@ -228,10 +241,21 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix }: {
                   {splitPairs.map((p) => <li key={p.a + p.b}>{p.text}</li>)}
                 </ul>
               )}
-              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). "Out of step" compares the latest week and month with the last year: a sector that usually follows the market, or a pair that usually moves together, splitting by more than almost every past week or month. Headlines are the latest news search for the biggest movers: a likely reason, not a certain one.</p>
+              <p className="muted small">The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). "Out of step" compares the latest week and month with the last year: a sector that usually follows the market, or a pair that usually moves together, splitting by more than almost every past week or month. Headlines are the latest news search for the biggest movers: a likely reason, not a certain one. Tap a sector for what drives it, how it's done and your money in it.</p>
             </>
           ))}
         </Fold>
+        <Fold title="Sector leaders and laggards" onOpen={() => setLeadersOn(true)}>
+          {(o) => (o ? <LeadersTable hs={sectorHists} onPick={open} /> : null)}
+        </Fold>
+        <Fold title="What sectors react to" onOpen={() => setReactsOn(true)} startClosed>
+          {(o) => <ReactsTable on={o && reactsOn} onPick={open} />}
+        </Fold>
+        {fmt && holdings.length > 0 && (
+          <Fold title="Your sectors against the market">
+            {() => <YourSectorsTable holdings={holdings} cfg={cfg} fmt={fmt} onPick={open} />}
+          </Fold>
+        )}
         <Fold title="Rates and mood" onOpen={() => setRatesOn(true)}>
           {() => (
             <>

@@ -21,6 +21,7 @@ import { CHART_PERIODS, KINDS, kindOf, marketSummary, movesInNzd, nearHighs, nzd
 import type { Holding } from '../model/invest';
 import type { Fmt } from '../format';
 import { MarketExtras } from './MarketExtras';
+import { readCompanyNotes } from '../model/events';
 import { COLOURS, nice, p1, pts } from './investUi';
 
 type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null; symbol: string } | { state: 'error'; message: string };
@@ -255,7 +256,8 @@ function OpenNow({ statuses, now }: { statuses: (MarketStatus | undefined)[]; no
 }
 
 /** Market update: a written summary, regions, the main share indexes, the dollar, rates and more, from the `market_indexes` setting. */
-export function Markets({ cfg, holdings = [], fmt }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt }) {
+export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt; notes?: string[][] }) {
+  const companyNotes = useMemo(() => readCompanyNotes(notes), [notes]);
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
   const chartable = list.filter((m) => !m.noChart);
@@ -387,7 +389,7 @@ export function Markets({ cfg, holdings = [], fmt }: { cfg: AppConfig; holdings?
         />
       )}
       {cp === '5y' && picked.some((s) => !(s in long)) && <p className="muted small">Loading five years…</p>}
-      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} />
+      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} notes={companyNotes} />
       <p className="muted small">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</p>
     </section>
   );
