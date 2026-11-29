@@ -154,7 +154,7 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
       {view === 'companies' && (
         <>
           <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
-          <Markets cfg={cfg} holdings={holdings} fmt={fmt} />
+          <Markets cfg={cfg} holdings={holdings} fmt={fmt} notes={ds.companynotes} />
           <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} />
         </>
       )}

@@ -43,7 +43,7 @@ Headers (found by name, any order):
 | `Company` | The company's name, as in the watchlist. |
 | `Ticker` | Optional; matches with or without `.NZ` / `.AX`. |
 | `Date` | When it was published or happened (`2025-08-27`, `27/08/2025` or `27 Aug 2025`). |
-| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), `Capex` (a major capital project: a new factory, data centre, network build or acquisition of assets, with its cost and timing), `Event`, or `Upcoming` (an announced date still ahead: results, a dividend's ex-date, the annual meeting; Headline e.g. `Half-year result`, `Final dividend 12c (ex-date)`). |
+| `Kind` | `Summary`, `Change`, `Outlook` (also guidance or forecasts the company gives), `Risk`, `View` (other people's analysis), `People` (a new chief executive, finance chief or chair, or other senior management change), `Peer` (a comparison company: Headline = its name and ticker, e.g. `Example Co (EXC)`, Detail = why it's comparable), `Capex` (a major capital project: a new factory, data centre, network build or acquisition of assets, with its cost and timing), `Event`, `Sector` (a short outlook for a whole sector: Company = the sector's name, e.g. `Utilities`, shown at the top of that sector's panel in Market update), or `Upcoming` (an announced date still ahead: results, a dividend's ex-date, the annual meeting; Headline e.g. `Half-year result`, `Final dividend 12c (ex-date)`). |
 | `Headline` | One short sentence. |
 | `Detail` | One to three sentences, with figures where they help. |
 | `Source` | A link to where it came from (the report, the announcement, the article). |
@@ -150,6 +150,11 @@ These are the same whoever writes the notes.
    - Where public sources give them (company research pages, NZX/ASX market news), `Price target`
      rows (Low / Average / High / Analysts) each run, and an `EPS forecast` row before each result.
      Skip them when no public source has them; never guess.
+   - Once a month, one `Sector` row for each of the 11 sectors (Company = `Information technology`,
+     `Communication services`, `Consumer discretionary`, `Consumer staples`, `Financials`,
+     `Industrials`, `Health care`, `Energy`, `Materials`, `Real estate`, `Utilities`): Headline =
+     the main thing moving it now, Detail = two sentences on what is driving it and what to watch
+     (rates, prices, demand, regulation), from public market commentary. Date = the run date.
 4. Every row gets a `Source` link and `Written by`. State facts from the source; mark opinions
    as such. Don't recommend buying or selling.
 5. Append rows; don't change or delete rows someone else wrote.

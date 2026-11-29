@@ -91,6 +91,7 @@ Key and Value.
 | `members:SYMBOL` | Market update → tap an index → "What moved it": the index's members to break its move down by sector and company, e.g. key `members:^NZ50`, value `Example Co (EXC.NZ, Health care); Other Co (OTH.NZ, Utilities)` with Yahoo Finance tickers | Built-in lists of the ~20–30 largest members for each default share index except emerging markets |
 | `move_alert` | Home alerts: flag a followed company whose share price moved more than this in a week (up or down) | 10% |
 | `share_alerts` | Home "Shares worth a look": a followed company whose P/E is outside its usual range (once its page has been opened on this device), near its 52-week low, or (held shares) going ex-dividend in the next two weeks. `none` hides it | on |
+| `sector_weights:^NZ50`, `sector_weights:URTH`, `sector_weights:^GSPC` | Sector weights of the NZX 50, MSCI World and S&P 500 used by Market update → Your sectors against the market and the sector panels, e.g. `Health care 26; Utilities 20; Industrials 20`. Built-in approximate weights (late 2025) are used otherwise | built in |
 | `market_dates` | Investments → Companies → Market update → Coming up: key dates, `YYYY-MM-DD What` separated by `;`, e.g. `2026-12-10 Fed rate decision; 2027-01-21 NZ CPI`. Dates in the next 30 days are shown | none |
 | `ocr`, `ocr_next` | Market update → Rates and mood: the RBNZ official cash rate (e.g. `2.25`) and the date of its next decision (`YYYY-MM-DD`). Yahoo doesn't carry them | none |
 
