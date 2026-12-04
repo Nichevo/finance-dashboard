@@ -155,6 +155,17 @@ These are the same whoever writes the notes.
      `Industrials`, `Health care`, `Energy`, `Materials`, `Real estate`, `Utilities`): Headline =
      the main thing moving it now, Detail = two sentences on what is driving it and what to watch
      (rates, prices, demand, regulation), from public market commentary. Date = the run date.
+   - Rows with Company `Economy` (no ticker), for Market update:
+     - `Upcoming` rows for the next two months of NZ and Australian releases the app doesn't have
+       built in: Stats NZ CPI, GDP and labour market (unemployment), REINZ house prices, ABS CPI,
+       GDP and jobs. Headline e.g. `NZ CPI (Dec quarter)`, `NZ GDP (Sep quarter)`, `Australian CPI`.
+       Use the publisher's own release calendar as the Source; skip dates already in the tab.
+     - A `Dairy auction` row for each Global Dairy Trade event since the last run: Date = the
+       auction date, Headline = the GDT price index change, e.g. `+1.5%`.
+     - A `Mortgage rates` row once a month: Headline = the main banks' typical advertised rates,
+       e.g. `Floating 6.1; 1 year 4.9; 2 years 5.0` (from a public comparison page).
+     - An `OCR track` row after each RBNZ Monetary Policy Statement: Headline = its projected cash
+       rate by quarter, e.g. `2027-03 2.25; 2027-06 2.25; 2027-12 2.5`.
 4. Every row gets a `Source` link and `Written by`. State facts from the source; mark opinions
    as such. Don't recommend buying or selling.
 5. Append rows; don't change or delete rows someone else wrote.

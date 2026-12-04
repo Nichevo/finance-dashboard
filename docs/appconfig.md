@@ -92,8 +92,13 @@ Key and Value.
 | `move_alert` | Home alerts: flag a followed company whose share price moved more than this in a week (up or down) | 10% |
 | `share_alerts` | Home "Shares worth a look": a followed company whose P/E is outside its usual range (once its page has been opened on this device), near its 52-week low, or (held shares) going ex-dividend in the next two weeks. `none` hides it | on |
 | `sector_weights:^NZ50`, `sector_weights:URTH`, `sector_weights:^GSPC` | Sector weights of the NZX 50, MSCI World and S&P 500 used by Market update → Your sectors against the market and the sector panels, e.g. `Health care 26; Utilities 20; Industrials 20`. Built-in approximate weights (late 2025) are used otherwise | built in |
-| `market_dates` | Investments → Companies → Market update → Coming up: key dates, `YYYY-MM-DD What` separated by `;`, e.g. `2026-12-10 Fed rate decision; 2027-01-21 NZ CPI`. Dates in the next 30 days are shown | none |
+| `market_dates` | Investments → Companies → Market update → Coming up: key dates, `YYYY-MM-DD What` separated by `;`, e.g. `2026-12-10 Fed rate decision; 2027-01-21 NZ CPI`. Shown with the built-in dates (RBNZ, RBA and US Fed decisions, US inflation and jobs reports, to February 2028) from a week back to 30 days ahead; a date typed here replaces a built-in one for the same event. Company notes rows with Company `Economy` and Kind `Upcoming` are added too | none |
 | `ocr`, `ocr_next` | Market update → Rates and mood: the RBNZ official cash rate (e.g. `2.25`) and the date of its next decision (`YYYY-MM-DD`). Yahoo doesn't carry them | none |
+| `econ_series` | Market update → NZ economy, Rates and mood, Coming up: swap the FRED series behind a figure, `key=SERIES` separated by `;`, e.g. `nz_cpi=NZLCPALTT01CTGYQ; nz_house=QNZR628BIS`. Keys: `nz_cpi`, `nz_unemp`, `nz_gdp`, `nz_house`, `nz_3m`, `nz_10y`, `us_cpi`, `us_unemp`, `us_jobs`, `us_fed`, `us_10y`. Use it if a figure shows "No figure" or an old period | built in |
+| `mortgage_rates` | Market update → Rates and mood: bank mortgage rates, e.g. `Floating 6.1; 1 year 4.9; 2 years 5.0` (no free source has them). Or Company notes rows with Company `Economy`, Kind `Mortgage rates` | none |
+| `ocr_track` | Market update → NZ economy: the RBNZ's own projected cash rate from its latest Monetary Policy Statement, `YYYY-MM rate` separated by `;`, e.g. `2027-03 2.25; 2027-12 2.5`. Or Company notes rows with Kind `OCR track` | none |
+| `gdt` | Market update → Commodities: Global Dairy Trade auctions, `YYYY-MM-DD change%` separated by `;`, e.g. `2026-12-02 +1.5; 2026-11-18 -0.8`. Or Company notes rows with Company `Economy`, Kind `Dairy auction` | none |
+| `commodities` | Market update → Commodities: the list, same format as `market_indexes` | Gold, silver, copper, oil, natural gas, wheat |
 
 ### `field`
 

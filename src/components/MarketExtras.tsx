@@ -9,14 +9,17 @@ import type { Holding } from '../model/invest';
 import type { Market, MarketMoves } from '../model/markets';
 import { marketMoves } from '../model/markets';
 import type { Kind, MoodInfo } from '../model/marketView';
-import { US_RATES, US_SECTORS, biggestMoves, currencyEffect, moveQuery, pickHeadline, moveSplit, movers, proxySymbol, readMarketDates, readOcr, upcomingDates } from '../model/marketView';
+import { US_RATES, US_SECTORS, biggestMoves, currencyEffect, moveQuery, pickHeadline, moveSplit, movers, proxySymbol, readMarketDates, readOcr } from '../model/marketView';
 import type { PriceHistory } from '../model/price';
 import { pairsOutOfStep, step, stepText, together } from '../model/comove';
 import type { CompanyNote } from '../model/events';
 import type { Sector } from '../model/sectors';
 import { canonicalSector } from '../model/sectors';
 import { LeadersTable, ReactsTable, SectorPanel, YourSectorsTable } from './SectorView';
-import { nice, p1 } from './investUi';
+import { Commodities, EconCalendar, NzEconomy, NzRates, WorldTable, useFigures } from './EconomyView';
+import type { EconKey } from '../model/economy';
+import { econCalendar, econSettings } from '../model/economy';
+import { p1 } from './investUi';
 
 type Row = Market & { kind: Kind; moves: MarketMoves | null };
 type Span = 'day' | 'week';
@@ -130,8 +133,17 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
     return moveSplit(holdings, pm, nm);
   }, [proxies, hs, proxyMoves, fx, holdings, span]);
 
-  const dates = upcomingDates(readMarketDates(cfg.settings.market_dates), today(), 30);
   const ocr = readOcr(cfg.settings);
+  const [comingOn, setComingOn] = useState(wide);
+  const [nzOn, setNzOn] = useState(wide);
+  const [commOn, setCommOn] = useState(false);
+  const [worldOn, setWorldOn] = useState(false);
+  const calendar = useMemo(() => econCalendar({
+    marketDates: [...readMarketDates(cfg.settings.market_dates), ...(ocr.next ? [{ date: ocr.next, title: 'RBNZ cash rate decision' }] : [])], notes, today: today(),
+  }), [cfg.settings.market_dates, ocr.next, notes]);
+  const econCfg = useMemo(() => econSettings(cfg.settings, notes), [cfg.settings, notes]);
+  const calKeys = useMemo(() => [...new Set(calendar.map((d) => d.key).filter((k): k is EconKey => !!k && k !== 'ocr'))], [calendar]);
+  const calFigures = useFigures(calKeys, cfg.settings, comingOn);
   const rate = (sym: string) => (hs[sym] ? marketMoves(hs[sym]!, true) : rateMoves?.[sym] ?? null);
   const r3m = rate('^IRX'), r10 = rate('^TNX');
   const nzxMoves = movers(nzx.map((m) => ({ ...m, move: memberMoves?.[m.ticker]?.[span] ?? null })), 3);
@@ -196,16 +208,16 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
             )}
           </Fold>
         )}
-        <Fold title="Coming up">
+        <Fold title="Coming up" onOpen={() => setComingOn(true)}>
           {() => (
             <>
-              {ocr.next && <p className="small"><b>{nice(ocr.next)}</b> RBNZ official cash rate decision</p>}
-              {dates.length ? (
-                <ul className="key-dates">{dates.map((d) => <li key={d.date + d.title}><span className="muted">{nice(d.date)}</span><span>{d.title}</span></li>)}</ul>
-              ) : !ocr.next && <p className="muted small">No dates in the next 30 days.</p>}
-              <p className="muted small">From the <code>market_dates</code> setting, e.g. <code>2026-12-10 Fed rate decision; 2027-01-21 NZ CPI</code>. Your companies' results and dividends are under Coming up in the Companies card.</p>
+              <EconCalendar dates={calendar} figures={calFigures} ocr={ocr.rate} now={today()} />
+              <p className="muted small">Your companies' results and dividends are under Coming up in the Companies card.</p>
             </>
           )}
+        </Fold>
+        <Fold title="NZ economy" onOpen={() => setNzOn(true)}>
+          {() => <NzEconomy settings={econCfg} ocr={ocr.rate} on={nzOn} />}
         </Fold>
         {nzx.length > 0 && (
           <Fold title={`NZX 50 movers ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setMoversOn(true)}>
@@ -269,6 +281,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
                 </tbody>
               </table>
               {r3m && r10 && <p className="small">10-year minus 3-month: <b>{(r10.last - r3m.last).toFixed(2)} points</b> {r10.last < r3m.last ? '(upside down: often a sign of slower growth ahead)' : '(normal slope)'}.</p>}
+              <NzRates settings={econCfg} on={ratesOn} />
               {ocr.rate == null && <p className="muted small">Add settings <code>ocr</code> (e.g. 2.25) and <code>ocr_next</code> (the next decision date) for the NZ cash rate: Yahoo doesn't carry it.</p>}
               <div className="glance-stats">
                 {vix?.vix != null && (
@@ -279,6 +292,12 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
               </div>
             </>
           )}
+        </Fold>
+        <Fold title="Commodities" onOpen={() => setCommOn(true)} startClosed>
+          {() => <Commodities settings={econCfg} on={commOn} />}
+        </Fold>
+        <Fold title="Around the world" onOpen={() => setWorldOn(true)} startClosed>
+          {() => <WorldTable on={worldOn} />}
         </Fold>
       </div>
     </div>

@@ -21,9 +21,9 @@ describe('market hours', () => {
 
   it('reads local time in the exchange time zone, daylight saving included', () => {
     // 2026-11-27 21:00 UTC = Saturday 10:00 in Auckland (NZDT, UTC+13).
-    expect(localTime(at('2026-11-27T21:00:00Z'), 'Pacific/Auckland')).toEqual({ day: 6, minutes: 600 });
+    expect(localTime(at('2026-11-27T21:00:00Z'), 'Pacific/Auckland')).toEqual({ day: 6, minutes: 600, date: '2026-11-28' });
     // Friday 2026-11-27 14:30 UTC = 9:30 in New York (EST, UTC−5).
-    expect(localTime(at('2026-11-27T14:30:00Z'), 'America/New_York')).toEqual({ day: 5, minutes: 570 });
+    expect(localTime(at('2026-11-27T14:30:00Z'), 'America/New_York')).toEqual({ day: 5, minutes: 570, date: '2026-11-27' });
   });
 
   it('opens and closes on the right local times', () => {
