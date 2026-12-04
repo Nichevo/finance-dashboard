@@ -6,8 +6,9 @@ import type { AppConfig } from '../config/appConfig';
 import type { MarketMoves } from '../model/markets';
 import { CHART_DEFAULT, marketMoves, readMarkets, rebaseTogether } from '../model/markets';
 import { membersFor } from '../model/indexMembers';
-import type { MarketStatus } from '../model/marketHours';
-import { marketStatus, whenText } from '../model/marketHours';
+import type { HolidayData, MarketStatus } from '../model/marketHours';
+import { EXCHANGES, holidayCountries, marketStatus, whenText } from '../model/marketHours';
+import { publicHolidays } from '../data/econData';
 import { IndexDrivers } from './IndexDrivers';
 
 const CHART_KEY = 'fd.markets.chart';
@@ -232,11 +233,28 @@ function useNow(): Date {
   return now;
 }
 
+/** Public holidays for the exchanges of these symbols, this year and next (so the next opening is right in late December). */
+function useHolidays(symbols: string[]): HolidayData {
+  const [out, setOut] = useState<HolidayData>({});
+  const key = holidayCountries(symbols).join(',');
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const y = new Date().getFullYear();
+    const region = (c: string) => Object.values(EXCHANGES).map((e) => e.holidays).find((h) => h && 'country' in h && h.country === c) as { region?: string } | undefined;
+    Promise.all(key.split(',').map((c) => Promise.all([y, y + 1].map((yy) => publicHolidays(c, yy, region(c)?.region).catch(() => [] as string[])))
+      .then((lists) => [c, lists.flat()] as const)))
+      .then((pairs) => live && setOut(Object.fromEntries(pairs)));
+    return () => { live = false; };
+  }, [key]);
+  return out;
+}
+
 /** "Open · closes in 2h 10m" or "Closed · opens Mon 11:30 am" under a market's name. */
 function StatusLine({ s, now }: { s: MarketStatus | undefined; now: Date }) {
   if (!s) return null;
   const when = s.next ? ` · ${s.open ? 'closes' : 'opens'} ${whenText(s.next, now)}` : '';
-  return <small className={`mstat ${s.open ? 'open' : 'shut'}`} title={`${s.exchange} regular hours (public holidays not included)`}>{s.open ? 'Open' : 'Closed'}{when}</small>;
+  return <small className={`mstat ${s.open ? 'open' : 'shut'}`} title={`${s.exchange} regular hours and holidays (early closes not included)`}>{s.open ? 'Open' : s.holiday ? 'Closed for a holiday' : 'Closed'}{when}</small>;
 }
 
 /** One line on which share markets are trading now and which opens next. */
@@ -250,7 +268,7 @@ function OpenNow({ statuses, now }: { statuses: (MarketStatus | undefined)[]; no
       <span className={`dot ${open.length ? 'open' : 'shut'}`} aria-hidden="true" />
       {open.length ? <>Trading now: {open.join(', ')}.</> : <>All share markets are closed.</>}
       {next ? <> Next to open: {next.exchange} {whenText(next.next!, now)}.</> : null}
-      <small className="muted"> Regular hours; public holidays aren't included.</small>
+      <small className="muted"> Regular hours and holidays; early closes aren't included.</small>
     </p>
   );
 }
@@ -281,7 +299,8 @@ export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; ho
   const [cp, setCp] = useState<ChartPeriod>('1y');
   const [open, setOpen] = useState<string | null>(null);
   const now = useNow();
-  const statuses = useMemo(() => Object.fromEntries(list.map((m) => [m.symbol, marketStatus(m.symbol, now)])), [list, now]);
+  const holidays = useHolidays(list.map((m) => m.symbol));
+  const statuses = useMemo(() => Object.fromEntries(list.map((m) => [m.symbol, marketStatus(m.symbol, now, holidays)])), [list, now, holidays]);
   const opened = list.find((m) => m.symbol === open) ?? null;
   const openMembers = useMemo(() => (opened ? membersFor(opened.symbol, cfg.settings) : []), [opened, cfg.settings]);
   const openMoves = useMemo(() => (opened && hs[opened.symbol] ? marketMoves(hs[opened.symbol]!) : null), [opened, hs]);
