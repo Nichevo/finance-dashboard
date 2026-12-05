@@ -41,7 +41,7 @@ export function ComingUp({ list, notes, onOpen }: { list: ResearchCompany[]; not
     return () => { live = false; };
   }, [list, notes]);
   return (
-    <div id="inv-coming">
+    <div id="inv-coming" data-jump="Coming up">
       <h3>Coming up in the next 3 months</h3>
       {rows == null ? <p className="muted small">Looking for results and dividend dates…</p>
         : !rows.length ? <p className="muted small">No results or dividend dates found for the next 3 months.</p>

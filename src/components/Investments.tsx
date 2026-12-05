@@ -10,8 +10,7 @@ import {
 } from '../model/invest';
 import { LineChart } from './LineChart';
 import { COLOURS, Diverging, Tile, nice, p1, pts } from './investUi';
-import { Companies } from './Companies';
-import { Markets } from './Markets';
+import { CompaniesView } from './CompaniesView';
 import { Platforms } from './Platforms';
 import { Concentration, Currency, FundFitTable, GapHistory, HedgesPlan, IndexCheck, YearByYear } from './InvestmentsMore';
 import { formulaKeys } from '../model/formula';
@@ -38,9 +37,6 @@ const JUMPS: { id: string; view: View; label: string; show: (ds: Datasets, cfg: 
   { id: 'inv-mix', view: 'holdings', label: 'Target mix', show: (ds, cfg) => !!ds.holdings && !!cfg.settings.target_mix },
   { id: 'inv-flags', view: 'risk', label: 'Flags', show: (ds) => !!ds.holdings },
   { id: 'inv-concentration', view: 'risk', label: 'Concentration', show: (ds) => !!(ds.snapshots || ds.topcos) },
-  { id: 'inv-markets', view: 'companies', label: 'Markets', show: (_, cfg) => !/^(none|off|no)$/i.test((cfg.settings.market_indexes ?? '').trim()) },
-  { id: 'inv-companies', view: 'companies', label: 'Companies', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
-  { id: 'inv-coming', view: 'companies', label: 'Coming up', show: (ds, cfg) => !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms) },
   { id: 'inv-gaps', view: 'risk', label: 'World gaps', show: (ds) => !!ds.gaps },
   { id: 'inv-currency', view: 'currency', label: 'Currency', show: (ds, cfg) => !!(ds.holdings || cfg.settings.hedge_unhedged) },
   { id: 'inv-hedges', view: 'currency', label: 'Your hedges', show: (ds) => !!(ds.hedgeinputs || ds.hedgeplan) },
@@ -153,9 +149,7 @@ export function Investments({ data, ledger, fmt }: { data: SheetData; ledger: Le
 
       {view === 'companies' && (
         <>
-          <Jumps ds={ds} cfg={cfg} mine={!!mine} view={view} />
-          <Markets cfg={cfg} holdings={holdings} fmt={fmt} notes={ds.companynotes} />
-          <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} />
+          <CompaniesView ds={ds} cfg={cfg} holdings={holdings} fmt={fmt} />
         </>
       )}
 

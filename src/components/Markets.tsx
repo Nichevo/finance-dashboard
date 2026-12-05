@@ -22,6 +22,7 @@ import { CHART_PERIODS, KINDS, kindOf, marketSummary, movesInNzd, nearHighs, nzd
 import type { Holding } from '../model/invest';
 import type { Fmt } from '../format';
 import { MarketExtras } from './MarketExtras';
+import type { ExtrasTab } from './MarketExtras';
 import { readCompanyNotes } from '../model/events';
 import { COLOURS, nice, p1, pts } from './investUi';
 import { Help } from './Fold';
@@ -275,7 +276,7 @@ function OpenNow({ statuses, now }: { statuses: (MarketStatus | undefined)[]; no
 }
 
 /** Market update: a written summary, regions, the main share indexes, the dollar, rates and more, from the `market_indexes` setting. */
-export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt; notes?: string[][] }) {
+export function Markets({ cfg, holdings = [], fmt, notes, tab = 'markets', hideAll = false, onTab }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt; notes?: string[][]; tab?: ExtrasTab; hideAll?: boolean; onTab?: (t: ExtrasTab) => void }) {
   const companyNotes = useMemo(() => readCompanyNotes(notes), [notes]);
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
@@ -351,7 +352,8 @@ export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; ho
   const latest = Object.values(hs).map((h) => h?.dates.at(-1)).filter(Boolean).sort().at(-1);
   const fmtMove = (x: number | null) => (x == null ? '–' : p1(x, true));
   return (
-    <section className="card" id="inv-markets">
+    <>
+    <section className="card" id="inv-markets" hidden={hideAll || tab !== 'markets'} data-jump="Market update">
       <h2>Market update</h2>
       <div className="segmented sort-switch" role="group" aria-label="Period for the summary and regions">
         {PERIODS.map((p) => <button key={p.id} aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
@@ -389,7 +391,7 @@ export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; ho
         market={market}
       />
       {opened && openMembers.length > 0 && <IndexDrivers key={opened.symbol} label={opened.label} symbol={opened.symbol} members={openMembers} moves={openMoves} onClose={() => setOpen(null)} />}
-      <div className="chart-head">
+      <div className="chart-head" data-jump="Chart">
         <h3 className="small">Start = 100</h3>
         <div className="segmented sort-switch" role="group" aria-label="Chart period">
           {CHART_PERIODS.map((p) => <button key={p.id} aria-pressed={cp === p.id} onClick={() => setCp(p.id)}>{p.label}</button>)}
@@ -410,9 +412,12 @@ export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; ho
         />
       )}
       {cp === '5y' && picked.some((s) => !(s in long)) && <p className="muted small">Loading five years…</p>}
-      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} notes={companyNotes} />
       <Help label="Choosing these">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</Help>
     </section>
+    <section className="card" hidden={hideAll}>
+      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} notes={companyNotes} tab={tab} onTab={onTab} />
+    </section>
+    </>
   );
 }
 

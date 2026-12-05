@@ -32,15 +32,15 @@ export function useFolds() {
 export type Folds = ReturnType<typeof useFolds>;
 
 /** A card in the extras grid. `summary` shows under the title, open or closed; contents load when it opens. */
-export function Fold({ id, folds, title, summary, size = 'narrow', onOpen, children }: {
-  id: string; folds: Folds; title: string; summary?: ReactNode; size?: FoldSize; onOpen?: () => void; children: (open: boolean) => ReactNode;
+export function Fold({ id, folds, title, summary, size = 'narrow', onOpen, hidden, children }: {
+  id: string; folds: Folds; title: string; summary?: string; size?: FoldSize; onOpen?: () => void; hidden?: boolean; children: (open: boolean) => ReactNode;
 }) {
   const open = folds.isOpen(id);
   const big = folds.isBig(id);
   const opened = useRef(false);
   useEffect(() => { if (open && !opened.current) { opened.current = true; onOpen?.(); } if (!open) opened.current = false; }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <details className={`extra-card size-${!open ? 'narrow' : big ? 'full' : size}`} open={open}
+    <details className={`extra-card size-${!open ? 'narrow' : big ? 'full' : size}`} open={open} hidden={hidden} data-jump={title} data-sum={summary || undefined}
       onToggle={(e) => { const o = (e.target as HTMLDetailsElement).open; if (o !== open) folds.setOpen(id, o); }}>
       <summary>
         <span className="fold-title">{title}{summary ? <small className="fold-sum">{summary}</small> : null}</span>
