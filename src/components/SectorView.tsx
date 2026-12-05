@@ -15,6 +15,7 @@ import { REACT_THRESHOLDS, SECTORS, SECTOR_INFO, canonicalSector, leaders, react
 import { LineChart } from './LineChart';
 import { loadLimits } from './HoldingsView';
 import { p1 } from './investUi';
+import { Help } from './Fold';
 
 type Hists = Record<string, PriceHistory | null>;
 
@@ -59,10 +60,10 @@ export function ReactsTable({ on, onPick }: { on: boolean; onPick: (s: Sector) =
           </tbody>
         </table>
       </div>
-      <p className="muted small">
+      <Help>
         Average weekly move of each S&amp;P 500 sector fund over the last 5 years in weeks when the US 10-year rate rose {REACT_THRESHOLDS.rates} points or more, oil rose {REACT_THRESHOLDS.oil * 100}% or more, or the US dollar index rose {REACT_THRESHOLDS.usd * 100}% or more.
         Beta above 1 swings more than the market. Measured, not a rule: these relationships change over time.
-      </p>
+      </Help>
     </>
   );
 }
@@ -84,7 +85,7 @@ export function LeadersTable({ hs, onPick }: { hs: Hists | null; onPick: (s: Sec
           </div>
         ))}
       </div>
-      <p className="muted small">Points ahead of (+) or behind (−) the S&amp;P 500 over 3 months (bar) and 12 months. "Turning up" leads lately after a weak year; "fading" is the reverse.</p>
+      <Help>Points ahead of (+) or behind (−) the S&amp;P 500 over 3 months (bar) and 12 months. "Turning up" leads lately after a weak year; "fading" is the reverse.</Help>
     </>
   );
 }
@@ -116,10 +117,10 @@ export function YourSectorsTable({ holdings, cfg, fmt, onPick }: { holdings: Hol
           );
         })}
       </div>
-      <p className="muted small">
+      <Help>
         Bar = you, line = the {vs === 'URTH' ? 'MSCI World' : 'NZX 50'}; amber when more than 5 points apart. You: {fmt.money(y.placed)} placed: holdings with a Sector column, and share funds spread by the index they follow.
         {y.left > 0 ? ` ${fmt.money(y.left)} in cash, bonds or unknown funds is left out.` : ''} Index weights are approximate (late 2025); replace them with the setting <code>sector_weights:{vs}</code>.
-      </p>
+      </Help>
     </>
   );
 }
@@ -168,7 +169,7 @@ export function SectorPanel({ sector, hs, holdings, notes, cfg, fmt, onClose }: 
         <table className="moves"><thead><tr><th>In the NZX 50</th><th className="num">Year</th></tr></thead>
           <tbody>{memberRows.map((m) => <tr key={m.ticker}><th scope="row">{m.name}</th><td className={`num ${cls(m.year)}`}>{m.year != null ? p1(m.year, true) : '…'}</td></tr>)}</tbody></table>
       )}
-      <p className="muted small">Your money counts holdings with this Sector plus this sector's share of the index funds you hold. The NZ line is the NZX 50 members in this sector, equally weighted. Sector outlooks come from Company notes rows with Kind <code>Sector</code>.</p>
+      <Help>Your money counts holdings with this Sector plus this sector's share of the index funds you hold. The NZ line is the NZX 50 members in this sector, equally weighted. Sector outlooks come from Company notes rows with Kind <code>Sector</code>.</Help>
     </div>
   );
 }

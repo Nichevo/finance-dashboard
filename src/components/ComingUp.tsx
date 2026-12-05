@@ -7,6 +7,7 @@ import type { Upcoming } from '../model/upcoming';
 import { comingUp, nextAnnual, nextDividends, nextResults, upcomingNotes } from '../model/upcoming';
 import type { ResearchCompany } from '../model/watchlist';
 import { nice } from './investUi';
+import { Help } from './Fold';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -63,11 +64,11 @@ export function ComingUp({ list, notes, onOpen }: { list: ResearchCompany[]; not
               </table>
             </div>
           )}
-      <p className="muted small">
+      <Help>
         Dates marked <span className="tag">expected</span> are worked out from last year (results from past results announcements to the SEC,
         dividends from the same dividend a year earlier) and can be a week or two out. Add announced dates as rows in the <code>Company notes</code> tab
         with Kind <code>Upcoming</code> and they replace the estimate.
-      </p>
+      </Help>
     </div>
   );
 }

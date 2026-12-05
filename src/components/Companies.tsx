@@ -14,6 +14,7 @@ import type { PriceHistory } from '../model/price';
 import { marketMoves } from '../model/markets';
 import { priceSymbol } from '../model/price';
 import { ComingUp } from './ComingUp';
+import { Help } from './Fold';
 
 type Grid = string[][];
 const GROUPS: [ResearchCompany['group'], string][] = [['top', 'Biggest exposures'], ['watch', 'Watching'], ['held', 'Held directly']];
@@ -34,7 +35,8 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
   return (
     <section className="card" id="inv-companies">
       <h2>Companies</h2>
-      <p className="muted small">Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</p>
+      <p className="muted small">Share price moves, P/E and dividend yield. Tap a company for what it does, its results, checks and notes.</p>
+      <Help>Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</Help>
       <HeatMap list={list} hs={hs} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }} />
       <MovesTable
         extras
@@ -46,10 +48,10 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
       />
       <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />
       {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} holdings={holdings} limit={limitDefaults(cfg).limit_company} compareWith={list.filter((c) => c.ticker).map((c) => ({ name: c.name, symbol: priceSymbol(c.ticker, c.country) }))} fmt={fmt} onClose={() => setOpen(null)} />}
-      <p className="muted small">
+      <Help label="Choosing these">
         You choose these in the sheet: the top {list.filter((c) => c.group === 'top').length} from the top-companies tab (setting <code>company_top_count</code>),
         a <code>watchlist</code> tab (Company, Ticker, Note, Follow), and shares on the platforms in <code>company_platforms</code>. Leave any out with <code>company_skip</code>.
-      </p>
+      </Help>
     </section>
   );
 }

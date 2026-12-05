@@ -13,6 +13,7 @@ import {
 import type { MarketMoves } from '../model/markets';
 import { marketMoves, readMarkets } from '../model/markets';
 import { nice, p1 } from './investUi';
+import { Help } from './Fold';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const cls = (x: number | null | undefined) => (x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : '');
@@ -80,10 +81,10 @@ export function EconCalendar({ dates, figures, ocr, now }: {
           <ul className="key-dates">{past.reverse().map((d) => ({ ...d, title: `${d.title} (${ago(d.date, now)}d ago)` })).map(row)}</ul>
         </>
       )}
-      <p className="muted small">
+      <Help>
         Rate decisions (RBNZ, RBA, US Fed) and US inflation and jobs are built in, on the NZ date they land, until {nice(BUILT_IN_UNTIL)}.
         Add NZ and Australian releases with the <code>market_dates</code> setting or Company notes rows with Company <code>Economy</code> and Kind <code>Upcoming</code>.
-      </p>
+      </Help>
     </>
   );
 }
@@ -128,10 +129,10 @@ export function NzEconomy({ settings, ocr, on }: { settings: Record<string, stri
         </table>
       )}
       {track.length > 0 && <p className="small">{ocrPath(ocr, track) || `RBNZ cash rate track: ${track.map((t) => `${t.period} ${t.rate.toFixed(2)}%`).join(', ')}.`}</p>}
-      <p className="muted small">
+      <Help>
         From FRED (St. Louis Fed copies of Stats NZ, OECD and BIS figures, a few weeks behind) and the IMF World Economic Outlook.
         {!track.length && <> Add the <code>ocr_track</code> setting (e.g. <code>2027-03 2.25; 2027-12 2.5</code>) (or a Company notes row with Kind <code>OCR track</code>) for the RBNZ's own cash rate forecast.</>}
-      </p>
+      </Help>
     </>
   );
 }
@@ -211,10 +212,10 @@ export function Commodities({ settings, on }: { settings: Record<string, string>
           })}
         </tbody>
       </table>
-      <p className="muted small">
+      <Help>
         Futures prices in US dollars. {!gdt.length && <>Add the <code>gdt</code> setting (auction dates and the price index change, e.g. <code>2026-12-02 +1.5; 2026-11-18 -0.8</code>) or Company notes rows (Company <code>Economy</code>, Kind <code>Dairy auction</code>) for dairy. </>}
         The <code>commodities</code> setting changes the list (same format as <code>market_indexes</code>).
-      </p>
+      </Help>
     </>
   );
 }
