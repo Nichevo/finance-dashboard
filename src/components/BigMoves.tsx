@@ -12,6 +12,7 @@ import { sectorFund, step, together } from '../model/comove';
 import { holdingSector, homeIndex } from '../model/glance';
 import { loadPeMemos } from '../peMemo';
 import { p1 } from './investUi';
+import { saveCompaniesTab } from './CompaniesView';
 
 /**
  * Home: followed companies whose share price moved more than `move_alert` in a week, and
@@ -59,6 +60,7 @@ export function BigMoves({ data, onOpen }: { data: SheetData; onOpen: () => void
   if (!big.length && !alerts.length) return null;
   const open = () => {
     try { localStorage.setItem('fd.invest.view', 'companies'); } catch { /* private mode */ }
+    saveCompaniesTab('companies');
     onOpen();
   };
   return (

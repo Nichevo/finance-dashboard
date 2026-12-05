@@ -38,6 +38,7 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
       <p className="muted small">Share price moves, P/E and dividend yield. Tap a company for what it does, its results, checks and notes.</p>
       <Help>Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</Help>
       <HeatMap list={list} hs={hs} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }} />
+      <div data-jump="Share prices">
       <MovesTable
         extras
         onHistories={setHs}
@@ -46,6 +47,7 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
         onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}
         openKey={open}
       />
+      </div>
       <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />
       {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} holdings={holdings} limit={limitDefaults(cfg).limit_company} compareWith={list.filter((c) => c.ticker).map((c) => ({ name: c.name, symbol: priceSymbol(c.ticker, c.country) }))} fmt={fmt} onClose={() => setOpen(null)} />}
       <Help label="Choosing these">
@@ -72,7 +74,7 @@ function HeatMap({ list, hs, onOpen }: { list: ResearchCompany[]; hs: Record<str
   });
   if (!tiles.some((t) => t.loaded)) return null;
   return (
-    <div className="heatmap-wrap">
+    <div className="heatmap-wrap" data-jump="Heat map">
       <div className="segmented sort-switch" role="group" aria-label="Heat map period">
         {HEAT_PERIODS.map((p) => <button key={p.id} aria-pressed={period === p.id} onClick={() => setPeriod(p.id)}>{p.label}</button>)}
       </div>

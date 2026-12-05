@@ -84,17 +84,25 @@ function SpanSwitch({ span, set }: { span: Span; set: (s: Span) => void }) {
 
 const cls = (x: number | null | undefined) => (x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : '');
 
-/** Below the market table: your currency effect, key dates, NZX 50 movers, US sectors, rates and mood. */
-export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = [] }: {
+export type ExtrasTab = 'markets' | 'economy' | 'sectors';
+const GROUP: Record<string, ExtrasTab> = {
+  you: 'markets', fx: 'markets', movers: 'markets',
+  coming: 'economy', nz: 'economy', rates: 'economy', comm: 'economy', world: 'economy',
+  sectors: 'sectors', leaders: 'sectors', reacts: 'sectors', yours: 'sectors',
+};
+const HEADS: Record<ExtrasTab, string> = { markets: 'More on the markets', economy: 'Economy', sectors: 'Sectors' };
+
+/** The cards under each tab: your money, currency and NZX 50 movers (Markets); dates, NZ, rates, commodities, world (Economy); sectors (Sectors). */
+export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = [], tab = 'markets', onTab }: {
   cfg: AppConfig; hs: Record<string, PriceHistory | null>; rows: Row[]; fx: Record<string, MarketMoves | null>;
-  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null; notes?: CompanyNote[];
+  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null; notes?: CompanyNote[]; tab?: ExtrasTab; onTab?: (t: ExtrasTab) => void;
 }) {
   const [pick, setPick] = useState<Sector | null>(null);
   const [reactsOn, setReactsOn] = useState(false);
   const [leadersOn, setLeadersOn] = useState(wide);
   const open = (s: Sector | null) => {
     if (!s) return;
-    setPick(s); setSectorsOn(true);
+    setPick(s); setSectorsOn(true); onTab?.('sectors');
     setTimeout(() => { try { document.getElementById('sector-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* old browsers */ } }, 50);
   };
   const [span, setSpan] = useState<Span>('day');
@@ -175,22 +183,23 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
     comm: dairySummary(readGdt(econCfg.gdt)) || 'Gold, oil, dairy and more',
     world: 'Growth, inflation and jobs by country (IMF)',
   };
-  const ids = [
+  const allIds = [
     ...(fmt && split.covered > 0 ? ['you'] : []), ...(fmt && effect.rows.length > 0 ? ['fx'] : []), 'coming', 'nz', ...(nzx.length > 0 ? ['movers'] : []),
     'sectors', 'leaders', 'reacts', ...(fmt && holdings.length > 0 ? ['yours'] : []), 'rates', 'comm', 'world',
   ];
+  const ids = allIds.filter((id) => GROUP[id] === tab);
 
   return (
     <div className="market-extras">
-      <h3>More on the markets</h3>
+      <h2>{HEADS[tab]}</h2>
       <div className="extras-head">
-        <SpanSwitch span={span} set={setSpan} />
+        {tab !== 'economy' ? <SpanSwitch span={span} set={setSpan} /> : <span />}
         <FoldTools ids={ids} folds={folds} />
       </div>
       <div className="extras-grid">
-        {pick && fmt && <div id="sector-panel" className="sector-panel-wrap"><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)} /></div>}
+        {pick && fmt && <div id="sector-panel" className="sector-panel-wrap" hidden={tab !== 'sectors'} data-jump={pick}><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)} /></div>}
         {fmt && split.covered > 0 && (
-          <Fold id="you" folds={folds} summary={sum.split} title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
+          <Fold id="you" hidden={GROUP.you !== tab} folds={folds} summary={sum.split} title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
             {() => (
               <>
                 <p className="small">
@@ -210,7 +219,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
           </Fold>
         )}
         {fmt && effect.rows.length > 0 && (
-          <Fold id="fx" folds={folds} summary={sum.currency} title="Currency and your investments">
+          <Fold id="fx" hidden={GROUP.fx !== tab} folds={folds} summary={sum.currency} title="Currency and your investments">
             {() => (
               <>
                 <p className="small">
@@ -228,19 +237,19 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
             )}
           </Fold>
         )}
-        <Fold id="coming" folds={folds} summary={sum.coming} title="Coming up" onOpen={() => setComingOn(true)}>
+        <Fold id="coming" hidden={GROUP.coming !== tab} folds={folds} summary={sum.coming} title="Coming up" onOpen={() => setComingOn(true)}>
           {() => (
             <>
               <EconCalendar dates={calendar} figures={calFigures} ocr={ocr.rate} now={today()} />
-              <p className="muted small">Your companies' results and dividends are under Coming up in the Companies card.</p>
+              <p className="muted small">Your companies' results and dividends are under Coming up on the Companies tab.</p>
             </>
           )}
         </Fold>
-        <Fold id="nz" folds={folds} summary={sum.nz} size="wide" title="NZ economy" onOpen={() => setNzOn(true)}>
+        <Fold id="nz" hidden={GROUP.nz !== tab} folds={folds} summary={sum.nz} size="wide" title="NZ economy" onOpen={() => setNzOn(true)}>
           {() => <NzEconomy settings={econCfg} ocr={ocr.rate} on={nzOn} />}
         </Fold>
         {nzx.length > 0 && (
-          <Fold id="movers" folds={folds} summary={sum.movers} size="wide" title={`NZX 50 movers ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setMoversOn(true)}>
+          <Fold id="movers" hidden={GROUP.movers !== tab} folds={folds} summary={sum.movers} size="wide" title={`NZX 50 movers ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setMoversOn(true)}>
             {(o) => (!o ? null : !memberMoves ? <p className="muted small">Loading {nzx.length} companies…</p> : (
               <table className="moves">
                 <tbody>
@@ -252,7 +261,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
             ))}
           </Fold>
         )}
-        <Fold id="sectors" folds={folds} summary={sum.sectors} size="wide" title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>
+        <Fold id="sectors" hidden={GROUP.sectors !== tab} folds={folds} summary={sum.sectors} size="wide" title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>
           {(o) => (!o ? null : !sectorMoves ? <p className="muted small">Loading sectors…</p> : (
             <>
               <div className="sector-bars">
@@ -277,18 +286,18 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
             </>
           ))}
         </Fold>
-        <Fold id="leaders" folds={folds} summary={sum.leaders} title="Sector leaders and laggards" onOpen={() => setLeadersOn(true)}>
+        <Fold id="leaders" hidden={GROUP.leaders !== tab} folds={folds} summary={sum.leaders} title="Sector leaders and laggards" onOpen={() => setLeadersOn(true)}>
           {(o) => (o ? <LeadersTable hs={sectorHists} onPick={open} /> : null)}
         </Fold>
-        <Fold id="reacts" folds={folds} summary={sum.reacts} size="wide" title="What sectors react to" onOpen={() => setReactsOn(true)}>
+        <Fold id="reacts" hidden={GROUP.reacts !== tab} folds={folds} summary={sum.reacts} size="wide" title="What sectors react to" onOpen={() => setReactsOn(true)}>
           {(o) => <ReactsTable on={o && reactsOn} onPick={open} />}
         </Fold>
         {fmt && holdings.length > 0 && (
-          <Fold id="yours" folds={folds} summary={sum.yours} size="wide" title="Your sectors against the market">
+          <Fold id="yours" hidden={GROUP.yours !== tab} folds={folds} summary={sum.yours} size="wide" title="Your sectors against the market">
             {() => <YourSectorsTable holdings={holdings} cfg={cfg} fmt={fmt} onPick={open} />}
           </Fold>
         )}
-        <Fold id="rates" folds={folds} summary={sum.rates} title="Rates and mood" onOpen={() => setRatesOn(true)}>
+        <Fold id="rates" hidden={GROUP.rates !== tab} folds={folds} summary={sum.rates} title="Rates and mood" onOpen={() => setRatesOn(true)}>
           {() => (
             <>
               <table className="moves">
@@ -313,10 +322,10 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
             </>
           )}
         </Fold>
-        <Fold id="comm" folds={folds} summary={sum.comm} size="wide" title="Commodities" onOpen={() => setCommOn(true)}>
+        <Fold id="comm" hidden={GROUP.comm !== tab} folds={folds} summary={sum.comm} size="wide" title="Commodities" onOpen={() => setCommOn(true)}>
           {() => <Commodities settings={econCfg} on={commOn} />}
         </Fold>
-        <Fold id="world" folds={folds} summary={sum.world} size="wide" title="Around the world" onOpen={() => setWorldOn(true)}>
+        <Fold id="world" hidden={GROUP.world !== tab} folds={folds} summary={sum.world} size="wide" title="Around the world" onOpen={() => setWorldOn(true)}>
           {() => <WorldTable on={worldOn} />}
         </Fold>
       </div>

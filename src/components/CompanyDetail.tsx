@@ -159,7 +159,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const toChecks = () => document.getElementById('company-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   return (
-    <section className="card company" id="company-detail">
+    <section className="card company" id="company-detail" data-jump={company.name}>
       <div className="card-head">
         <h2>{company.name}</h2>
         <button className="ghost small" onClick={onClose}>Close</button>
