@@ -142,7 +142,7 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowD
         </>
       );
   return (
-    <tr className={onOpen ? `click${open ? ' on' : ''}` : undefined} onClick={onOpen} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
+    <tr data-row={row.key} className={onOpen ? `click${open ? ' on' : ''}` : undefined} onClick={onOpen} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
       onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}>
       <th scope="row">{row.label}{row.sub ? <small className="muted"> {row.sub}</small> : null}{row.status}</th>
       {cells}
@@ -151,7 +151,7 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowD
 }
 
 /** A table of prices with a small graph and week / month / year moves. Rows can be grouped and tapped. */
-export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras, market, sortBy }: {
+export function MovesTable({ groups, label, onOpen, openKey, onHistories, onOrder, extras, market, sortBy }: {
   groups: { title?: string; rows: MoveRowDef[] }[];
   /** Market update: Today column, range bar, NZD moves. */
   market?: MarketCols;
@@ -163,6 +163,8 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
   onOpen?: (key: string) => void;
   openKey?: string | null;
   onHistories?: (hs: Record<string, PriceHistory | null>) => void;
+  /** The row keys in the order shown (after sorting), for previous / next. */
+  onOrder?: (keys: string[]) => void;
 }) {
   const [sort, setSort] = useState<SortKey>(sortBy ?? 'list');
   useEffect(() => { if (sortBy) setSort(sortBy); }, [sortBy]);
@@ -184,6 +186,8 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, extras
     });
   };
   const multi = groups.filter((g) => g.rows.length).length > 1;
+  const shownKeys = groups.flatMap((g) => order(g.rows).map((r) => r.key)).join('\n');
+  useEffect(() => { onOrder?.(shownKeys ? shownKeys.split('\n') : []); }, [shownKeys]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <div className="segmented sort-switch" role="group" aria-label={`Sort ${label}`}>

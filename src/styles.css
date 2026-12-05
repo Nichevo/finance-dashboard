@@ -574,3 +574,27 @@ select.chip { font: inherit; font-size: 13px; appearance: auto; }
 .market-extras { margin-top: 0; }
 .market-extras > h2 { margin-bottom: 8px; }
 .sub-tabs button { flex: 1 1 0; }
+
+/* Company page: back, previous / next, section tabs; on wide screens the company list sits on the left */
+.company-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.company-list { display: none; }
+@media (min-width: 900px) {
+  .company-split { grid-template-columns: 260px minmax(0, 1fr); }
+  .company-list { display: block; position: sticky; top: var(--bar-h, 110px); max-height: calc(100vh - var(--bar-h, 110px) - 16px); overflow-y: auto; padding: 8px 0; }
+}
+.company-list h4 { margin: 10px 16px 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.company-list > p { margin: 10px 16px 4px; }
+.company-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; width: 100%; padding: 9px 16px; cursor: pointer; font-size: 14px; border-top: 1px solid var(--grid); align-items: baseline; }
+.company-row small { display: block; font-size: 12px; }
+.company-row[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.company-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.company-split .company { margin-top: 0; }
+.company-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
+.company-nav .back { color: var(--accent); font-size: 15px; padding: 8px 0; min-height: 32px; }
+.company-steps { display: flex; gap: 6px; }
+.company-steps button { min-width: 40px; min-height: 36px; font-size: 18px; line-height: 1; }
+.company-steps button:disabled { opacity: .35; }
+.company-parts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 10px -16px 4px; padding: 4px 16px 10px; border-bottom: 1px solid var(--grid); }
+.company-parts button { flex: none; background: none; border: 1px solid transparent; border-radius: 999px; font-size: 13.5px; padding: 7px 12px; color: var(--text); min-height: 36px; }
+.company-parts button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.company [hidden] { display: none !important; }

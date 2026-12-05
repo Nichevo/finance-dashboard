@@ -58,8 +58,26 @@ function big(n: number | undefined, cur: string): string {
 }
 const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '–' : `${(x * 100).toFixed(1)}%`);
 
-/** Deeper information on one of the biggest company exposures. */
-export function CompanyDetail({ company, notes = [], figures = [], holdings = [], limit = 0.1, compareWith = [], fmt, onClose }: { compareWith?: { name: string; symbol: string }[]; company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void }) {
+export type CompanyPart = 'overview' | 'price' | 'results' | 'dividends' | 'checks' | 'compare' | 'news';
+export const COMPANY_PARTS: { id: CompanyPart; label: string }[] = [
+  { id: 'overview', label: 'Overview' }, { id: 'price', label: 'Price' }, { id: 'results', label: 'Results' }, { id: 'dividends', label: 'Dividends' },
+  { id: 'checks', label: 'Checks' }, { id: 'compare', label: 'Compare' }, { id: 'news', label: 'News and reports' },
+];
+
+/** A company's own page: section tabs (Overview, Price, Results…), a back button and previous / next company. */
+export function CompanyDetail({ company, notes = [], figures = [], holdings = [], limit = 0.1, compareWith = [], fmt, onClose, part: startPart = 'overview', onPart, prev, next: nextCo }: {
+  compareWith?: { name: string; symbol: string }[]; company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void;
+  /** The section to start on (kept when stepping to the next company) and a callback when it changes. */
+  part?: CompanyPart; onPart?: (p: CompanyPart) => void;
+  prev?: { name: string; go: () => void } | null; next?: { name: string; go: () => void } | null;
+}) {
+  const [part, setPartState] = useState<CompanyPart>(startPart);
+  const setPart = (p: CompanyPart) => {
+    setPartState(p); onPart?.(p);
+    const el = document.getElementById('company-detail');
+    const bar = document.getElementById('companies-bar')?.getBoundingClientRect().height ?? 0;
+    if (el && el.getBoundingClientRect().top < bar) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - bar - 8 });
+  };
   // The SEC covers US-listed companies; NZX, ASX and other listings get their figures from Yahoo Finance.
   const outsideSec = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '') || /\.(NZ|AX)$/i.test(company.ticker);
   const sec = useLoad<SecCompany | null>(() => (outsideSec ? Promise.resolve(null) : secCompany(company.name, company.ticker)), `${company.name}|${company.ticker}`);
@@ -156,19 +174,28 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   }, [sectorLine, idx, longH, yahooSymbol]);
   const trade = useMemo(() => trading(longH), [longH]);
   const score = useMemo(() => scorecard(fin ? companyChecks(fin) : [], valueChecks(band, expectedNow, pastGrowth(fin, 'eps'))), [fin, band, expectedNow]);
-  const toChecks = () => document.getElementById('company-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const toChecks = () => setPart('checks');
 
   return (
     <section className="card company" id="company-detail" data-jump={company.name}>
-      <div className="card-head">
-        <h2>{company.name}</h2>
-        <button className="ghost small" onClick={onClose}>Close</button>
+      <div className="company-nav">
+        <button className="linkish back" onClick={onClose}>‹ Companies</button>
+        <span className="company-steps">
+          <button className="ghost small" onClick={prev?.go} disabled={!prev} aria-label={prev ? `Previous: ${prev.name}` : 'Previous'} title={prev?.name}>‹</button>
+          <button className="ghost small" onClick={nextCo?.go} disabled={!nextCo} aria-label={nextCo ? `Next: ${nextCo.name}` : 'Next'} title={nextCo?.name}>›</button>
+        </span>
       </div>
+      <h2>{company.name}</h2>
       <p className="muted small">
         {[company.sector, company.country, ticker && (isGuess ? `${ticker} (guessed)` : ticker)].filter(Boolean).join(' · ')}
         {company.note ? ` · ${company.note}` : ''}
         {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
+      <div className="company-parts" role="tablist" aria-label={`${company.name} sections`}>
+        {COMPANY_PARTS.map((x) => <button key={x.id} role="tab" aria-selected={part === x.id} aria-pressed={part === x.id} onClick={() => setPart(x.id)}>{x.label}</button>)}
+      </div>
+
+      <div hidden={part !== 'overview'}>
       <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} beta={b ? { value: b.beta, index: homeIndex(yahooSymbol).label } : null} trading={trade} steps={steps} />
 
       <h3>What they do</h3>
@@ -183,12 +210,16 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
       ) : <p className="muted small">No description found.</p>)}
 
       <CompanyNotes notes={notes} follow={!!company.follow} />
+      </div>
 
+      <div hidden={part !== 'price'}>
       <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={[...events, ...buyEvents(holdings, company.name, ticker)]} avgCost={avg} compareWith={compareWith} newsName={secName || company.name} />
 
       <ValuationSection band={band} fin={fin} price={r?.last ?? null} priceCurrency={priceH?.currency ?? ''} />
       <AnalystsSection a={analystView} price={r?.last ?? null} />
+      </div>
 
+      <div hidden={part !== 'results'}>
       <h3>Revenue and profit over time</h3>
       {(sec.state === 'loading' || (!secFigures && sec.state === 'done' && (tickerWaiting || (needYahoo && yahoo.state === 'loading')))) && <p className="muted small">Loading figures…</p>}
       {sec.state === 'error' && <p className="warn small">{sec.message}</p>}
@@ -206,8 +237,6 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
             value={value.state === 'done' ? value.value : null}
             history={today.state === 'done' ? today.value : null}
           />
-          <DividendsSection divs={divs} h={priceH} next={next} units={pos?.units ?? null} fxToYours={fxToYours} imputedKnown={imputed != null} nz={nz} fmt={fmt} />
-          <Checks fin={fin} />
         </>
       )}
       {!fin && sec.state === 'done' && !tickerWaiting && (!needYahoo || yahoo.state === 'done') && (
@@ -218,12 +247,28 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
 
       {fin && <MarginsAndCosts fin={fin} />}
       <ReportFigures figures={figures} />
-      {!tickerWaiting && (fin || notes.length > 0 || !!yahooSymbol) && (
-        <CompanyCompare name={secName || company.name} ticker={ticker} symbol={yahooSymbol} fin={fin} notes={notes} />
-      )}
-
       {fin && <CompanyForecast fin={fin} price={lastPrice} priceCurrency={today.state === 'done' && today.value ? today.value.currency : ''} />}
+      </div>
 
+      <div hidden={part !== 'dividends'}>
+        {fin && (sec.state === 'done' || sec.state === 'error')
+          ? <DividendsSection divs={divs} h={priceH} next={next} units={pos?.units ?? null} fxToYours={fxToYours} imputedKnown={imputed != null} nz={nz} fmt={fmt} />
+          : <><h3>Dividends</h3><p className="muted small">{sec.state === 'loading' || tickerWaiting ? 'Loading…' : 'Needs yearly figures: see Results.'}</p></>}
+      </div>
+
+      <div hidden={part !== 'checks'}>
+        {fin && (sec.state === 'done' || sec.state === 'error')
+          ? <Checks fin={fin} />
+          : <><h3>Checks</h3><p className="muted small">{sec.state === 'loading' || tickerWaiting ? 'Loading…' : 'Needs yearly figures: see Results.'}</p></>}
+      </div>
+
+      <div hidden={part !== 'compare'}>
+      {!tickerWaiting && (fin || notes.length > 0 || !!yahooSymbol) ? (
+        <CompanyCompare name={secName || company.name} ticker={ticker} symbol={yahooSymbol} fin={fin} notes={notes} />
+      ) : <p className="muted small">{tickerWaiting ? 'Loading…' : 'Nothing to compare yet: add a Ticker for this company.'}</p>}
+      </div>
+
+      <div hidden={part !== 'news'}>
       <h3>Recent announcements</h3>
       {sec.state === 'done' && sec.value?.profile.announcements.length ? (
         <ul className="changes">
@@ -267,6 +312,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
         <li><a href={`https://www.google.com/search?q=${encodeURIComponent(`${secName || company.name} investor relations annual report`)}`} target="_blank" rel="noreferrer">Investor relations and annual report (search)</a></li>
       </ul>
       <p className="muted small">Only the company's name or ticker is sent to look these up, never your amounts.</p>
+      </div>
     </section>
   );
 }
