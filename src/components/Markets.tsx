@@ -24,6 +24,7 @@ import type { Fmt } from '../format';
 import { MarketExtras } from './MarketExtras';
 import { readCompanyNotes } from '../model/events';
 import { COLOURS, nice, p1, pts } from './investUi';
+import { Help } from './Fold';
 
 type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null; symbol: string } | { state: 'error'; message: string };
 
@@ -373,10 +374,11 @@ export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; ho
         ))}
         <button className={`chip${nzd ? ' on' : ''}`} aria-pressed={nzd} onClick={() => { setNzd(!nzd); write(NZD_KEY, nzd ? '0' : '1'); }}>In NZD</button>
       </div>
-      <p className="muted small">
-        {latest ? `Last close ${nice(latest)}. ` : ''}Changes are price only (no dividends); interest rates move in percentage points.
+      <p className="muted small">{latest ? `Last close ${nice(latest)}. ` : ''}Price only. Tap a share index for what moved it.</p>
+      <Help>
+        Changes are price only (no dividends); interest rates move in percentage points.
         {nzd ? ' In NZD: overseas moves are converted to what a NZ investor got, after the NZD’s own move.' : ''} The bar shows where each sits between its 52-week low and high. Tap a share index to see which sectors and companies moved it.
-      </p>
+      </Help>
       <OpenNow statuses={list.filter((m) => kindOf(m) === 'shares').map((m) => statuses[m.symbol])} now={now} />
       <MovesTable
         label="Market update"
@@ -409,7 +411,7 @@ export function Markets({ cfg, holdings = [], fmt, notes }: { cfg: AppConfig; ho
       )}
       {cp === '5y' && picked.some((s) => !(s in long)) && <p className="muted small">Loading five years…</p>}
       <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} notes={companyNotes} />
-      <p className="muted small">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</p>
+      <Help label="Choosing these">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</Help>
     </section>
   );
 }

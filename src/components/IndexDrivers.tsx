@@ -4,6 +4,7 @@ import type { Member, MemberData, Period } from '../model/indexMembers';
 import { PRICE_WEIGHTED, drivers, rankBy } from '../model/indexMembers';
 import type { MarketMoves } from '../model/markets';
 import { p1 } from './investUi';
+import { Help } from './Fold';
 
 type Loaded = { state: 'loading' } | { state: 'done'; d: MemberData } | { state: 'error' };
 
@@ -121,14 +122,14 @@ export function IndexDrivers({ label, symbol, members, moves, onClose }: { label
         </table>
       </div>
       {rows.length > 10 && <button className="ghost small" onClick={() => setAll(!all)}>{all ? 'Show the top 10' : `Show all ${rows.length}`}</button>}
-      <p className="muted small">
+      <Help>
         Size is the change in each company's market value (shares × price) over the {period}; "Added to move" is how many percentage points it added to the largest members' combined move.
         {' '}Sectors add up their companies. Only the index's largest members are included, so the rest of the index can pull the total a little either way.
         {PRICE_WEIGHTED.has(symbol) ? ' This index counts each company by its share price rather than its size, so it can move differently from the sizes shown.' : ''}
         {!sized ? ' The companies are in more than one currency, so sizes are shown per company only.' : ''}
         {d.unsized ? ` ${d.unsized} ${d.unsized === 1 ? 'company has' : 'companies have'} no market value from Yahoo and ${d.unsized === 1 ? 'is' : 'are'} left out of the sizes.` : ''}
         {' '}Change the list with a setting <code>members:{symbol}</code>, e.g. <code>Example Co (EXC.NZ, Health care); …</code>.
-      </p>
+      </Help>
     </div>
   );
 }
