@@ -8,6 +8,7 @@ import { readTable, readTopCompanies } from '../model/portfolio';
 import type { ResearchCompany } from '../model/watchlist';
 import { researchCompanies } from '../model/watchlist';
 import { CompanyDetail } from './CompanyDetail';
+import type { CompanyPart } from './CompanyDetail';
 import { limitDefaults } from '../model/holdings';
 import { MovesTable, companyRows, heat } from './Markets';
 import type { PriceHistory } from '../model/price';
@@ -26,14 +27,38 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
   const allFigures = useMemo(() => readCompanyFigures(figures), [figures]);
   const [open, setOpen] = useState<string | null>(null);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
+  const [order, setOrder] = useState<string[]>([]);
+  const [part, setPart] = useState<CompanyPart>('overview');
   const picked = list.find((c) => c.name === open) ?? null;
   if (!list.length) return null;
-  const pick = (c: ResearchCompany) => {
-    setOpen(open === c.name ? null : c.name);
-    if (open !== c.name) setTimeout(() => document.getElementById('company-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  const toTop = () => setTimeout(() => {
+    const el = document.getElementById('companies-bar') ?? document.getElementById('company-detail');
+    const bar = document.getElementById('companies-bar')?.getBoundingClientRect().height ?? 0;
+    if (el) window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - bar - 8) });
+  }, 30);
+  const pick = (c: ResearchCompany) => { setOpen(c.name); toTop(); };
+  const close = () => {
+    const was = open;
+    setOpen(null);
+    setTimeout(() => {
+      const row = was ? document.querySelector<HTMLElement>(`#inv-companies [data-row="${CSS.escape(was)}"]`) : null;
+      const bar = document.getElementById('companies-bar')?.getBoundingClientRect().height ?? 0;
+      const el = row ?? document.getElementById('inv-companies');
+      if (el) window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - bar - 60) });
+    }, 30);
   };
+  // Previous / next follow the table's current sort.
+  const keys = order.length ? order : list.map((c) => c.name);
+  const at = picked ? keys.indexOf(picked.name) : -1;
+  const step = (d: number) => {
+    const name = at >= 0 ? keys[at + d] : undefined;
+    const c = name ? list.find((x) => x.name === name) : undefined;
+    return c ? { name: c.name, go: () => pick(c) } : null;
+  };
+  const weekOf = (name: string) => { const h = hs[name]; return h ? marketMoves(h)?.week ?? null : null; };
   return (
-    <section className="card" id="inv-companies">
+    <>
+    <section className="card" id="inv-companies" hidden={!!picked}>
       <h2>Companies</h2>
       <p className="muted small">Share price moves, P/E and dividend yield. Tap a company for what it does, its results, checks and notes.</p>
       <Help>Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</Help>
@@ -45,16 +70,43 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
         label="Companies"
         groups={GROUPS.map(([g, title]) => ({ title, rows: companyRows(list.filter((c) => c.group === g)) }))}
         onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}
+        onOrder={setOrder}
         openKey={open}
       />
       </div>
       <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />
-      {picked && <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} holdings={holdings} limit={limitDefaults(cfg).limit_company} compareWith={list.filter((c) => c.ticker).map((c) => ({ name: c.name, symbol: priceSymbol(c.ticker, c.country) }))} fmt={fmt} onClose={() => setOpen(null)} />}
       <Help label="Choosing these">
         You choose these in the sheet: the top {list.filter((c) => c.group === 'top').length} from the top-companies tab (setting <code>company_top_count</code>),
         a <code>watchlist</code> tab (Company, Ticker, Note, Follow), and shares on the platforms in <code>company_platforms</code>. Leave any out with <code>company_skip</code>.
       </Help>
     </section>
+    {picked && (
+      <div className="company-split">
+        <nav className="company-list card" aria-label="Companies">
+          {GROUPS.map(([g, title]) => {
+            const rows = keys.map((k) => list.find((c) => c.name === k)).filter((c): c is ResearchCompany => !!c && c.group === g);
+            return rows.length > 0 && (
+              <div key={g}>
+                <h4>{title}</h4>
+                {rows.map((c) => {
+                  const w = weekOf(c.name);
+                  return (
+                    <button key={c.name} className="company-row" aria-current={c.name === picked?.name} onClick={() => pick(c)}>
+                      <span>{c.name}{c.ticker && <small className="muted">{priceSymbol(c.ticker, c.country)}</small>}</span>
+                      <b className={w == null ? 'muted' : w > 0 ? 'good' : w < 0 ? 'bad' : ''}>{w == null ? '–' : `${w > 0 ? '+' : w < 0 ? '−' : ''}${Math.abs(w * 100).toFixed(1)}%`}</b>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+          <p className="muted small">Week moves. Tap to switch company.</p>
+        </nav>
+        <CompanyDetail key={picked.name} company={picked} notes={notesFor(allNotes, picked.name, picked.ticker)} figures={figuresFor(allFigures, picked.name, picked.ticker)} holdings={holdings} limit={limitDefaults(cfg).limit_company} compareWith={list.filter((c) => c.ticker).map((c) => ({ name: c.name, symbol: priceSymbol(c.ticker, c.country) }))} fmt={fmt}
+          onClose={close} part={part} onPart={setPart} prev={step(-1)} next={step(1)} />
+      </div>
+    )}
+    </>
   );
 }
 

@@ -30,6 +30,14 @@ export function CompaniesView({ ds, cfg, holdings, fmt }: { ds: Record<string, G
   });
   const shown = tabs.includes(tab) ? tab : tabs[0];
   const root = useRef<HTMLDivElement>(null);
+  // The sticky bar's height, so the company list on wide screens can sit just under it.
+  useEffect(() => {
+    const bar = document.getElementById('companies-bar');
+    if (!bar || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', `${Math.round(bar.getBoundingClientRect().height) + 8}px`));
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
   const go = (t: CompaniesTab) => {
     setTab(t); saveCompaniesTab(t);
     const bar = document.getElementById('companies-bar');
