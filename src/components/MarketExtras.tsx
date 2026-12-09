@@ -14,6 +14,10 @@ import { pairsOutOfStep, step, stepText, together } from '../model/comove';
 import type { CompanyNote } from '../model/events';
 import type { Sector } from '../model/sectors';
 import { LeadersTable, ReactsTable, SectorPanel, YourSectorsTable } from './SectorView';
+import { SectorScores, WhereToLook, useScored } from './LookView';
+import { useLookScores } from '../data/lookData';
+import type { LookItem } from '../model/lookScore';
+import { lookSummary, sectorLooks } from '../model/lookScore';
 import { Commodities, EconCalendar, NzEconomy, NzRates, WorldTable, useFigures } from './EconomyView';
 import type { EconKey } from '../model/economy';
 import { nice, p1 } from './investUi';
@@ -88,18 +92,19 @@ export type ExtrasTab = 'markets' | 'economy' | 'sectors';
 const GROUP: Record<string, ExtrasTab> = {
   you: 'markets', fx: 'markets', movers: 'markets',
   coming: 'economy', nz: 'economy', rates: 'economy', comm: 'economy', world: 'economy',
-  sectors: 'sectors', leaders: 'sectors', reacts: 'sectors', yours: 'sectors',
+  look: 'sectors', sectors: 'sectors', leaders: 'sectors', reacts: 'sectors', yours: 'sectors',
 };
 const HEADS: Record<ExtrasTab, string> = { markets: 'More on the markets', economy: 'Economy', sectors: 'Sectors' };
 
 /** The cards under each tab: your money, currency and NZX 50 movers (Markets); dates, NZ, rates, commodities, world (Economy); sectors (Sectors). */
-export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = [], tab = 'markets', onTab }: {
+export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = [], tab = 'markets', onTab, lookItems = [] }: {
   cfg: AppConfig; hs: Record<string, PriceHistory | null>; rows: Row[]; fx: Record<string, MarketMoves | null>;
-  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null; notes?: CompanyNote[]; tab?: ExtrasTab; onTab?: (t: ExtrasTab) => void;
+  holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null; notes?: CompanyNote[]; tab?: ExtrasTab; onTab?: (t: ExtrasTab) => void; lookItems?: LookItem[];
 }) {
   const [pick, setPick] = useState<Sector | null>(null);
   const [reactsOn, setReactsOn] = useState(false);
   const [leadersOn, setLeadersOn] = useState(wide);
+  const [lookOn, setLookOn] = useState(false);
   const open = (s: Sector | null) => {
     if (!s) return;
     setPick(s); setSectorsOn(true); onTab?.('sectors');
@@ -149,7 +154,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const maxSector = Math.max(0.005, ...sectors.map((s) => Math.abs(s.move ?? 0)));
   const days = span === 'day' ? 3 : 8;
   // Sectors out of step: with the S&P 500, and pairs that usually move together but split.
-  const sectorHists = useHists([...US_SECTORS.map((x) => x.symbol), '^GSPC'], sectorsOn || leadersOn || !!pick);
+  const sectorHists = useHists([...US_SECTORS.map((x) => x.symbol), '^GSPC'], sectorsOn || leadersOn || lookOn || !!pick);
   const offIndex = useMemo(() => {
     const m: Record<string, string> = {};
     if (!sectorHists) return m;
@@ -167,6 +172,8 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const nzFigs = useFigures(['nz_cpi', 'nz_unemp'], econCfg, nzOn);
   const inds = indicatorsFor(econCfg);
   const leaderRows = useMemo(() => (sectorHists ? leaders(SECTORS.map((x) => ({ label: x, symbol: SECTOR_INFO[x].fund, h: sectorHists[SECTOR_INFO[x].fund] })), sectorHists['^GSPC']) : []), [sectorHists]);
+  const look = useLookScores(lookItems, lookOn);
+  const scored = useScored(lookItems, look.records);
   const yours = useMemo(() => (holdings.length ? yourSectors(holdings, (h) => proxySymbol({ ...h, region: '' }), cfg.settings) : null), [holdings, cfg.settings]);
   const shortDate = (d: string) => nice(d).replace(/,? \d{4}$/, '');
   const sum = {
@@ -175,6 +182,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
     coming: datesSummary(calendar, today(), shortDate) || 'Economic releases and rate decisions',
     nz: figuresSummary((['nz_cpi', 'nz_unemp'] as const).map((k) => ({ label: inds[k].label, text: nzFigs?.[k] ? figureText(nzFigs[k]!) : null }))) || 'Inflation, jobs, growth, house prices',
     movers: memberMoves ? moversSummary(nzxMoves.up, nzxMoves.down) : 'Biggest risers and fallers',
+    look: lookSummary(sectorLooks(scored), scored) || 'Sectors with the most companies scoring well',
     sectors: sectorMoves ? rangeSummary(sectors) : 'The S&P 500\'s 11 sectors',
     leaders: leadersSummary(leaderRows) || 'Ahead of or behind the S&P 500',
     reacts: 'How each sector moves with rates, oil and the US dollar',
@@ -185,7 +193,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   };
   const allIds = [
     ...(fmt && split.covered > 0 ? ['you'] : []), ...(fmt && effect.rows.length > 0 ? ['fx'] : []), 'coming', 'nz', ...(nzx.length > 0 ? ['movers'] : []),
-    'sectors', 'leaders', 'reacts', ...(fmt && holdings.length > 0 ? ['yours'] : []), 'rates', 'comm', 'world',
+    ...(lookItems.length > 0 ? ['look'] : []), 'sectors', 'leaders', 'reacts', ...(fmt && holdings.length > 0 ? ['yours'] : []), 'rates', 'comm', 'world',
   ];
   const ids = allIds.filter((id) => GROUP[id] === tab);
 
@@ -197,7 +205,7 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
         <FoldTools ids={ids} folds={folds} />
       </div>
       <div className="extras-grid">
-        {pick && fmt && <div id="sector-panel" className="sector-panel-wrap" hidden={tab !== 'sectors'} data-jump={pick}><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)} /></div>}
+        {pick && fmt && <div id="sector-panel" className="sector-panel-wrap" hidden={tab !== 'sectors'} data-jump={pick}><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)}><SectorScores scored={scored.filter((x) => canonicalSector(x.sector) === pick)} /></SectorPanel></div>}
         {fmt && split.covered > 0 && (
           <Fold id="you" hidden={GROUP.you !== tab} folds={folds} summary={sum.split} title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
             {() => (
@@ -259,6 +267,11 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
                 </tbody>
               </table>
             ))}
+          </Fold>
+        )}
+        {lookItems.length > 0 && (
+          <Fold id="look" hidden={GROUP.look !== tab} folds={folds} summary={sum.look} size="full" title="Where to look" onOpen={() => setLookOn(true)}>
+            {(o) => (o ? <WhereToLook items={lookItems} scored={scored} waiting={look.waiting} hs={sectorHists} leaderRows={leaderRows} holdings={holdings} cfg={cfg} onPick={open} /> : null)}
           </Fold>
         )}
         <Fold id="sectors" hidden={GROUP.sectors !== tab} folds={folds} summary={sum.sectors} size="wide" title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>

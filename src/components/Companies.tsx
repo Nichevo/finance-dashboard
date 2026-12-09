@@ -15,13 +15,16 @@ import type { PriceHistory } from '../model/price';
 import { marketMoves } from '../model/markets';
 import { priceSymbol } from '../model/price';
 import { ComingUp } from './ComingUp';
-import { Help } from './Fold';
+import { Fold, Help, useFolds } from './Fold';
+import { TopScores, useScored } from './LookView';
+import { useLookScores } from '../data/lookData';
+import type { LookItem } from '../model/lookScore';
 
 type Grid = string[][];
 const GROUPS: [ResearchCompany['group'], string][] = [['top', 'Biggest exposures'], ['watch', 'Watching'], ['held', 'Held directly']];
 
 /** The companies you research: top exposures, your watchlist and shares held on chosen platforms. */
-export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fmt }: { topcos?: Grid; watchlist?: Grid; notes?: Grid; figures?: Grid; holdings: Holding[]; cfg: AppConfig; fmt: Fmt }) {
+export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fmt, lookItems = [] }: { topcos?: Grid; watchlist?: Grid; notes?: Grid; figures?: Grid; holdings: Holding[]; cfg: AppConfig; fmt: Fmt; lookItems?: LookItem[] }) {
   const list = useMemo(() => researchCompanies(readTopCompanies(readTable(topcos)), watchlist, holdings, cfg), [topcos, watchlist, holdings, cfg]);
   const allNotes = useMemo(() => readCompanyNotes(notes), [notes]);
   const allFigures = useMemo(() => readCompanyFigures(figures), [figures]);
@@ -30,6 +33,15 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
   const [order, setOrder] = useState<string[]>([]);
   const [part, setPart] = useState<CompanyPart>('overview');
   const picked = list.find((c) => c.name === open) ?? null;
+  const folds = useFolds();
+  const [lookOn, setLookOn] = useState(() => folds.isOpen('topscores'));
+  const look = useLookScores(lookItems, lookOn);
+  const scored = useScored(lookItems, look.records);
+  const scoreOf = useMemo(() => {
+    const by = Object.fromEntries(scored.map((x) => [x.symbol, x.score]));
+    return Object.fromEntries(list.map((c) => [c.name, c.ticker ? by[priceSymbol(c.ticker, c.country)] ?? null : null]));
+  }, [scored, list]);
+  const bySymbol = useMemo(() => Object.fromEntries(list.filter((c) => c.ticker).map((c) => [priceSymbol(c.ticker, c.country), c])), [list]);
   if (!list.length) return null;
   const toTop = () => setTimeout(() => {
     const el = document.getElementById('companies-bar') ?? document.getElementById('company-detail');
@@ -62,6 +74,13 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
       <h2>Companies</h2>
       <p className="muted small">Share price moves, P/E and dividend yield. Tap a company for what it does, its results, checks and notes.</p>
       <Help>Share prices now against last week, last month and a year ago (in each company's own currency, price only), with the P/E (price ÷ the last 12 months' earnings per share; hover for the forward P/E) and dividend yield. Sort by the biggest movers, then tap a company for what it does, its revenue and profit over the years with a forecast, margins and costs, staff numbers and revenue by market, simple health checks, key events on its share price and its annual reports. Each also gets notes from its annual reports (put "no" in the watchlist's Follow column to leave one out).</Help>
+      {lookItems.length > 0 && (
+        <div className="extras-grid look-strip">
+          <Fold id="topscores" folds={folds} size="full" title="Highest look scores" summary={scored.length ? `${scored[0].name} ${scored[0].score}, ${scored.slice(1, 3).map((x) => `${x.name} ${x.score}`).join(', ')}` : 'A prompt to look closer: value, quality, trend and outlook in one number'} onOpen={() => setLookOn(true)}>
+            {(o) => (o ? <TopScores items={lookItems} scored={scored} waiting={look.waiting} onOpen={(x) => { const c = bySymbol[x.symbol]; if (c) pick(c); }} canOpen={(x) => !!bySymbol[x.symbol]} /> : null)}
+          </Fold>
+        </div>
+      )}
       <HeatMap list={list} hs={hs} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }} />
       <div data-jump="Share prices">
       <MovesTable
@@ -72,6 +91,7 @@ export function Companies({ topcos, watchlist, notes, figures, holdings, cfg, fm
         onOpen={(name) => { const c = list.find((x) => x.name === name); if (c) pick(c); }}
         onOrder={setOrder}
         openKey={open}
+        scores={lookItems.length ? scoreOf : undefined}
       />
       </div>
       <ComingUp list={list} notes={allNotes} onOpen={(name) => { const c = list.find((x) => x.name === name); if (c && open !== name) pick(c); }} />

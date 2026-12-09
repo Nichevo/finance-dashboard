@@ -3,12 +3,15 @@
  * Every tab stays mounted (hidden when not shown) so prices load once and open cards keep their state.
  * A sticky bar holds the tabs and a jump menu of the sections on the current tab.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppConfig } from '../config/appConfig';
 import type { Fmt } from '../format';
 import type { Holding } from '../model/invest';
 import { Companies } from './Companies';
 import { Markets } from './Markets';
+import { lookItems } from '../data/lookData';
+import { readTable, readTopCompanies } from '../model/portfolio';
+import { researchCompanies } from '../model/watchlist';
 
 export type CompaniesTab = 'markets' | 'economy' | 'sectors' | 'companies';
 export const COMPANIES_TAB_KEY = 'fd.companies.tab';
@@ -29,6 +32,8 @@ export function CompaniesView({ ds, cfg, holdings, fmt }: { ds: Record<string, G
     return 'markets';
   });
   const shown = tabs.includes(tab) ? tab : tabs[0];
+  // Companies for the look score: the ones you follow plus the NZX 50 and the largest S&P 500 companies.
+  const items = useMemo(() => lookItems(researchCompanies(readTopCompanies(readTable(ds.topcos)), ds.watchlist, holdings, cfg), cfg.settings), [ds.topcos, ds.watchlist, holdings, cfg]);
   const root = useRef<HTMLDivElement>(null);
   // The sticky bar's height, so the company list on wide screens can sit just under it.
   useEffect(() => {
@@ -56,11 +61,11 @@ export function CompaniesView({ ds, cfg, holdings, fmt }: { ds: Record<string, G
       </div>
       <div ref={root} className="companies-tabs">
         {marketsOn && (
-          <Markets cfg={cfg} holdings={holdings} fmt={fmt} notes={ds.companynotes} tab={shown === 'companies' ? 'markets' : shown} hideAll={shown === 'companies'} onTab={(t) => go(t)} />
+          <Markets cfg={cfg} holdings={holdings} fmt={fmt} notes={ds.companynotes} tab={shown === 'companies' ? 'markets' : shown} hideAll={shown === 'companies'} onTab={(t) => go(t)} lookItems={items} />
         )}
         {companiesOn && (
           <div hidden={shown !== 'companies'}>
-            <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} />
+            <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} lookItems={items} />
           </div>
         )}
       </div>

@@ -20,7 +20,8 @@ function save(s: Saved) {
 /** Open and expanded state for a group of folds, kept in this browser. */
 export function useFolds() {
   const [s, setS] = useState<Saved>(load);
-  const update = useCallback((f: (old: Saved) => Saved) => setS((old) => { const next = f(old); save(next); return next; }), []);
+  // Start from what's saved now, so two groups of folds on one page don't undo each other's changes.
+  const update = useCallback((f: (old: Saved) => Saved) => setS(() => { const next = f(load()); save(next); return next; }), []);
   return {
     isOpen: (id: string) => !!s[id]?.open,
     isBig: (id: string) => !!s[id]?.big,

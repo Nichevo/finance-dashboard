@@ -33,6 +33,11 @@ import type { Step } from '../model/comove';
 import { basket, sectorFund, step, together } from '../model/comove';
 import { membersFor } from '../model/indexMembers';
 import { savePeMemo } from '../peMemo';
+import { saveLook, useLookRecords, useLookWeights } from '../lookStore';
+import type { LookRecord } from '../model/lookScore';
+import { lookParts, lookRef, lookTotal, monthChange, ranked, yearChange } from '../model/lookScore';
+import { FUNDS } from '../data/lookData';
+import { LookCard } from './LookView';
 
 type Load<T> = { state: 'loading' } | { state: 'done'; value: T } | { state: 'error'; message: string };
 
@@ -175,6 +180,22 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const trade = useMemo(() => trading(longH), [longH]);
   const score = useMemo(() => scorecard(fin ? companyChecks(fin) : [], valueChecks(band, expectedNow, pastGrowth(fin, 'eps'))), [fin, band, expectedNow]);
   const toChecks = () => setPart('checks');
+  // Look score: worked out from what this page has loaded, and saved so the Sectors and Companies tabs can use it.
+  const lookSector = useMemo(() => sectorName || [...membersFor('^NZ50', {}), ...membersFor('^GSPC', {})].find((m) => m.ticker === yahooSymbol.toUpperCase())?.sector || '', [yahooSymbol, sectorName]);
+  const ref = useMemo(() => lookRef(yahooSymbol, lookSector, FUNDS), [yahooSymbol, lookSector]);
+  const refH = useLoad<PriceHistory | null>(() => (yahooSymbol && !tickerWaiting ? priceHistory(ref.symbol, '1y').catch(() => null) : Promise.resolve(null)), `lookref:${ref.symbol}|${yahooSymbol}|${tickerWaiting}`);
+  const lookReady = long.state === 'done' && fromYahoo.state === 'done' && refH.state === 'done' && (sec.state !== 'loading') && (!needYahoo || yahoo.state !== 'loading');
+  const lookRec = useMemo<LookRecord | null>(() => {
+    if (!lookReady || !yahooSymbol) return null;
+    const h = longH ?? (today.state === 'done' ? today.value : null);
+    const parts = lookParts({ band, checks: fin ? companyChecks(fin) : [], h, ref: { label: ref.label, h: refH.state === 'done' ? refH.value : null }, analysts: analystView });
+    return { symbol: yahooSymbol.toUpperCase(), name: company.name, sector: lookSector, parts, month: monthChange(h), year: yearChange(h), asOf: new Date().toISOString().slice(0, 10) };
+  }, [lookReady, yahooSymbol, longH, today, band, fin, ref, refH, analystView, company.name, lookSector]);
+  useEffect(() => { if (lookRec && lookTotal(lookRec.parts).score != null) saveLook(lookRec); }, [lookRec]);
+  const allLooks = useLookRecords();
+  const [lookW] = useLookWeights();
+  const lookAll = useMemo(() => ranked(Object.values(allLooks), lookW), [allLooks, lookW]);
+  const lookAt = lookRec ? lookAll.findIndex((x) => x.symbol === lookRec.symbol) : -1;
 
   return (
     <section className="card company" id="company-detail" data-jump={company.name}>
@@ -197,6 +218,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
 
       <div hidden={part !== 'overview'}>
       <Glance r={r} cur={priceH?.currency ?? ''} value={value.state === 'done' ? value.value : null} band={band} divs={divs} next={next} score={score} pos={pos} limit={limit} fmt={fmt} onScore={toChecks} beta={b ? { value: b.beta, index: homeIndex(yahooSymbol).label } : null} trading={trade} steps={steps} />
+      <LookCard rec={lookRec} rank={lookAt >= 0 ? lookAt + 1 : undefined} of={lookAll.length} />
 
       <h3>What they do</h3>
       {wiki.state === 'loading' && <p className="muted small">Loading…</p>}
