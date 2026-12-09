@@ -22,6 +22,8 @@ import { CHART_PERIODS, KINDS, kindOf, marketSummary, movesInNzd, nearHighs, nzd
 import type { Holding } from '../model/invest';
 import type { Fmt } from '../format';
 import { MarketExtras } from './MarketExtras';
+import type { LookItem } from '../model/lookScore';
+import { scoreColour } from './LookView';
 import type { ExtrasTab } from './MarketExtras';
 import { readCompanyNotes } from '../model/events';
 import { COLOURS, nice, p1, pts } from './investUi';
@@ -109,12 +111,12 @@ function useValuation(symbol: string, on: boolean): Valuation | null {
 }
 
 /** One table row; reports its moves upward so the table can sort. */
-function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean; extras?: boolean; market?: MarketCols }) {
+function MoveRow({ row, onMoves, onOpen, open, extras, market, score }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean; extras?: boolean; market?: MarketCols; score?: number | null }) {
   const s = useHistory(row.symbol, row.name, row.country);
   const h = s.state === 'done' ? s.h : null;
   const v = useValuation(s.state === 'done' ? s.symbol : '', !!extras);
   const yld = extras ? trailingYield(h) : null;
-  const span = extras ? 8 : market ? 7 : 6;
+  const span = (extras ? 8 : market ? 7 : 6) + (score !== undefined ? 1 : 0);
   const raw = useMemo(() => (h ? marketMoves(h, !!row.rate) : null), [h, row.rate]);
   const cur = h ? quoteCurrency(row.symbol, h.currency) : '';
   const convert = !!market?.nzd && !!raw && !row.fx && !row.rate && row.symbol !== '^VIX';
@@ -139,6 +141,7 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowD
             : <td className="num wide-cell">{move(m.fromHigh, row.rate)}</td>}
           {extras && <td className="num" title={v?.forwardPe != null ? `Forward P/E ${v.forwardPe.toFixed(1)}` : undefined}>{v?.pe != null ? v.pe.toFixed(1) : <span className="muted">–</span>}</td>}
           {extras && <td className="num wide-cell">{yld != null ? p1(yld) : <span className="muted">–</span>}</td>}
+          {score !== undefined && <td className="num">{score != null ? <b style={{ color: scoreColour(score) }} title="Look score">{score}</b> : <span className="muted">–</span>}</td>}
         </>
       );
   return (
@@ -151,7 +154,9 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market }: { row: MoveRowD
 }
 
 /** A table of prices with a small graph and week / month / year moves. Rows can be grouped and tapped. */
-export function MovesTable({ groups, label, onOpen, openKey, onHistories, onOrder, extras, market, sortBy }: {
+export function MovesTable({ groups, label, onOpen, openKey, onHistories, onOrder, extras, market, sortBy, scores }: {
+  /** Look scores by row key: adds a Score column. */
+  scores?: Record<string, number | null>;
   groups: { title?: string; rows: MoveRowDef[] }[];
   /** Market update: Today column, range bar, NZD moves. */
   market?: MarketCols;
@@ -197,12 +202,12 @@ export function MovesTable({ groups, label, onOpen, openKey, onHistories, onOrde
       <div className="hscroll">
         <table className="moves" aria-label={label}>
           <thead>
-            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th>{market && <th className="num">Today</th>}<th className={`num${market ? ' wide-cell' : ''}`}>Week</th><th className="num wide-cell">Month</th><th className="num">Year</th>{market ? <th className="small muted range-cell">52 weeks</th> : <th className="num wide-cell">From high</th>}{extras && <><th className="num">P/E</th><th className="num wide-cell">Yield</th></>}</tr>
+            <tr><th /><th className="small muted">3 months</th><th className="num">Last</th>{market && <th className="num">Today</th>}<th className={`num${market ? ' wide-cell' : ''}`}>Week</th><th className="num wide-cell">Month</th><th className="num">Year</th>{market ? <th className="small muted range-cell">52 weeks</th> : <th className="num wide-cell">From high</th>}{extras && <><th className="num">P/E</th><th className="num wide-cell">Yield</th></>}{scores && <th className="num" title="Look score, 0 to 100">Score</th>}</tr>
           </thead>
           {groups.map((g, gi) => g.rows.length > 0 && (
             <tbody key={g.title ?? gi}>
-              {multi && g.title && <tr className="group"><th colSpan={extras ? 9 : market ? 8 : 7}>{g.title}</th></tr>}
-              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen && !r.noOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} market={market} />)}
+              {multi && g.title && <tr className="group"><th colSpan={(extras ? 9 : market ? 8 : 7) + (scores ? 1 : 0)}>{g.title}</th></tr>}
+              {order(g.rows).map((r) => <MoveRow key={r.key} row={r} onMoves={report} onOpen={onOpen && !r.noOpen ? () => onOpen(r.key) : undefined} open={openKey === r.key} extras={extras} market={market} score={scores ? scores[r.key] ?? null : undefined} />)}
             </tbody>
           ))}
         </table>
@@ -280,7 +285,7 @@ function OpenNow({ statuses, now }: { statuses: (MarketStatus | undefined)[]; no
 }
 
 /** Market update: a written summary, regions, the main share indexes, the dollar, rates and more, from the `market_indexes` setting. */
-export function Markets({ cfg, holdings = [], fmt, notes, tab = 'markets', hideAll = false, onTab }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt; notes?: string[][]; tab?: ExtrasTab; hideAll?: boolean; onTab?: (t: ExtrasTab) => void }) {
+export function Markets({ cfg, holdings = [], fmt, notes, tab = 'markets', hideAll = false, onTab, lookItems = [] }: { cfg: AppConfig; holdings?: Holding[]; fmt?: Fmt; notes?: string[][]; tab?: ExtrasTab; hideAll?: boolean; onTab?: (t: ExtrasTab) => void; lookItems?: LookItem[] }) {
   const companyNotes = useMemo(() => readCompanyNotes(notes), [notes]);
   const list = useMemo(() => readMarkets(cfg.settings.market_indexes), [cfg.settings.market_indexes]);
   const [hs, setHs] = useState<Record<string, PriceHistory | null>>({});
@@ -419,7 +424,7 @@ export function Markets({ cfg, holdings = [], fmt, notes, tab = 'markets', hideA
       <Help label="Choosing these">Choose these in the sheet with the <code>market_indexes</code> setting, e.g. <code>NZX 50 (^NZ50), S&amp;P 500 (^GSPC), NZD/USD (NZDUSD=X)</code>, using Yahoo Finance symbols.</Help>
     </section>
     <section className="card" hidden={hideAll}>
-      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} notes={companyNotes} tab={tab} onTab={onTab} />
+      <MarketExtras cfg={cfg} hs={hs} rows={rowMoves} fx={fx} holdings={holdings} fmt={fmt} vix={mood} notes={companyNotes} tab={tab} onTab={onTab} lookItems={lookItems} />
     </section>
     </>
   );

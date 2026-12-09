@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { AppConfig } from '../config/appConfig';
 import { priceHistory } from '../data/companyData';
 import type { Fmt } from '../format';
@@ -126,8 +127,8 @@ export function YourSectorsTable({ holdings, cfg, fmt, onPick }: { holdings: Hol
 }
 
 /** One sector: what drives it, how it's done against the market, your money in it, and its companies. */
-export function SectorPanel({ sector, hs, holdings, notes, cfg, fmt, onClose }: {
-  sector: Sector; hs: Hists | null; holdings: Holding[]; notes: CompanyNote[]; cfg: AppConfig; fmt: Fmt; onClose: () => void;
+export function SectorPanel({ sector, hs, holdings, notes, cfg, fmt, onClose, children }: {
+  sector: Sector; hs: Hists | null; holdings: Holding[]; notes: CompanyNote[]; cfg: AppConfig; fmt: Fmt; onClose: () => void; children?: ReactNode;
 }) {
   const info = SECTOR_INFO[sector];
   const nzMembers = useMemo(() => membersFor('^NZ50', cfg.settings).filter((m) => canonicalSector(m.sector) === sector), [cfg.settings, sector]);
@@ -161,6 +162,7 @@ export function SectorPanel({ sector, hs, holdings, notes, cfg, fmt, onClose }: 
         <div className="stat"><span>Your money in it</span><b>{fmt.money(mine)} <small className="muted">{total > 0 ? p1(mine / total) : ''} · limit {p1(limit)}</small></b></div>
         <div className="stat"><span>Index weight</span><b>NZX 50 {p1((weightsFor('^NZ50', cfg.settings)[sector] ?? 0) / 100)} <small className="muted">World {p1((weightsFor('URTH', cfg.settings)[sector] ?? 0) / 100)}</small></b></div>
       </div>
+      {children}
       {direct.length > 0 && (
         <table className="moves"><thead><tr><th>You hold directly</th><th className="num">Value</th></tr></thead>
           <tbody>{direct.map((h, i) => <tr key={h.name + i}><th scope="row">{h.name.replace(/\s*[–-]\s.*$/, '')}<small className="muted"> {h.platform}</small></th><td className="num">{fmt.money(h.value)}</td></tr>)}</tbody></table>
