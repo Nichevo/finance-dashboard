@@ -29,7 +29,7 @@ export interface YearReturn {
 }
 
 /**
- * Year-end close against the previous year-end close (the previous year must reach December).
+ * Year-end close against the previous year-end close (the previous year's last point must be in Oct to Dec).
  * The running year (the year of `today`) is the return so far and marked partial.
  */
 export function yearlyReturns(h: Pick<PriceHistory, 'dates' | 'closes'>, today: string): YearReturn[] {
@@ -46,8 +46,8 @@ export function yearlyReturns(h: Pick<PriceHistory, 'dates' | 'closes'>, today: 
   for (let i = 1; i < years.length; i++) {
     const y = years[i], prev = last.get(years[i - 1])!;
     if (years[i - 1] !== y - 1) continue;
-    // The year before must be complete, i.e. reach December.
-    if (prev.date.slice(5, 7) !== '12') continue;
+    // The year before must reach its last quarter (Yahoo sometimes gives quarterly points dated Oct 1 for Oct to Dec).
+    if (Number(prev.date.slice(5, 7)) < 10) continue;
     const end = last.get(y)!;
     out.push({ year: y, ret: round1((end.close / prev.close - 1) * 100), partial: y >= thisYear });
   }

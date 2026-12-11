@@ -1,6 +1,7 @@
 /**
  * Yearly returns for the Years tab: the whole monthly price history of a market through
  * this site's /api/price function (symbol only), turned into calendar-year returns on the device.
+ * The S&P 500 also gets the years its history doesn't reach (back to 1872) from a bundled long-run table.
  * Past years never change, so each market's years are kept in localStorage and asked again once a day
  * (for this year's return so far).
  */
@@ -8,9 +9,11 @@ import { useEffect, useState } from 'react';
 import { priceHistory } from './companyData';
 import type { YearReturn } from '../model/yearlyReturns';
 import { yearlyReturns } from '../model/yearlyReturns';
+import { SP500_SYMBOL, fillFromLong } from '../model/sp500Long';
 
-export interface YearlySeries { rows: YearReturn[]; currency: string }
-const KEY = 'fd.years.v1';
+/** `long`: how many years came from the bundled long-run table, and the first of them. */
+export interface YearlySeries { rows: YearReturn[]; currency: string; long?: { added: number; from: number | null } }
+const KEY = 'fd.years.v2';
 /** Today on this device, as YYYY-MM-DD. */
 export function localToday(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -29,14 +32,15 @@ const inFlight = new Map<string, Promise<YearlySeries | null>>();
 export function loadYearly(symbol: string): Promise<YearlySeries | null> {
   const today = localToday();
   const kept = readStore()[symbol];
-  if (kept && kept.at === today) return Promise.resolve({ rows: kept.rows, currency: kept.currency });
+  if (kept && kept.at === today) return Promise.resolve({ rows: kept.rows, currency: kept.currency, long: kept.long });
   if (!inFlight.has(symbol)) {
     inFlight.set(symbol, priceHistory(symbol, 'max').then((h) => {
-      if (!h) return kept ? { rows: kept.rows, currency: kept.currency } : null;
-      const s = { rows: yearlyReturns(h, today), currency: h.currency };
+      if (!h) return kept ? { rows: kept.rows, currency: kept.currency, long: kept.long } : null;
+      let s: YearlySeries = { rows: yearlyReturns(h, today), currency: h.currency };
+      if (symbol === SP500_SYMBOL) { const f = fillFromLong(s.rows); s = { ...s, rows: f.rows, long: { added: f.added, from: f.from } }; }
       if (s.rows.length) save(symbol, s, today);
       return s;
-    }).catch((e) => { if (kept) return { rows: kept.rows, currency: kept.currency }; throw e; })
+    }).catch((e) => { if (kept) return { rows: kept.rows, currency: kept.currency, long: kept.long }; throw e; })
       .finally(() => inFlight.delete(symbol)));
   }
   return inFlight.get(symbol)!;

@@ -16,7 +16,10 @@ export function priceUrls(symbol, range) {
   const r = RANGES[range] ? range : null;
   if (!r || !/^\^?[A-Z0-9][A-Z0-9.\-=]{0,14}$/.test(s)) return null;
   const [yi, si] = RANGES[r];
-  const out = [{ source: 'yahoo', url: `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${r}&interval=${yi}&events=div%2Csplits` }];
+  const base = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}`;
+  const out = [{ source: 'yahoo', url: `${base}?range=${r}&interval=${yi}&events=div%2Csplits` }];
+  // For the whole history ask from 1900 explicitly first (range=max can come back shorter); period2 is the end of today (UTC) so answers cache for the day.
+  if (r === 'max') out.unshift({ source: 'yahoo', url: `${base}?period1=-2208988800&period2=${(Math.floor(Date.now() / 864e5) + 1) * 86400}&interval=${yi}&events=div%2Csplits` });
   if (!/[.^=]/.test(s)) {
     const from = r === 'max' ? '18700101' : new Date(Date.now() - parseInt(r, 10) * 366 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     out.push({ source: 'stooq', url: `https://stooq.com/q/d/l/?s=${encodeURIComponent(s.toLowerCase())}.us&i=${si}&d1=${from}` });

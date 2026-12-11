@@ -9,6 +9,12 @@ describe('share prices', () => {
     expect(h).toEqual({ symbol: 'CHPA', currency: 'USD', dates: ['2021-01-04', '2026-01-05'], closes: [10, 40] });
     expect(readYahooChart({ chart: { result: null } })).toBeNull();
   });
+  it('dates bars in the exchange time zone', () => {
+    // 1 Dec 2025 00:00 in New Zealand (UTC+13) is 30 Nov 11:00 UTC.
+    const t = Date.UTC(2025, 10, 30, 11) / 1000;
+    const h = readYahooChart({ chart: { result: [{ meta: { gmtoffset: 46800 }, timestamp: [t], indicators: { quote: [{ close: [1] }] } }] } });
+    expect(h?.dates).toEqual(['2025-12-01']);
+  });
   it('keeps daily volumes in line with the kept closes', () => {
     const h = readYahooChart({ chart: { result: [{ meta: { symbol: 'X', currency: 'NZD' }, timestamp: [day('2026-01-05'), day('2026-01-06'), day('2026-01-07')], indicators: { quote: [{ close: [10, null, 11], volume: [500, 0, null] }] } }] } })!;
     expect(h.closes).toEqual([10, 11]);

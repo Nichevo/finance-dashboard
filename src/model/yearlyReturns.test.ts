@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bands, inNzd, leadCount, nzdPair, quilt, readYearlyTab, yearlyReturns, yearStory } from './yearlyReturns';
 import type { YearReturn } from './yearlyReturns';
+import { SP500_LONG, fillFromLong } from './sp500Long';
 
 const yr = (pairs: [number, number][], partialYear?: number): YearReturn[] => pairs.map(([year, ret]) => ({ year, ret, partial: year === partialYear }));
 
@@ -15,6 +16,10 @@ describe('yearlyReturns', () => {
       { year: 2025, ret: -10, partial: false },
       { year: 2026, ret: 10, partial: true },
     ]);
+  });
+  it('accepts quarterly points dated at the start of the last quarter', () => {
+    const h = { dates: ['2023-10-01', '2024-04-01', '2024-10-01'], closes: [100, 90, 120] };
+    expect(yearlyReturns(h, '2025-06-01')).toEqual([{ year: 2024, ret: 20, partial: false }]);
   });
   it('skips a year when the year before has no December close or is missing', () => {
     const h = { dates: ['2020-06-01', '2021-12-01', '2023-12-01', '2024-12-01'], closes: [1, 2, 3, 6] };
@@ -85,5 +90,19 @@ describe('readYearlyTab', () => {
       { name: 'Fund X', rows: [{ year: 2025, ret: -3.2, partial: false }, { year: 2026, ret: 7, partial: true }] },
     ]);
     expect(readYearlyTab([['A', 'B']])).toEqual([]);
+  });
+});
+
+describe('long-run S&P 500 years', () => {
+  it('covers 1872 to 2025 and only fills years the live history lacks', () => {
+    expect(SP500_LONG[0].year).toBe(1872);
+    expect(SP500_LONG[SP500_LONG.length - 1].year).toBe(2025);
+    const live = yr([[1928, 37.9], [1929, -11.9]]);
+    const f = fillFromLong(live);
+    expect(f.added).toBe(SP500_LONG.length - 2);
+    expect(f.from).toBe(1872);
+    expect(f.rows.find((r) => r.year === 1928)?.ret).toBe(37.9);
+    expect(f.rows.map((r) => r.year)).toEqual([...f.rows.map((r) => r.year)].sort((a, b) => a - b));
+    expect(fillFromLong(SP500_LONG).added).toBe(0);
   });
 });
