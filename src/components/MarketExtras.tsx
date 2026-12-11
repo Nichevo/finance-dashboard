@@ -13,16 +13,16 @@ import type { PriceHistory } from '../model/price';
 import { pairsOutOfStep, step, stepText, together } from '../model/comove';
 import type { CompanyNote } from '../model/events';
 import type { Sector } from '../model/sectors';
-import { LeadersTable, ReactsTable, SectorPanel, YourSectorsTable } from './SectorView';
-import { SectorScores, WhereToLook, useScored } from './LookView';
+import { SectorPanel, SectorReacts, SectorTable } from './SectorView';
+import { LookWeights, SectorScores, useScored } from './LookView';
+import { sectorRows } from '../model/sectorTable';
 import { useLookScores } from '../data/lookData';
 import type { LookItem } from '../model/lookScore';
-import { lookSummary, sectorLooks } from '../model/lookScore';
+import { sectorLooks } from '../model/lookScore';
 import { NzRates } from './EconomyView';
 import { p1 } from './investUi';
 import { Block, Help } from './Fold';
 import { EconomyBrief } from './EconomyBrief';
-import { currencySummary, leadersSummary, moversSummary, rangeSummary, splitSummary, weightsSummary } from '../model/cardSummary';
 import { SECTORS, SECTOR_INFO, canonicalSector, leaders, weightsFor, yourSectors } from '../model/sectors';
 import { econCalendar, econSettings } from '../model/economy';
 
@@ -86,11 +86,6 @@ function SpanSwitch({ span, set }: { span: Span; set: (s: Span) => void }) {
   );
 }
 
-type SectorView = 'today' | 'trend' | 'look' | 'mix' | 'reacts';
-const SECTOR_VIEWS: { id: SectorView; label: string }[] = [
-  { id: 'today', label: 'Today' }, { id: 'trend', label: 'Trend' }, { id: 'look', label: 'Look score' }, { id: 'mix', label: 'Your mix' }, { id: 'reacts', label: 'Reacts to' },
-];
-
 const cls = (x: number | null | undefined) => (x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : '');
 
 export type ExtrasTab = 'markets' | 'economy' | 'sectors';
@@ -107,7 +102,6 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   holdings: Holding[]; fmt?: Fmt; vix: MoodInfo | null; notes?: CompanyNote[]; tab?: ExtrasTab; onTab?: (t: ExtrasTab) => void; lookItems?: LookItem[];
 }) {
   const [pick, setPick] = useState<Sector | null>(null);
-  const [reactsOn, setReactsOn] = useState(false);
   const [leadersOn, setLeadersOn] = useState(wide);
   const [lookOn, setLookOn] = useState(false);
   const open = (s: Sector | null) => {
@@ -119,10 +113,9 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const [moversOn, setMoversOn] = useState(wide);
   const [sectorsOn, setSectorsOn] = useState(wide);
   const [youAll, setYouAll] = useState(false);
-  const [sview, setSviewState] = useState<SectorView>(() => { try { const v = localStorage.getItem('fd.sectors.view') as SectorView | null; return v && SECTOR_VIEWS.some((x) => x.id === v) ? v : 'today'; } catch { return 'today'; } });
-  const setSview = (v: SectorView) => { setSviewState(v); try { localStorage.setItem('fd.sectors.view', v); } catch { /* this visit only */ } };
+  const [weightsOpen, setWeightsOpen] = useState(false);
   // The Sectors tab's "worth knowing" needs the sector prices as soon as it's shown.
-  useEffect(() => { if (tab === 'sectors') { setSectorsOn(true); setLeadersOn(true); } }, [tab]);
+  useEffect(() => { if (tab === 'sectors') { setSectorsOn(true); setLeadersOn(true); setLookOn(true); } }, [tab]);
   // The Economy tab loads its figures the first time it's shown (every tab stays mounted).
   const [econOn, setEconOn] = useState(tab === 'economy');
   useEffect(() => { if (tab === 'economy') setEconOn(true); }, [tab]);
@@ -157,7 +150,6 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const r3m = rate('^IRX'), r10 = rate('^TNX');
   const nzxMoves = movers(nzx.map((m) => ({ ...m, move: memberMoves?.[m.ticker]?.[span] ?? null })), 3);
   const sectors = US_SECTORS.map((s) => ({ ...s, move: sectorMoves?.[s.symbol]?.[span] ?? null })).sort((a, b) => (b.move ?? -9) - (a.move ?? -9));
-  const maxSector = Math.max(0.005, ...sectors.map((s) => Math.abs(s.move ?? 0)));
   const days = span === 'day' ? 3 : 8;
   // Sectors out of step: with the S&P 500, and pairs that usually move together but split.
   const sectorHists = useHists([...US_SECTORS.map((x) => x.symbol), '^GSPC'], sectorsOn || leadersOn || lookOn || !!pick);
@@ -173,28 +165,15 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const share = rows.filter((r) => r.kind === 'shares' && r.moves);
 
   // One-line summaries for the closed cards (empty until their figures are in).
-  const money = (n: number) => fmt?.money(n) ?? n.toFixed(0);
   const leaderRows = useMemo(() => (sectorHists ? leaders(SECTORS.map((x) => ({ label: x, symbol: SECTOR_INFO[x].fund, h: sectorHists[SECTOR_INFO[x].fund] })), sectorHists['^GSPC']) : []), [sectorHists]);
   const look = useLookScores(lookItems, lookOn);
   const scored = useScored(lookItems, look.records);
   const yours = useMemo(() => (holdings.length ? yourSectors(holdings, (h) => proxySymbol({ ...h, region: '' }), cfg.settings) : null), [holdings, cfg.settings]);
-  const sum = {
-    split: fmt ? splitSummary(split, money) : '',
-    currency: fmt ? currencySummary(effect, money) : '',
-    movers: memberMoves ? moversSummary(nzxMoves.up, nzxMoves.down) : 'Biggest risers and fallers',
-    look: lookSummary(sectorLooks(scored), scored) || 'Sectors with the most companies scoring well',
-    sectors: sectorMoves ? rangeSummary(sectors) : 'The S&P 500\'s 11 sectors',
-    leaders: leadersSummary(leaderRows) || 'Ahead of or behind the S&P 500',
-    reacts: 'How each sector moves with rates, oil and the US dollar',
-    yours: (yours && yours.placed > 0 ? weightsSummary(yours.share, weightsFor('URTH', cfg.settings), 'MSCI World') : '') || 'Your weights against the market',
-  };
-  const sectorNotes: { tag: string; cls: string; text: string; view: SectorView }[] = [
-    ...Object.entries(offIndex).slice(0, 2).map(([sym, txt]) => ({ tag: 'Out of step', cls: 'hl-unusual', text: `${US_SECTORS.find((x) => x.symbol === sym)?.label}: ${txt.replace(/^Out of step/, 'out of step')}`, view: 'today' as const })),
-    ...(sum.leaders && leaderRows.length ? [{ tag: 'Trend', cls: 'hl-streak', text: sum.leaders, view: 'trend' as const }] : []),
-    ...(yours && yours.placed > 0 && fmt && sum.yours !== 'Your weights against the market' ? [{ tag: 'Your mix', cls: 'hl-next', text: sum.yours, view: 'mix' as const }] : []),
-    ...(scored.length ? [{ tag: 'Look score', cls: 'hl-changed', text: sum.look, view: 'look' as const }] : []),
-    ...(sectorMoves && !Object.keys(offIndex).length ? [{ tag: span === 'day' ? 'Today' : 'This week', cls: 'hl-changed', text: sum.sectors, view: 'today' as const }] : []),
-  ];
+  const tableRows = useMemo(() => sectorRows({
+    hs: sectorHists, span, leaders: leaderRows, steps: offIndex, looks: sectorLooks(scored),
+    you: yours && yours.placed > 0 && fmt ? yours.share : null, world: weightsFor('URTH', cfg.settings),
+  }), [sectorHists, span, leaderRows, offIndex, scored, yours, fmt, cfg.settings]);
+  const pickRow = pick ? tableRows.find((r) => r.sector === pick) ?? null : null;
   const ratesExtra = (
 
             <>
@@ -225,20 +204,6 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
       <h2>{HEADS[tab]}</h2>
       {tab !== 'economy' && <div className="extras-head"><SpanSwitch span={span} set={setSpan} /></div>}
       <div className="extras-grid">
-        <section className="extra-card open-card size-full" hidden={tab !== 'sectors'} data-jump="Worth knowing">
-          <h3 className="open-card-title">Worth knowing</h3>
-          {sectorNotes.length ? sectorNotes.map((n) => (
-            <button type="button" key={n.text} className="hl-row" onClick={() => setSview(n.view)}>
-              <i className={`hl-tag ${n.cls}`}>{n.tag}</i><span><b>{n.text}</b></span>
-            </button>
-          )) : <p className="muted small">{sectorMoves ? 'Nothing stands out right now.' : 'Loading sectors…'}</p>}
-          <div className="segmented sort-switch sector-views" role="group" aria-label="Show sectors by">
-            {SECTOR_VIEWS.filter((v) => (v.id !== 'look' || lookItems.length > 0) && (v.id !== 'mix' || (fmt && holdings.length > 0))).map((v) => (
-              <button key={v.id} aria-pressed={sview === v.id} onClick={() => setSview(v.id)}>{v.label}</button>
-            ))}
-          </div>
-        </section>
-        {pick && fmt && <div id="sector-panel" className="sector-panel-wrap" hidden={tab !== 'sectors'} data-jump={pick}><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)}><SectorScores scored={scored.filter((x) => canonicalSector(x.sector) === pick)} /></SectorPanel></div>}
         {fmt && split.covered > 0 && (
           <Block id="you" hidden={GROUP.you !== tab} title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
             {() => (
@@ -292,47 +257,52 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
             ))}
           </Block>
         )}
-        {lookItems.length > 0 && (
-          <Block id="look" hidden={GROUP.look !== tab || sview !== 'look'} size="full" title="Where to look" onOpen={() => setLookOn(true)}>
-            {(o) => (o ? <WhereToLook items={lookItems} scored={scored} waiting={look.waiting} hs={sectorHists} leaderRows={leaderRows} holdings={holdings} cfg={cfg} onPick={open} /> : null)}
-          </Block>
-        )}
-        <Block id="sectors" hidden={GROUP.sectors !== tab || sview !== 'today'} size="full" title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>
-          {(o) => (!o ? null : !sectorMoves ? <p className="muted small">Loading sectors…</p> : (
-            <>
-              <div className="sector-bars">
-                {sectors.map((s) => (
-                  <div key={s.symbol} className="sector-bar">
-                    <span><button className="linkish" onClick={() => open(canonicalSector(s.label))}>{s.label}</button>{offIndex[s.symbol] && <small className="step-tag" title={offIndex[s.symbol]}> out of step</small>}</span>
-                    <span className="sector-track" aria-hidden="true">
-                      {s.move != null && <i className={s.move >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(s.move) / maxSector) * 50}%` }} />}
-                    </span>
-                    <b className={cls(s.move)}>{s.move != null ? p1(s.move, true) : '–'}</b>
-                    {sectorNews[s.symbol] && <Headline item={sectorNews[s.symbol]} />}
+        <section className="extra-card open-card size-full sectors-card" hidden={tab !== 'sectors'} data-jump={pick ?? `US sectors ${span === 'day' ? 'today' : 'this week'}`}>
+          {pick && fmt ? (
+            <div id="sector-panel">
+              <SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)}>
+                {pickRow && (
+                  <div className="glance-stats">
+                    <div className="stat"><span>{span === 'day' ? 'Today' : 'This week'} · 1 month</span><b><span className={cls(pickRow.now)}>{p1(pickRow.now, true)}</span> · <span className={cls(pickRow.m1)}>{p1(pickRow.m1, true)}</span></b></div>
+                    <div className="stat"><span>3 months · 1 year</span><b><span className={cls(pickRow.m3)}>{p1(pickRow.m3, true)}</span> · <span className={cls(pickRow.y1)}>{p1(pickRow.y1, true)}</span></b></div>
+                    <div className="stat"><span>Against the S&amp;P 500, 3 months</span><b className={cls(pickRow.vs3)}>{pickRow.vs3 != null ? `${pickRow.vs3 >= 0 ? '+' : '−'}${Math.abs(pickRow.vs3 * 100).toFixed(1)} pts` : '–'}</b>{pickRow.trend && <small className="muted">{pickRow.trend}</small>}</div>
+                    <div className="stat"><span>Look score</span><b>{pickRow.score != null ? pickRow.score.toFixed(0) : '–'}</b>{pickRow.scored > 0 && <small className="muted">average of {pickRow.scored}</small>}</div>
                   </div>
-                ))}
-              </div>
+                )}
+                {pickRow?.step && <p className="small"><b>Out of step:</b> {pickRow.step.replace(/^Out of step/, '').trim()}</p>}
+                {sectorNews[SECTOR_INFO[pick].fund] && <p className="small">In the news: <Headline item={sectorNews[SECTOR_INFO[pick].fund]} /></p>}
+                <SectorReacts sector={pick} />
+                <SectorScores scored={scored.filter((x) => canonicalSector(x.sector) === pick)} />
+              </SectorPanel>
+            </div>
+          ) : (
+            <>
+              <h3 className="open-card-title">US sectors {span === 'day' ? 'today' : 'this week'}</h3>
+              <SectorTable rows={tableRows} span={span} waiting={look.waiting} onPick={open} />
               {(splitPairs.length > 0 || Object.keys(offIndex).length > 0) && (
                 <ul className="step-list small">
                   {Object.entries(offIndex).slice(0, 2).map(([sym, txt]) => <li key={sym}><b>{US_SECTORS.find((x) => x.symbol === sym)?.label}</b>: {txt.replace(/^Out of step/, 'out of step')}</li>)}
                   {splitPairs.map((p) => <li key={p.a + p.b}>{p.text}</li>)}
                 </ul>
               )}
-              <Help>The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). "Out of step" compares the latest week and month with the last year: a sector that usually follows the market, or a pair that usually moves together, splitting by more than almost every past week or month. Headlines are the latest news search for the biggest movers: a likely reason, not a certain one. Tap a sector for what drives it, how it's done and your money in it.</Help>
+              {Object.values(sectorNews).some(Boolean) && (
+                <ul className="step-list small">
+                  {Object.entries(sectorNews).filter(([, n]) => n).map(([sym, n]) => <li key={sym}><b>{US_SECTORS.find((x) => x.symbol === sym)?.label}</b>: <Headline item={n} /></li>)}
+                </ul>
+              )}
+              <div className="row-between st-tools">
+                {lookItems.length > 0 && <button type="button" className="linkish small" aria-expanded={weightsOpen} onClick={() => setWeightsOpen(!weightsOpen)}>{weightsOpen ? 'Hide look score weights' : 'Look score weights'}</button>}
+              </div>
+              {weightsOpen && <LookWeights />}
+              <Help>
+                The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). Leading, Lagging, Turning up and Fading compare each sector with the S&amp;P 500 over 3 and 12 months.
+                "Out of step" means a sector that usually follows the market split from it by more than almost every past week or month. Score is the average look score of the NZX 50 members,
+                the largest S&amp;P 500 companies and the companies you follow in that sector{look.waiting ? ` (still working out ${look.waiting} companies)` : ''}. You vs world: bar = your share, line = MSCI World.
+                Tap a sector for its chart, what it reacts to, its companies and your money in it.
+              </Help>
             </>
-          ))}
-        </Block>
-        <Block id="leaders" hidden={GROUP.leaders !== tab || sview !== 'trend'} size="full" title="Sector leaders and laggards" onOpen={() => setLeadersOn(true)}>
-          {(o) => (o ? <LeadersTable hs={sectorHists} onPick={open} /> : null)}
-        </Block>
-        <Block id="reacts" hidden={GROUP.reacts !== tab || sview !== 'reacts'} size="full" title="What sectors react to" onOpen={() => setReactsOn(true)}>
-          {(o) => <ReactsTable on={o && reactsOn} onPick={open} />}
-        </Block>
-        {fmt && holdings.length > 0 && (
-          <Block id="yours" hidden={GROUP.yours !== tab || sview !== 'mix'} size="full" title="Your sectors against the market">
-            {() => <YourSectorsTable holdings={holdings} cfg={cfg} fmt={fmt} onPick={open} />}
-          </Block>
-        )}
+          )}
+        </section>
         <div className="extras-span" hidden={tab !== 'economy'}>
           <EconomyBrief econCfg={econCfg} calendar={calendar} ocr={ocr} vix={vix} ratesExtra={ratesExtra} on={econOn} />
         </div>

@@ -17,6 +17,9 @@ import { LineChart } from './LineChart';
 import { loadLimits } from './HoldingsView';
 import { p1 } from './investUi';
 import { Help } from './Fold';
+import { Ring } from './LookView';
+import type { SectorRow, SectorSort } from '../model/sectorTable';
+import { SECTOR_SORTS, sortRows } from '../model/sectorTable';
 
 type Hists = Record<string, PriceHistory | null>;
 
@@ -151,7 +154,8 @@ export function SectorPanel({ sector, hs, holdings, notes, cfg, fmt, onClose, ch
   const memberRows = nzMembers.map((m) => ({ ...m, year: nz?.[m.ticker] ? marketMoves(nz[m.ticker]!)?.year ?? null : null })).sort((a, b) => (b.year ?? -9) - (a.year ?? -9));
   return (
     <div className="extra-card sector-panel">
-      <div className="row-between"><h4>{sector}</h4><button className="chip" onClick={onClose}>Close</button></div>
+      <button type="button" className="link-btn" onClick={onClose}>‹ All sectors</button>
+      <h4>{sector}</h4>
       <p className="small sector-about">{info.about}</p>
       {note && <p className="small"><b>{note.title || 'Outlook'}</b>{note.detail ? `: ${note.detail}` : ''} <span className="muted">({note.date || note.period}{note.by ? `, ${note.by}` : ''})</span></p>}
       {chart && (
@@ -173,5 +177,81 @@ export function SectorPanel({ sector, hs, holdings, notes, cfg, fmt, onClose, ch
       )}
       <Help>Your money counts holdings with this Sector plus this sector's share of the index funds you hold. The NZ line is the NZX 50 members in this sector, equally weighted. Sector outlooks come from Company notes rows with Kind <code>Sector</code>.</Help>
     </div>
+  );
+}
+
+// ── The one sector table ──────────────────────────────────────────────────────
+
+const SORT_KEY = 'fd.sectors.sort';
+const TREND_TAG: Record<string, [string, string]> = { leading: ['Leading', 'hl-streak'], lagging: ['Lagging', 'hl-unusual'], 'turning up': ['Turning up', 'hl-changed'], fading: ['Fading', 'hl-next'] };
+const pc = (x: number | null | undefined) => (x == null ? '–' : Math.abs(x) < 0.0005 ? '0.0%' : `${x > 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`);
+
+/** Every sector in one sortable table; tap a row for its page. */
+export function SectorTable({ rows, span, waiting, onPick }: { rows: SectorRow[]; span: 'day' | 'week'; waiting: number; onPick: (s: Sector) => void }) {
+  const [by, setByState] = useState<SectorSort>(() => { try { const v = localStorage.getItem(SORT_KEY) as SectorSort | null; return v && (SECTOR_SORTS.some((x) => x.id === v) || v === 'name') ? v : 'now'; } catch { return 'now'; } });
+  const setBy = (v: SectorSort) => { setByState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* this visit only */ } };
+  const order = sortRows(rows, by);
+  const max = Math.max(0.005, ...rows.map((r) => Math.abs(r.now ?? 0)));
+  const mixMax = Math.max(0.05, ...rows.map((r) => Math.max(r.you ?? 0, r.world ?? 0))) * 1.1;
+  const nowLabel = span === 'day' ? 'Today' : 'Week';
+  const head = (id: SectorSort, label: string, cls2 = 'num') => (
+    <button type="button" className={`st-h ${cls2}${by === id ? ' on' : ''}`} onClick={() => setBy(id)} aria-pressed={by === id}>{label}{by === id ? ' ▾' : ''}</button>
+  );
+  const hasMix = rows.some((r) => r.you != null);
+  return (
+    <>
+      <div className="segmented sort-switch st-sorts" role="group" aria-label="Sort sectors by">
+        <span className="muted small">Sort:</span>
+        {SECTOR_SORTS.filter((s) => s.id !== 'mix' || hasMix).map((s) => <button key={s.id} aria-pressed={by === s.id} onClick={() => setBy(s.id)}>{s.id === 'now' ? nowLabel : s.label}</button>)}
+      </div>
+      <div className={`sector-table${hasMix ? '' : ' no-mix'}`} role="table" aria-label="Sectors">
+        <div className="st-row st-head" role="row">
+          {head('name', 'Sector', 'st-name')}{head('now', nowLabel)}{head('m1', '1M', 'num st-wide')}{head('m3', '3M', 'num st-wide')}{head('y1', '1Y', 'num st-wide')}{head('score', 'Score')}{hasMix && head('mix', 'You vs world', 'st-mix st-wide')}
+        </div>
+        {order.map((r) => {
+          const tag = r.step ? ['Out of step', 'hl-unusual'] : TREND_TAG[r.trend];
+          return (
+            <button type="button" key={r.sector} className="st-row" role="row" onClick={() => onPick(r.sector)}>
+              <span className="st-name">
+                <b>{r.sector}</b>{tag && <i className={`hl-tag st-tag ${tag[1]}`}>{tag[0]}</i>}
+                <small className="st-narrow">3M <span className={cls(r.m3)}>{pc(r.m3)}</span> · 1Y <span className={cls(r.y1)}>{pc(r.y1)}</span>{r.you != null && r.world != null ? ` · you ${(r.you * 100).toFixed(0)}% / world ${(r.world * 100).toFixed(0)}%` : ''}</small>
+              </span>
+              <span className="st-now">
+                <span className="st-bar" aria-hidden="true">{r.now != null && <i className={r.now >= 0 ? 'up' : 'down'} style={{ width: `${(Math.abs(r.now) / max) * 50}%` }} />}</span>
+                <b className={`num ${cls(r.now != null && Math.abs(r.now) < 0.0005 ? 0 : r.now)}`}>{pc(r.now)}</b>
+              </span>
+              <span className={`num st-wide ${cls(r.m1)}`}>{pc(r.m1)}</span>
+              <span className={`num st-wide ${cls(r.m3)}`}>{pc(r.m3)}</span>
+              <span className={`num st-wide ${cls(r.y1)}`}>{pc(r.y1)}</span>
+              <span className="st-score">{r.score != null ? <Ring score={r.score} size="sm" /> : <small className="muted">{waiting ? '…' : '–'}</small>}</span>
+              {hasMix && (
+                <span className="st-mix st-wide" title={r.you != null ? `You ${(r.you * 100).toFixed(0)}%, world ${((r.world ?? 0) * 100).toFixed(0)}%` : ''}>
+                  <span className="weight-track" aria-hidden="true"><i style={{ width: `${((r.you ?? 0) / mixMax) * 100}%` }} /><b style={{ width: `${((r.world ?? 0) / mixMax) * 100}%` }} /></span>
+                  <small>{r.you != null ? `${(r.you * 100).toFixed(0)}% · ${((r.world ?? 0) * 100).toFixed(0)}%` : ''}</small>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** What one sector reacts to (5 years of weekly moves), for its page. */
+export function SectorReacts({ sector }: { sector: Sector }) {
+  const hs = useHistories([SECTOR_INFO[sector].fund, '^GSPC', '^TNX', 'CL=F', 'DX-Y.NYB'], true, '5y');
+  const r = useMemo(() => (hs ? reacts(hs[SECTOR_INFO[sector].fund], { market: hs['^GSPC'], rates: hs['^TNX'], oil: hs['CL=F'], usd: hs['DX-Y.NYB'] }) : null), [hs, sector]);
+  if (!hs) return <p className="muted small">Loading five years of prices…</p>;
+  if (!r) return null;
+  const cell = (label: string, x: { move: number; weeks: number } | null) => <div className="stat"><span>{label}</span><b className={cls(x?.move)}>{x ? `${pp(x.move)}%` : '–'}</b><small className="muted">{x ? `average week, ${x.weeks} weeks` : 'too few weeks'}</small></div>;
+  return (
+    <>
+      <h4 className="small">What it reacts to</h4>
+      <div className="glance-stats reacts-stats">
+        <div className="stat"><span>Market (beta)</span><b>{r.beta != null ? r.beta.toFixed(2) : '–'}</b><small className="muted">{r.beta == null ? '' : r.beta > 1.1 ? 'swings more than the market' : r.beta < 0.9 ? 'calmer than the market' : 'moves with the market'}</small></div>
+        {cell('Rates up', r.rates)}{cell('Oil up', r.oil)}{cell('US$ up', r.usd)}
+      </div>
+    </>
   );
 }
