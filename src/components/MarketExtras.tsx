@@ -18,13 +18,13 @@ import { SectorScores, WhereToLook, useScored } from './LookView';
 import { useLookScores } from '../data/lookData';
 import type { LookItem } from '../model/lookScore';
 import { lookSummary, sectorLooks } from '../model/lookScore';
-import { Commodities, EconCalendar, NzEconomy, NzRates, WorldTable, useFigures } from './EconomyView';
-import type { EconKey } from '../model/economy';
-import { nice, p1 } from './investUi';
-import { Fold, FoldTools, Help, useFolds } from './Fold';
-import { currencySummary, dairySummary, datesSummary, figuresSummary, leadersSummary, moversSummary, rangeSummary, ratesSummary, splitSummary, weightsSummary } from '../model/cardSummary';
+import { NzRates } from './EconomyView';
+import { p1 } from './investUi';
+import { Block, Help } from './Fold';
+import { EconomyBrief } from './EconomyBrief';
+import { currencySummary, leadersSummary, moversSummary, rangeSummary, splitSummary, weightsSummary } from '../model/cardSummary';
 import { SECTORS, SECTOR_INFO, canonicalSector, leaders, weightsFor, yourSectors } from '../model/sectors';
-import { econCalendar, econSettings, figureText, indicatorsFor, readGdt } from '../model/economy';
+import { econCalendar, econSettings } from '../model/economy';
 
 type Row = Market & { kind: Kind; moves: MarketMoves | null };
 type Span = 'day' | 'week';
@@ -86,6 +86,11 @@ function SpanSwitch({ span, set }: { span: Span; set: (s: Span) => void }) {
   );
 }
 
+type SectorView = 'today' | 'trend' | 'look' | 'mix' | 'reacts';
+const SECTOR_VIEWS: { id: SectorView; label: string }[] = [
+  { id: 'today', label: 'Today' }, { id: 'trend', label: 'Trend' }, { id: 'look', label: 'Look score' }, { id: 'mix', label: 'Your mix' }, { id: 'reacts', label: 'Reacts to' },
+];
+
 const cls = (x: number | null | undefined) => (x == null ? 'muted' : x > 0 ? 'good' : x < 0 ? 'bad' : '');
 
 export type ExtrasTab = 'markets' | 'economy' | 'sectors';
@@ -113,11 +118,18 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const [span, setSpan] = useState<Span>('day');
   const [moversOn, setMoversOn] = useState(wide);
   const [sectorsOn, setSectorsOn] = useState(wide);
-  const [ratesOn, setRatesOn] = useState(wide);
+  const [youAll, setYouAll] = useState(false);
+  const [sview, setSviewState] = useState<SectorView>(() => { try { const v = localStorage.getItem('fd.sectors.view') as SectorView | null; return v && SECTOR_VIEWS.some((x) => x.id === v) ? v : 'today'; } catch { return 'today'; } });
+  const setSview = (v: SectorView) => { setSviewState(v); try { localStorage.setItem('fd.sectors.view', v); } catch { /* this visit only */ } };
+  // The Sectors tab's "worth knowing" needs the sector prices as soon as it's shown.
+  useEffect(() => { if (tab === 'sectors') { setSectorsOn(true); setLeadersOn(true); } }, [tab]);
+  // The Economy tab loads its figures the first time it's shown (every tab stays mounted).
+  const [econOn, setEconOn] = useState(tab === 'economy');
+  useEffect(() => { if (tab === 'economy') setEconOn(true); }, [tab]);
   const nzx = useMemo(() => membersFor('^NZ50', cfg.settings), [cfg.settings]);
   const memberMoves = useMoves(nzx.map((m) => m.ticker), moversOn);
   const sectorMoves = useMoves(US_SECTORS.map((s) => s.symbol), sectorsOn);
-  const rateMoves = useMoves(US_RATES.map((r) => r.symbol).filter((s) => !hs[s]), ratesOn, true);
+  const rateMoves = useMoves(US_RATES.map((r) => r.symbol).filter((s) => !hs[s]), econOn, true);
 
   // Currency effect over the week on overseas holdings.
   const effect = useMemo(() => {
@@ -137,16 +149,10 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   }, [proxies, hs, proxyMoves, fx, holdings, span]);
 
   const ocr = readOcr(cfg.settings);
-  const [comingOn, setComingOn] = useState(wide);
-  const [nzOn, setNzOn] = useState(wide);
-  const [commOn, setCommOn] = useState(false);
-  const [worldOn, setWorldOn] = useState(false);
   const calendar = useMemo(() => econCalendar({
     marketDates: [...readMarketDates(cfg.settings.market_dates), ...(ocr.next ? [{ date: ocr.next, title: 'RBNZ cash rate decision' }] : [])], notes, today: today(),
   }), [cfg.settings.market_dates, ocr.next, notes]);
   const econCfg = useMemo(() => econSettings(cfg.settings, notes), [cfg.settings, notes]);
-  const calKeys = useMemo(() => [...new Set(calendar.map((d) => d.key).filter((k): k is EconKey => !!k && k !== 'ocr'))], [calendar]);
-  const calFigures = useFigures(calKeys, cfg.settings, comingOn);
   const rate = (sym: string) => (hs[sym] ? marketMoves(hs[sym]!, true) : rateMoves?.[sym] ?? null);
   const r3m = rate('^IRX'), r10 = rate('^TNX');
   const nzxMoves = movers(nzx.map((m) => ({ ...m, move: memberMoves?.[m.ticker]?.[span] ?? null })), 3);
@@ -167,47 +173,74 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
   const share = rows.filter((r) => r.kind === 'shares' && r.moves);
 
   // One-line summaries for the closed cards (empty until their figures are in).
-  const folds = useFolds();
   const money = (n: number) => fmt?.money(n) ?? n.toFixed(0);
-  const nzFigs = useFigures(['nz_cpi', 'nz_unemp'], econCfg, nzOn);
-  const inds = indicatorsFor(econCfg);
   const leaderRows = useMemo(() => (sectorHists ? leaders(SECTORS.map((x) => ({ label: x, symbol: SECTOR_INFO[x].fund, h: sectorHists[SECTOR_INFO[x].fund] })), sectorHists['^GSPC']) : []), [sectorHists]);
   const look = useLookScores(lookItems, lookOn);
   const scored = useScored(lookItems, look.records);
   const yours = useMemo(() => (holdings.length ? yourSectors(holdings, (h) => proxySymbol({ ...h, region: '' }), cfg.settings) : null), [holdings, cfg.settings]);
-  const shortDate = (d: string) => nice(d).replace(/,? \d{4}$/, '');
   const sum = {
     split: fmt ? splitSummary(split, money) : '',
     currency: fmt ? currencySummary(effect, money) : '',
-    coming: datesSummary(calendar, today(), shortDate) || 'Economic releases and rate decisions',
-    nz: figuresSummary((['nz_cpi', 'nz_unemp'] as const).map((k) => ({ label: inds[k].label, text: nzFigs?.[k] ? figureText(nzFigs[k]!) : null }))) || 'Inflation, jobs, growth, house prices',
     movers: memberMoves ? moversSummary(nzxMoves.up, nzxMoves.down) : 'Biggest risers and fallers',
     look: lookSummary(sectorLooks(scored), scored) || 'Sectors with the most companies scoring well',
     sectors: sectorMoves ? rangeSummary(sectors) : 'The S&P 500\'s 11 sectors',
     leaders: leadersSummary(leaderRows) || 'Ahead of or behind the S&P 500',
     reacts: 'How each sector moves with rates, oil and the US dollar',
     yours: (yours && yours.placed > 0 ? weightsSummary(yours.share, weightsFor('URTH', cfg.settings), 'MSCI World') : '') || 'Your weights against the market',
-    rates: ratesSummary({ ocr: ocr.rate, us10: r10?.last ?? null, vix: vix?.vix ?? null, vixLow: vix?.vixLow ?? null, vixHigh: vix?.vixHigh ?? null }) || 'Cash rate, bond rates, mortgage rates, VIX',
-    comm: dairySummary(readGdt(econCfg.gdt)) || 'Gold, oil, dairy and more',
-    world: 'Growth, inflation and jobs by country (IMF)',
   };
-  const allIds = [
-    ...(fmt && split.covered > 0 ? ['you'] : []), ...(fmt && effect.rows.length > 0 ? ['fx'] : []), 'coming', 'nz', ...(nzx.length > 0 ? ['movers'] : []),
-    ...(lookItems.length > 0 ? ['look'] : []), 'sectors', 'leaders', 'reacts', ...(fmt && holdings.length > 0 ? ['yours'] : []), 'rates', 'comm', 'world',
+  const sectorNotes: { tag: string; cls: string; text: string; view: SectorView }[] = [
+    ...Object.entries(offIndex).slice(0, 2).map(([sym, txt]) => ({ tag: 'Out of step', cls: 'hl-unusual', text: `${US_SECTORS.find((x) => x.symbol === sym)?.label}: ${txt.replace(/^Out of step/, 'out of step')}`, view: 'today' as const })),
+    ...(sum.leaders && leaderRows.length ? [{ tag: 'Trend', cls: 'hl-streak', text: sum.leaders, view: 'trend' as const }] : []),
+    ...(yours && yours.placed > 0 && fmt && sum.yours !== 'Your weights against the market' ? [{ tag: 'Your mix', cls: 'hl-next', text: sum.yours, view: 'mix' as const }] : []),
+    ...(scored.length ? [{ tag: 'Look score', cls: 'hl-changed', text: sum.look, view: 'look' as const }] : []),
+    ...(sectorMoves && !Object.keys(offIndex).length ? [{ tag: span === 'day' ? 'Today' : 'This week', cls: 'hl-changed', text: sum.sectors, view: 'today' as const }] : []),
   ];
-  const ids = allIds.filter((id) => GROUP[id] === tab);
+  const ratesExtra = (
+
+            <>
+              <table className="moves">
+                <thead><tr><th /><th className="num">Now</th><th className="num">Month</th></tr></thead>
+                <tbody>
+                  {ocr.rate != null && <tr><th scope="row">NZ official cash rate</th><td className="num">{ocr.rate.toFixed(2)}%</td><td className="num muted">–</td></tr>}
+                  {US_RATES.map((r) => { const m = rate(r.symbol); return (
+                    <tr key={r.symbol}><th scope="row">{r.label}</th><td className="num">{m ? `${m.last.toFixed(2)}%` : '…'}</td><td className={`num ${cls(m?.month)}`}>{m?.month != null ? `${m.month * 100 > 0 ? '+' : ''}${(m.month * 100).toFixed(2)} pts` : '–'}</td></tr>
+                  ); })}
+                </tbody>
+              </table>
+              {r3m && r10 && <p className="small">10-year minus 3-month: <b>{(r10.last - r3m.last).toFixed(2)} points</b> {r10.last < r3m.last ? '(upside down: often a sign of slower growth ahead)' : '(normal slope)'}.</p>}
+              <NzRates settings={econCfg} on={econOn} />
+              {ocr.rate == null && <p className="muted small">Add settings <code>ocr</code> (e.g. 2.25) and <code>ocr_next</code> (the next decision date) for the NZ cash rate: Yahoo doesn't carry it.</p>}
+              <div className="glance-stats">
+                {vix?.vix != null && (
+                  <div className="stat"><span>VIX{vix.vixLow != null && vix.vixHigh != null ? ` · usual ${vix.vixLow.toFixed(0)}–${vix.vixHigh.toFixed(0)}` : ''}</span>
+                    <b className={vix.vixLow != null && vix.vix < vix.vixLow ? 'good' : vix.vixHigh != null && vix.vix > vix.vixHigh ? 'bad' : ''}>{vix.vix.toFixed(1)} {vix.vixLow != null && vix.vix < vix.vixLow ? 'calm' : vix.vixHigh != null && vix.vix > vix.vixHigh ? 'nervous' : 'normal'}</b></div>
+                )}
+                {share.length > 0 && <div className="stat"><span>Share indexes within 5% of their high</span><b>{vix?.nearHigh ?? 0} of {vix?.shareCount ?? share.length}</b></div>}
+              </div>
+            </>
+  );
 
   return (
     <div className="market-extras">
       <h2>{HEADS[tab]}</h2>
-      <div className="extras-head">
-        {tab !== 'economy' ? <SpanSwitch span={span} set={setSpan} /> : <span />}
-        <FoldTools ids={ids} folds={folds} />
-      </div>
+      {tab !== 'economy' && <div className="extras-head"><SpanSwitch span={span} set={setSpan} /></div>}
       <div className="extras-grid">
+        <section className="extra-card open-card size-full" hidden={tab !== 'sectors'} data-jump="Worth knowing">
+          <h3 className="open-card-title">Worth knowing</h3>
+          {sectorNotes.length ? sectorNotes.map((n) => (
+            <button type="button" key={n.text} className="hl-row" onClick={() => setSview(n.view)}>
+              <i className={`hl-tag ${n.cls}`}>{n.tag}</i><span><b>{n.text}</b></span>
+            </button>
+          )) : <p className="muted small">{sectorMoves ? 'Nothing stands out right now.' : 'Loading sectors…'}</p>}
+          <div className="segmented sort-switch sector-views" role="group" aria-label="Show sectors by">
+            {SECTOR_VIEWS.filter((v) => (v.id !== 'look' || lookItems.length > 0) && (v.id !== 'mix' || (fmt && holdings.length > 0))).map((v) => (
+              <button key={v.id} aria-pressed={sview === v.id} onClick={() => setSview(v.id)}>{v.label}</button>
+            ))}
+          </div>
+        </section>
         {pick && fmt && <div id="sector-panel" className="sector-panel-wrap" hidden={tab !== 'sectors'} data-jump={pick}><SectorPanel sector={pick} hs={sectorHists} holdings={holdings} notes={notes} cfg={cfg} fmt={fmt} onClose={() => setPick(null)}><SectorScores scored={scored.filter((x) => canonicalSector(x.sector) === pick)} /></SectorPanel></div>}
         {fmt && split.covered > 0 && (
-          <Fold id="you" hidden={GROUP.you !== tab} folds={folds} summary={sum.split} title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
+          <Block id="you" hidden={GROUP.you !== tab} title={`Your investments ${span === 'day' ? 'today' : 'this week'}`}>
             {() => (
               <>
                 <p className="small">
@@ -216,18 +249,19 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
                 </p>
                 <table className="moves">
                   <tbody>
-                    {split.rows.slice(0, 6).map((r) => (
+                    {split.rows.slice(0, youAll ? 6 : 3).map((r) => (
                       <tr key={r.symbol}><th scope="row">{rows.find((x) => x.symbol === r.symbol)?.label ?? (holdings.find((h) => proxySymbol(h) === r.symbol)?.name.replace(/\s*\(.*$/, '') || r.symbol)}</th><td className="num">{fmt.money(r.value)}</td><td className={`num ${cls(r.move)}`}>{p1(r.move, true)}</td><td className={`num ${cls(r.effect)}`}>{r.effect >= 0 ? '+' : '−'}{fmt.money(Math.abs(r.effect))}</td></tr>
                     ))}
                   </tbody>
                 </table>
+                {split.rows.length > 3 && <button type="button" className="linkish small" onClick={() => setYouAll(!youAll)}>{youAll ? 'Fewer' : `All ${Math.min(6, split.rows.length)}`}</button>}
                 <Help>An estimate from the latest holdings values. Funds follow an index for their asset class (NZX 50, S&amp;P 500, MSCI World…), shares with a ticker in brackets follow their own price. {split.left > 0 ? `${fmt.money(split.left)} in cash, bonds or without a price is left out.` : ''}</Help>
               </>
             )}
-          </Fold>
+          </Block>
         )}
         {fmt && effect.rows.length > 0 && (
-          <Fold id="fx" hidden={GROUP.fx !== tab} folds={folds} summary={sum.currency} title="Currency and your investments">
+          <Block id="fx" hidden={GROUP.fx !== tab} title="Currency and your investments">
             {() => (
               <>
                 <p className="small">
@@ -243,21 +277,10 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
                 <Help>From each holding's currency column (unhedged global funds count as US dollars) and the latest holdings values. Hedged and NZD holdings aren't affected.</Help>
               </>
             )}
-          </Fold>
+          </Block>
         )}
-        <Fold id="coming" hidden={GROUP.coming !== tab} folds={folds} summary={sum.coming} title="Coming up" onOpen={() => setComingOn(true)}>
-          {() => (
-            <>
-              <EconCalendar dates={calendar} figures={calFigures} ocr={ocr.rate} now={today()} />
-              <p className="muted small">Your companies' results and dividends are under Coming up on the Companies tab.</p>
-            </>
-          )}
-        </Fold>
-        <Fold id="nz" hidden={GROUP.nz !== tab} folds={folds} summary={sum.nz} size="wide" title="NZ economy" onOpen={() => setNzOn(true)}>
-          {() => <NzEconomy settings={econCfg} ocr={ocr.rate} on={nzOn} />}
-        </Fold>
         {nzx.length > 0 && (
-          <Fold id="movers" hidden={GROUP.movers !== tab} folds={folds} summary={sum.movers} size="wide" title={`NZX 50 movers ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setMoversOn(true)}>
+          <Block id="movers" hidden={GROUP.movers !== tab} title={`NZX 50 movers ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setMoversOn(true)}>
             {(o) => (!o ? null : !memberMoves ? <p className="muted small">Loading {nzx.length} companies…</p> : (
               <table className="moves">
                 <tbody>
@@ -267,14 +290,14 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
                 </tbody>
               </table>
             ))}
-          </Fold>
+          </Block>
         )}
         {lookItems.length > 0 && (
-          <Fold id="look" hidden={GROUP.look !== tab} folds={folds} summary={sum.look} size="full" title="Where to look" onOpen={() => setLookOn(true)}>
+          <Block id="look" hidden={GROUP.look !== tab || sview !== 'look'} size="full" title="Where to look" onOpen={() => setLookOn(true)}>
             {(o) => (o ? <WhereToLook items={lookItems} scored={scored} waiting={look.waiting} hs={sectorHists} leaderRows={leaderRows} holdings={holdings} cfg={cfg} onPick={open} /> : null)}
-          </Fold>
+          </Block>
         )}
-        <Fold id="sectors" hidden={GROUP.sectors !== tab} folds={folds} summary={sum.sectors} size="wide" title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>
+        <Block id="sectors" hidden={GROUP.sectors !== tab || sview !== 'today'} size="full" title={`US sectors ${span === 'day' ? 'today' : 'this week'}`} onOpen={() => setSectorsOn(true)}>
           {(o) => (!o ? null : !sectorMoves ? <p className="muted small">Loading sectors…</p> : (
             <>
               <div className="sector-bars">
@@ -298,49 +321,21 @@ export function MarketExtras({ cfg, hs, rows, fx, holdings, fmt, vix, notes = []
               <Help>The S&amp;P 500's 11 sectors, from their sector funds (XLK, XLF and so on). "Out of step" compares the latest week and month with the last year: a sector that usually follows the market, or a pair that usually moves together, splitting by more than almost every past week or month. Headlines are the latest news search for the biggest movers: a likely reason, not a certain one. Tap a sector for what drives it, how it's done and your money in it.</Help>
             </>
           ))}
-        </Fold>
-        <Fold id="leaders" hidden={GROUP.leaders !== tab} folds={folds} summary={sum.leaders} title="Sector leaders and laggards" onOpen={() => setLeadersOn(true)}>
+        </Block>
+        <Block id="leaders" hidden={GROUP.leaders !== tab || sview !== 'trend'} size="full" title="Sector leaders and laggards" onOpen={() => setLeadersOn(true)}>
           {(o) => (o ? <LeadersTable hs={sectorHists} onPick={open} /> : null)}
-        </Fold>
-        <Fold id="reacts" hidden={GROUP.reacts !== tab} folds={folds} summary={sum.reacts} size="wide" title="What sectors react to" onOpen={() => setReactsOn(true)}>
+        </Block>
+        <Block id="reacts" hidden={GROUP.reacts !== tab || sview !== 'reacts'} size="full" title="What sectors react to" onOpen={() => setReactsOn(true)}>
           {(o) => <ReactsTable on={o && reactsOn} onPick={open} />}
-        </Fold>
+        </Block>
         {fmt && holdings.length > 0 && (
-          <Fold id="yours" hidden={GROUP.yours !== tab} folds={folds} summary={sum.yours} size="wide" title="Your sectors against the market">
+          <Block id="yours" hidden={GROUP.yours !== tab || sview !== 'mix'} size="full" title="Your sectors against the market">
             {() => <YourSectorsTable holdings={holdings} cfg={cfg} fmt={fmt} onPick={open} />}
-          </Fold>
+          </Block>
         )}
-        <Fold id="rates" hidden={GROUP.rates !== tab} folds={folds} summary={sum.rates} title="Rates and mood" onOpen={() => setRatesOn(true)}>
-          {() => (
-            <>
-              <table className="moves">
-                <thead><tr><th /><th className="num">Now</th><th className="num">Month</th></tr></thead>
-                <tbody>
-                  {ocr.rate != null && <tr><th scope="row">NZ official cash rate</th><td className="num">{ocr.rate.toFixed(2)}%</td><td className="num muted">–</td></tr>}
-                  {US_RATES.map((r) => { const m = rate(r.symbol); return (
-                    <tr key={r.symbol}><th scope="row">{r.label}</th><td className="num">{m ? `${m.last.toFixed(2)}%` : '…'}</td><td className={`num ${cls(m?.month)}`}>{m?.month != null ? `${m.month * 100 > 0 ? '+' : ''}${(m.month * 100).toFixed(2)} pts` : '–'}</td></tr>
-                  ); })}
-                </tbody>
-              </table>
-              {r3m && r10 && <p className="small">10-year minus 3-month: <b>{(r10.last - r3m.last).toFixed(2)} points</b> {r10.last < r3m.last ? '(upside down: often a sign of slower growth ahead)' : '(normal slope)'}.</p>}
-              <NzRates settings={econCfg} on={ratesOn} />
-              {ocr.rate == null && <p className="muted small">Add settings <code>ocr</code> (e.g. 2.25) and <code>ocr_next</code> (the next decision date) for the NZ cash rate: Yahoo doesn't carry it.</p>}
-              <div className="glance-stats">
-                {vix?.vix != null && (
-                  <div className="stat"><span>VIX{vix.vixLow != null && vix.vixHigh != null ? ` · usual ${vix.vixLow.toFixed(0)}–${vix.vixHigh.toFixed(0)}` : ''}</span>
-                    <b className={vix.vixLow != null && vix.vix < vix.vixLow ? 'good' : vix.vixHigh != null && vix.vix > vix.vixHigh ? 'bad' : ''}>{vix.vix.toFixed(1)} {vix.vixLow != null && vix.vix < vix.vixLow ? 'calm' : vix.vixHigh != null && vix.vix > vix.vixHigh ? 'nervous' : 'normal'}</b></div>
-                )}
-                {share.length > 0 && <div className="stat"><span>Share indexes within 5% of their high</span><b>{vix?.nearHigh ?? 0} of {vix?.shareCount ?? share.length}</b></div>}
-              </div>
-            </>
-          )}
-        </Fold>
-        <Fold id="comm" hidden={GROUP.comm !== tab} folds={folds} summary={sum.comm} size="wide" title="Commodities" onOpen={() => setCommOn(true)}>
-          {() => <Commodities settings={econCfg} on={commOn} />}
-        </Fold>
-        <Fold id="world" hidden={GROUP.world !== tab} folds={folds} summary={sum.world} size="wide" title="Around the world" onOpen={() => setWorldOn(true)}>
-          {() => <WorldTable on={worldOn} />}
-        </Fold>
+        <div className="extras-span" hidden={tab !== 'economy'}>
+          <EconomyBrief econCfg={econCfg} calendar={calendar} ocr={ocr} vix={vix} ratesExtra={ratesExtra} on={econOn} />
+        </div>
       </div>
     </div>
   );

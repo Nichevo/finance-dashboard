@@ -57,6 +57,23 @@ export function Fold({ id, folds, title, summary, size = 'narrow', onOpen, hidde
   );
 }
 
+/**
+ * A card that is always open (no folding): same props as Fold so cards can switch between them.
+ * `onOpen` runs the first time it is shown, so its figures still load only when needed.
+ */
+export function Block({ title, summary, size = 'narrow', onOpen, hidden, children }: {
+  id?: string; title: string; summary?: string; size?: FoldSize; onOpen?: () => void; hidden?: boolean; children: (open: boolean) => ReactNode;
+}) {
+  const shown = useRef(false);
+  useEffect(() => { if (!hidden && !shown.current) { shown.current = true; onOpen?.(); } }, [hidden]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className={`extra-card open-card size-${size}`} hidden={hidden} data-jump={title}>
+      <h3 className="open-card-title">{title}{summary ? <small className="fold-sum">{summary}</small> : null}</h3>
+      {children(!hidden)}
+    </section>
+  );
+}
+
 /** Open all / Close all for a group of folds. */
 export function FoldTools({ ids, folds }: { ids: string[]; folds: Folds }) {
   const n = ids.filter((id) => folds.isOpen(id)).length;

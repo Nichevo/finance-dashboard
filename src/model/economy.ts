@@ -217,6 +217,8 @@ export function keyFor(title: string): EconKey | 'ocr' | undefined {
 }
 
 const sameEvent = (a: EconDate, b: EconDate) => {
+  // A date typed a day or two off the built-in one (time zones, a moved release) is the same release.
+  if (a.key && a.key === b.key && Math.abs(Date.parse(`${a.date}T00:00:00Z`) - Date.parse(`${b.date}T00:00:00Z`)) <= 3 * 864e5) return true;
   if (a.date !== b.date) return false;
   const words = (s: string) => new Set(s.toLowerCase().match(/[a-z]{3,}/g) ?? []);
   const wa = words(a.title), wb = words(b.title);
