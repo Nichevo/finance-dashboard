@@ -17,18 +17,20 @@ const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
 export function readYahooChart(json: unknown): PriceHistory | null {
   const res = (json as { chart?: { result?: unknown[] } })?.chart?.result?.[0] as
     | {
-        meta?: { symbol?: string; currency?: string }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[]; volume?: (number | null)[] }[] };
+        meta?: { symbol?: string; currency?: string; gmtoffset?: number }; timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[]; volume?: (number | null)[] }[] };
         events?: { dividends?: Record<string, { amount?: number; date?: number }>; splits?: Record<string, { numerator?: number; denominator?: number; date?: number }> };
       }
     | undefined;
   const ts = res?.timestamp, cl = res?.indicators?.quote?.[0]?.close, vol = res?.indicators?.quote?.[0]?.volume;
+  // Dates in the exchange's own time zone: a NZX bar at 10am NZ time is the day before in UTC.
+  const off = typeof res?.meta?.gmtoffset === 'number' && Number.isFinite(res.meta.gmtoffset) ? res.meta.gmtoffset : 0;
   if (!ts || !cl) return null;
   const h: PriceHistory = { symbol: res?.meta?.symbol ?? '', currency: res?.meta?.currency ?? '', dates: [], closes: [] };
   const vs: number[] = [];
   ts.forEach((t, i) => {
     const c = cl[i];
     if (typeof c === 'number' && Number.isFinite(c) && c > 0) {
-      h.dates.push(iso(t)); h.closes.push(c);
+      h.dates.push(iso(t + off)); h.closes.push(c);
       const v = vol?.[i];
       vs.push(typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : NaN);
     }
@@ -36,10 +38,10 @@ export function readYahooChart(json: unknown): PriceHistory | null {
   if (vs.some((v) => v > 0)) h.volumes = vs;
   const divs = Object.values(res?.events?.dividends ?? {})
     .filter((d) => typeof d.date === 'number' && typeof d.amount === 'number' && Number.isFinite(d.amount))
-    .map((d) => ({ date: iso(d.date as number), amount: d.amount as number }));
+    .map((d) => ({ date: iso((d.date as number) + off), amount: d.amount as number }));
   const splits = Object.values(res?.events?.splits ?? {})
     .filter((s) => typeof s.date === 'number' && (s.numerator ?? 0) > 0 && (s.denominator ?? 0) > 0)
-    .map((s) => ({ date: iso(s.date as number), ratio: (s.numerator as number) / (s.denominator as number) }));
+    .map((s) => ({ date: iso((s.date as number) + off), ratio: (s.numerator as number) / (s.denominator as number) }));
   if (divs.length) h.dividends = divs.sort((a, b) => a.date.localeCompare(b.date));
   if (splits.length) h.splits = splits.sort((a, b) => a.date.localeCompare(b.date));
   return h.closes.length ? h : null;

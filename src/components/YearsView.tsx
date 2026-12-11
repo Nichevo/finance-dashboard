@@ -23,7 +23,7 @@ const PICK_KEY = 'fd.years.market';
 /** Indexes Yahoo gives with dividends added back in; the rest are price only. */
 const WITH_DIVIDENDS = new Set(['^NZ50']);
 
-type Series = { key: string; name: string; rows: YearReturn[]; currency: string; sheet?: boolean };
+type Series = { key: string; name: string; rows: YearReturn[]; currency: string; sheet?: boolean; long?: { added: number; from: number | null } };
 
 function readA(): Assumptions {
   try { return sanitise(YEARS_ASSUMPTIONS, { ...defaultsOf(YEARS_ASSUMPTIONS), ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Assumptions) }); } catch { return defaultsOf(YEARS_ASSUMPTIONS); }
@@ -60,7 +60,7 @@ export function YearsView({ cfg, grid, hidden }: { cfg: AppConfig; grid?: string
     ...list.flatMap((m) => {
       const d = got.data[m.symbol];
       if (!d?.rows.length) return [];
-      if (!nzd || !nzdPair(d.currency)) return [{ key: m.symbol, name: m.label, rows: d.rows, currency: d.currency }];
+      if (!nzd || !nzdPair(d.currency)) return [{ key: m.symbol, name: m.label, rows: d.rows, currency: d.currency, long: d.long }];
       const f = fx.data[nzdPair(d.currency)];
       return f?.rows.length ? [{ key: m.symbol, name: m.label, rows: inNzd(d.rows, f.rows), currency: 'NZD' }] : [];
     }),
@@ -94,7 +94,7 @@ export function YearsView({ cfg, grid, hidden }: { cfg: AppConfig; grid?: string
             <AssumptionControls defs={YEARS_ASSUMPTIONS} values={a} onChange={setA} />
             <Help>
               Each year's return is its last close against the year before's, from the market's whole monthly history (Yahoo Finance, through this site).
-              Share indexes are price only, so they leave out dividends (about 2 to 4% a year), except the NZX 50, which includes them.
+              The S&P 500 goes back to 1872: years its price history doesn't reach come from Robert Shiller's public long-run data (December monthly averages, so a little different from closing prices). Share indexes are price only, so they leave out dividends (about 2 to 4% a year), except the NZX 50, which includes them.
               "In NZD" converts overseas markets with the NZ dollar's change against their currency that year, so it is the return a New Zealander got.
               The lists come from the sheet settings <code>years_markets</code> and <code>years_compare</code>; an optional <code>yearlyreturns</code> tab adds
               your own series (a Year column, then one column per series in percent, e.g. NZ cash or a KiwiSaver fund).
@@ -121,7 +121,8 @@ function Stack({ list, a, nzd }: { list: Series[]; a: Assumptions; nzd: boolean 
   const short = bs.length > 12;
   const dim = (y: number) => (hl === 'recent' ? y <= latest.year - a.recent : hl === 'since' ? y < a.since : false);
   const curIdx = bandIndex(latest.ret, width, -50, bs.length);
-  const note = s.sheet ? 'From your sheet.' : `${WITH_DIVIDENDS.has(s.key) ? 'Includes dividends.' : 'Price only (no dividends).'}${nzd ? ' In NZ dollars.' : ''}`;
+  const longNote = !nzd && s.long?.added ? ` ${s.long.added} years (from ${s.long.from}) from long-run monthly averages (Shiller), the rest from closing prices.` : '';
+  const note = s.sheet ? 'From your sheet.' : `${WITH_DIVIDENDS.has(s.key) ? 'Includes dividends.' : 'Price only (no dividends).'}${nzd ? ' In NZ dollars, so only years with exchange rates.' : ''}${longNote}`;
   return (
     <div className="yr-stack">
       <div className="segmented yr-seg yr-markets" role="group" aria-label="Market">
