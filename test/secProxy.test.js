@@ -34,6 +34,8 @@ describe('price pass-through', () => {
     expect(priceUrls('ABC.NZ', '1y')).toHaveLength(1);
     expect(priceUrls('^nz50', '1y')).toEqual([{ source: 'yahoo', url: 'https://query1.finance.yahoo.com/v8/finance/chart/%5ENZ50?range=1y&interval=1d&events=div%2Csplits' }]);
     expect(priceUrls('NZDUSD=X', '1y')).toHaveLength(1);
+    expect(priceUrls('^GSPC', 'max')?.[0].url).toContain('range=max&interval=1mo');
+    expect(priceUrls('spy', 'max')?.[1].url).toContain('d1=18700101');
     expect(priceUrls('GC=F', '1y')).toHaveLength(1);
     for (const [s, r] of [['', '5y'], ['CHPA', '2d'], ['../x', '5y'], ['A B', '1y'], ['x'.repeat(20), '1y'], ['^^X', '1y'], ['X^', '1y']]) expect(priceUrls(s, r)).toBeNull();
   });

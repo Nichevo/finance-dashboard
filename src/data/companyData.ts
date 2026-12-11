@@ -138,7 +138,7 @@ export function news(query: string): Promise<NewsItem[]> {
 }
 
 /** Share price history for a ticker (through this site's /api/price function). */
-export function priceHistory(symbol: string, range: '1y' | '5y' | '10y'): Promise<PriceHistory | null> {
+export function priceHistory(symbol: string, range: '1y' | '5y' | '10y' | 'max'): Promise<PriceHistory | null> {
   return once(`price:${symbol}|${range}`, async () => {
     const r = await yahooFetch(`/api/price?s=${encodeURIComponent(symbol)}&r=${range}`);
     if (r.status === 404 && !r.headers.get('X-Source')) {
