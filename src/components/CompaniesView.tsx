@@ -1,5 +1,5 @@
 /**
- * Investments → Companies, split into four tabs: Markets, Economy, Sectors and Companies.
+ * Investments → Companies, split into five tabs: Markets, Years, Economy, Sectors and Companies.
  * Every tab stays mounted (hidden when not shown) so prices load once and open cards keep their state.
  * A sticky bar holds the tabs and a jump menu of the sections on the current tab.
  */
@@ -9,13 +9,14 @@ import type { Fmt } from '../format';
 import type { Holding } from '../model/invest';
 import { Companies } from './Companies';
 import { Markets } from './Markets';
+import { YearsView } from './YearsView';
 import { lookItems } from '../data/lookData';
 import { readTable, readTopCompanies } from '../model/portfolio';
 import { researchCompanies } from '../model/watchlist';
 
-export type CompaniesTab = 'markets' | 'economy' | 'sectors' | 'companies';
+export type CompaniesTab = 'markets' | 'years' | 'economy' | 'sectors' | 'companies';
 export const COMPANIES_TAB_KEY = 'fd.companies.tab';
-const LABELS: Record<CompaniesTab, string> = { markets: 'Markets', economy: 'Economy', sectors: 'Sectors', companies: 'Companies' };
+const LABELS: Record<CompaniesTab, string> = { markets: 'Markets', years: 'Years', economy: 'Economy', sectors: 'Sectors', companies: 'Companies' };
 
 /** Remember a tab for next time (Home alerts use this to open the Companies tab). */
 export function saveCompaniesTab(t: CompaniesTab) {
@@ -26,7 +27,7 @@ type Grid = string[][];
 export function CompaniesView({ ds, cfg, holdings, fmt }: { ds: Record<string, Grid | undefined>; cfg: AppConfig; holdings: Holding[]; fmt: Fmt }) {
   const marketsOn = !/^(none|off|no)$/i.test((cfg.settings.market_indexes ?? '').trim());
   const companiesOn = !!(ds.topcos || ds.watchlist || cfg.settings.company_platforms);
-  const tabs: CompaniesTab[] = [...(marketsOn ? (['markets', 'economy', 'sectors'] as const) : []), ...(companiesOn ? (['companies'] as const) : [])];
+  const tabs: CompaniesTab[] = [...(marketsOn ? (['markets', 'years', 'economy', 'sectors'] as const) : []), ...(companiesOn ? (['companies'] as const) : [])];
   const [tab, setTab] = useState<CompaniesTab>(() => {
     try { const t = localStorage.getItem(COMPANIES_TAB_KEY) as CompaniesTab | null; if (t && LABELS[t]) return t; } catch { /* private mode */ }
     return 'markets';
@@ -61,8 +62,9 @@ export function CompaniesView({ ds, cfg, holdings, fmt }: { ds: Record<string, G
       </div>
       <div ref={root} className="companies-tabs">
         {marketsOn && (
-          <Markets cfg={cfg} holdings={holdings} fmt={fmt} notes={ds.companynotes} tab={shown === 'companies' ? 'markets' : shown} hideAll={shown === 'companies'} onTab={(t) => go(t)} lookItems={items} />
+          <Markets cfg={cfg} holdings={holdings} fmt={fmt} notes={ds.companynotes} tab={shown === 'companies' || shown === 'years' ? 'markets' : shown} hideAll={shown === 'companies' || shown === 'years'} onTab={(t) => go(t)} lookItems={items} />
         )}
+        {marketsOn && <YearsView cfg={cfg} grid={ds.yearlyreturns} hidden={shown !== 'years'} />}
         {companiesOn && (
           <div hidden={shown !== 'companies'}>
             <Companies topcos={ds.topcos} watchlist={ds.watchlist} notes={ds.companynotes} figures={ds.companyfigures} holdings={holdings} cfg={cfg} fmt={fmt} lookItems={items} />

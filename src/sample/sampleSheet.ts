@@ -264,10 +264,18 @@ export function sampleSheet(opts: SampleOptions = {}): Record<string, Grid> {
   rows.push(['03/' + mm(am) + '/' + ay, 'FRESHMART REFUND', money(-15), 'Groceries', `01/${mm(am)}/${ay}`, '']);
   for (const r of rows) bank.push(r.length === 6 ? [...r, '', '', '', '', '', ''] : r);
 
-  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no'], ['Sample Health', 'SMH.NZ', 'Held at the broker', '']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), 'Platform fees': platformFeesTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
+  return { Plan: plan, Bank: bank, 'Retirement plan': retirementPlan(), 'Spend track': spendTab, Reference: referenceTab(), Watchlist: [['Company', 'Ticker', 'Note', 'Follow'], ['Robot maker H', 'RBTH', 'Thinking of buying', ''], ['Chipmaker A', 'CHPA', 'Also in my funds', 'no'], ['Sample Health', 'SMH.NZ', 'Held at the broker', '']], 'Company notes': companyNotesTab(), 'Company figures': companyFiguresTab(), 'Platform fees': platformFeesTab(), 'Yearly returns': yearlyReturnsTab(), Purchases: purchasesTab(), Tax: taxTab(), AppConfig: sampleConfig() };
 }
 
 /** FAKE notes on a made-up company, as Claude or a local model would write them from its annual report. */
+/** Made-up yearly returns for the Years tab's own series (the last year marked * is so far). */
+export function yearlyReturnsTab(): Grid {
+  const y = new Date().getFullYear();
+  const cash = [3.1, 3.0, 2.6, 1.0, 0.6, 3.2, 5.8, 5.6, 3.9, 3.0];
+  const fund = [8.2, 14.5, -3.1, 17.0, 9.4, 12.2, -9.8, 11.0, 13.5, 7.1];
+  return [['Year', 'NZ cash', 'Sample fund'], ...cash.map((c, i) => [`${y - 9 + i}${i === 9 ? '*' : ''}`, String(c), String(fund[i])])];
+}
+
 export function companyNotesTab(): Grid {
   const src = 'https://example.com/annual-report-2025.pdf';
   return [
@@ -577,6 +585,7 @@ export function sampleConfig(): Grid {
     ['dataset', 'reference', '', 'Reference', 'A1:F40', '', '', '', '', '', 'Reference figures'],
     ['dataset', 'platformfees', '', 'Platform fees', 'A1:Z40', '', '', '', '', '', 'Fees of investment platforms (Investments → Platforms)'],
     ['dataset', 'watchlist', '', 'Watchlist', 'A1:D30', '', '', '', '', '', 'Companies to research'],
+    ['dataset', 'yearlyreturns', '', 'Yearly returns', 'A1:Z200', '', '', '', '', '', 'Your own yearly return series for Companies → Years (made up)'],
     ['dataset', 'companynotes', '', 'Company notes', 'A1:I500', '', '', '', '', '', 'Notes from annual reports and other sources, for followed companies'],
     ['dataset', 'companyfigures', '', 'Company figures', 'A1:J2000', '', '', '', '', '', 'Figures from annual reports: staff, revenue by market or segment, other numbers'],
     ['setting', 'company_platforms', '', '', '', '', '', '', '', 'Shares', 'Shares held here get the company drill-down'],

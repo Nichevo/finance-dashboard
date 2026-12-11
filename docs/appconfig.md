@@ -98,6 +98,8 @@ Key and Value.
 | `mortgage_rates` | Market update → Rates and mood: bank mortgage rates, e.g. `Floating 6.1; 1 year 4.9; 2 years 5.0` (no free source has them). Or Company notes rows with Company `Economy`, Kind `Mortgage rates` | none |
 | `ocr_track` | Market update → NZ economy: the RBNZ's own projected cash rate from its latest Monetary Policy Statement, `YYYY-MM rate` separated by `;`, e.g. `2027-03 2.25; 2027-12 2.5`. Or Company notes rows with Kind `OCR track` | none |
 | `gdt` | Market update → Commodities: Global Dairy Trade auctions, `YYYY-MM-DD change%` separated by `;`, e.g. `2026-12-02 +1.5; 2026-11-18 -0.8`. Or Company notes rows with Company `Economy`, Kind `Dairy auction` | none |
+| `years_markets` | Companies → Years → Where this year sits: the markets to pick from, same format as `market_indexes` | S&P 500, NZX 50, ASX 200, Nasdaq, Dow Jones, MSCI World (URTH) |
+| `years_compare` | Companies → Years → Year by year: the rows ranked each year, same format as `market_indexes` (plus every `yearlyreturns` series) | NZX 50, ASX 200, S&P 500, Nasdaq, emerging markets (EEM), gold, oil, Bitcoin (BTC-USD) |
 | `commodities` | Market update → Commodities: the list, same format as `market_indexes` | Gold, silver, copper, oil, natural gas, wheat |
 
 ### `field`
@@ -207,7 +209,7 @@ A block of cells the Investments screen reads from another workbook.
   Optional, each adds a section: `snapshots` (one row per holdings snapshot: date first, then
   any measures; columns with "distance" in the name are drawn over time, "Notes" is shown as text),
   `fundupdates` (quarterly fund figures, date first; see `idx_check_columns`), `topcos`
-  (company, sector, country, …, a `Total…` column, a `% of all…` column and optionally a `Ticker` column used by the company drill-down), `watchlist` (Company, Ticker, Note, and an optional Follow column: `no` leaves a company out of the annual report notes, for Investments → Companies), `companynotes` (notes from annual reports and other sources, and key events for the share price chart; see `docs/company-notes.md`), `companyfigures` (staff numbers, revenue by market or segment and other figures from annual reports, one row per number; see `docs/company-notes.md`), `fundmixes`
+  (company, sector, country, …, a `Total…` column, a `% of all…` column and optionally a `Ticker` column used by the company drill-down), `watchlist` (Company, Ticker, Note, and an optional Follow column: `no` leaves a company out of the annual report notes, for Investments → Companies), `yearlyreturns` (your own yearly return series for Companies → Years: a `Year` column, then one column per series in percent, e.g. NZ cash or a KiwiSaver fund; mark the running year with `*`, e.g. `2026*`), `companynotes` (notes from annual reports and other sources, and key events for the share price chart; see `docs/company-notes.md`), `companyfigures` (staff numbers, revenue by market or segment and other figures from annual reports, one row per number; see `docs/company-notes.md`), `fundmixes`
   (Fund, Platform, Fee, Tax, Shares %, Source, then one column per gap category, named exactly
   as in `gaps`), `hedgechoices` (shown as a table), `hedgeinputs` (key, value, label, source)
   and `hedgeplan` (risk, kind, text; kinds with "protect" or "expos" in them get a coloured edge).

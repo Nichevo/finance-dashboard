@@ -724,3 +724,42 @@ button.look-sc:focus-visible, button.look-sector:focus-visible { outline: 2px so
 .econ-brief .linkish, .econ-page .linkish, .open-card .linkish { color: var(--accent); font-weight: 600; padding: 6px 0; }
 .econ-block .moves th small, .open-card .moves th small { display: block; font-weight: 400; }
 .econ-block .glance-stats, .open-card .glance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Investments → Companies → Years: yearly returns stacked in bands, and year-by-year rankings */
+.yr-grid { display: grid; gap: 12px; margin-top: 12px; }
+@media (min-width: 820px) { .yr-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; } .yr-grid .size-full { grid-column: 1 / -1; } }
+.yr-seg { margin: 0 0 8px; flex-wrap: wrap; }
+.yr-big { margin: 6px 0 2px; font-size: 14px; }
+.yr-big b { font-size: 28px; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.yr-line { margin: 2px 0; }
+.yr-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0 10px; }
+.yr-facts div { background: var(--bg); border-radius: 10px; padding: 6px 8px; font-size: 12px; color: var(--muted); line-height: 1.3; }
+.yr-facts b { display: block; color: var(--text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.yr-hist { margin-top: 10px; }
+.yr-cols { display: grid; grid-template-columns: repeat(var(--yr-cols, 10), minmax(0, 1fr)); gap: 2px; align-items: end; border-bottom: 1px solid var(--muted); }
+.yr-col { display: flex; flex-direction: column-reverse; gap: 2px; }
+button.yr-chip { all: unset; box-sizing: border-box; display: block; text-align: center; border-radius: 3px; font-size: 9.5px; line-height: 13px; height: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer; overflow: hidden; }
+@media (min-width: 600px) { button.yr-chip { font-size: 11.5px; line-height: 17px; height: 17px; } }
+button.yr-chip:focus-visible, button.yr-qc:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.yr-chip.dim { opacity: .28; }
+button.yr-chip.now { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--card); color: var(--accent); }
+button.yr-chip.pick { outline: 2px solid var(--text); outline-offset: -2px; }
+.yr-flag { text-align: center; font-size: 10px; font-weight: 700; color: var(--accent); line-height: 1.1; padding-bottom: 2px; }
+.yr-axis { position: relative; height: 16px; font-size: 10.5px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.yr-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+@media (max-width: 599px) { .yr-axis .yr-odd { display: none; } }
+.yr-tip { min-height: 20px; margin: 6px 0 2px; }
+.yr-quilt-scroll { overflow-x: auto; margin-top: 8px; }
+.yr-quilt { display: grid; gap: 2px; grid-auto-flow: column; grid-auto-columns: 68px; }
+@media (min-width: 600px) { .yr-quilt { grid-auto-columns: 80px; } }
+.yr-qh { font-size: 11.5px; font-weight: 600; text-align: center; color: var(--muted); padding-bottom: 2px; }
+button.yr-qc { all: unset; box-sizing: border-box; border-radius: 5px; padding: 3px 5px; font-size: 11px; line-height: 1.2; color: var(--text); cursor: pointer; display: grid; min-height: 36px; align-content: center; }
+button.yr-qc b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.yr-qc span { font-variant-numeric: tabular-nums; }
+button.yr-qc.dim { opacity: .3; }
+button.yr-qc.sel { outline: 2px solid var(--accent); outline-offset: -2px; }
+.yr-legend { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.yr-legend i { display: inline-block; width: 22px; height: 10px; border-radius: 2px; }
+.yr-markets button { font-size: 13px; padding: 6px 10px; min-height: 36px; }
+/* Five tabs above Markets/Years/Economy/Sectors/Companies must fit a phone. */
+@media (max-width: 480px) { .companies-bar .sub-tabs button { flex: 1 1 0; min-width: 0; padding-inline: 4px; font-size: 12.5px; } }

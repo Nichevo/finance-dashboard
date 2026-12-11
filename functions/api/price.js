@@ -2,12 +2,13 @@
  * Cloudflare Pages Function: share price history for one ticker, for the
  * company drill-down's price chart. Browsers can't call these sources directly.
  * Only a ticker symbol (or an index / exchange-rate symbol such as ^NZ50 or NZDUSD=X) and a range are accepted; behind Cloudflare Access.
- *   /api/price?s=NVDA&r=5y  ->  Yahoo Finance's public chart data,
+ *   /api/price?s=NVDA&r=5y  (1y, 5y, 10y or max) ->  Yahoo Finance's public chart data,
  *                               or Stooq's daily CSV (US tickers) if Yahoo refuses.
  * The answer carries an X-Source header (yahoo or stooq) so the app knows how to read it.
  */
 
-export const RANGES = { '1y': ['1d', 'd'], '5y': ['1wk', 'w'], '10y': ['1mo', 'm'] };
+/** Range -> [Yahoo interval, Stooq interval]. 'max' is the whole history, monthly (for yearly returns). */
+export const RANGES = { '1y': ['1d', 'd'], '5y': ['1wk', 'w'], '10y': ['1mo', 'm'], max: ['1mo', 'm'] };
 
 /** The sources to try for a ticker and range, in order, or null if either isn't acceptable. */
 export function priceUrls(symbol, range) {
@@ -17,7 +18,7 @@ export function priceUrls(symbol, range) {
   const [yi, si] = RANGES[r];
   const out = [{ source: 'yahoo', url: `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=${r}&interval=${yi}&events=div%2Csplits` }];
   if (!/[.^=]/.test(s)) {
-    const from = new Date(Date.now() - parseInt(r, 10) * 366 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+    const from = r === 'max' ? '18700101' : new Date(Date.now() - parseInt(r, 10) * 366 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
     out.push({ source: 'stooq', url: `https://stooq.com/q/d/l/?s=${encodeURIComponent(s.toLowerCase())}.us&i=${si}&d1=${from}` });
   }
   return out;
