@@ -34,7 +34,7 @@ export function useFigures(keys: EconKey[], settings: Record<string, string>, on
 }
 
 /** IMF figures for every indicator in the country table, loaded once `on`. */
-function useImf(on: boolean): Record<string, Record<string, Record<string, number>>> | null {
+export function useImf(on: boolean): Record<string, Record<string, Record<string, number>>> | null {
   const [out, setOut] = useState<Record<string, Record<string, Record<string, number>>> | null>(null);
   useEffect(() => {
     if (!on) return;
@@ -105,8 +105,8 @@ function FigureStat({ f, label }: { f: Figure | null | undefined; label: string 
 }
 
 /** NZ in figures: inflation, unemployment, growth, house prices; the IMF's forecasts; the RBNZ's own cash rate track. */
-export function NzEconomy({ settings, ocr, on }: { settings: Record<string, string>; ocr: number | null; on: boolean }) {
-  const figs = useFigures(NZ_SNAPSHOT, settings, on);
+export function NzEconomy({ settings, ocr, on, stats = true }: { settings: Record<string, string>; ocr: number | null; on: boolean; stats?: boolean }) {
+  const figs = useFigures(stats ? NZ_SNAPSHOT : [], settings, on);
   const imf = useImf(on);
   const years = imfYears(today());
   const track = readOcrTrack(settings.ocr_track);
@@ -114,9 +114,11 @@ export function NzEconomy({ settings, ocr, on }: { settings: Record<string, stri
   const fmt = (v: number | null | undefined) => (v == null ? '–' : `${v.toFixed(1)}%`);
   return (
     <>
-      <div className="glance-stats">
-        {NZ_SNAPSHOT.map((k) => <FigureStat key={k} f={figs ? figs[k] ?? null : undefined} label={indicatorsFor(settings)[k].label} />)}
-      </div>
+      {stats && (
+        <div className="glance-stats">
+          {NZ_SNAPSHOT.map((k) => <FigureStat key={k} f={figs ? figs[k] ?? null : undefined} label={indicatorsFor(settings)[k].label} />)}
+        </div>
+      )}
       {nz && IMF_INDICATORS.slice(0, 3).some((i) => nz.values[i.ind][years[1]] != null) && (
         <table className="moves">
           <caption className="small muted">IMF forecasts for NZ</caption>
