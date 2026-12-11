@@ -112,7 +112,8 @@ export function yourSectors(holdings: Pick<Holding, 'name' | 'value' | 'sector' 
 // ── Leaders and laggards ──────────────────────────────────────────────────────
 
 const back = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) - days * 864e5).toISOString().slice(0, 10);
-function ret(h: PriceHistory | null, days: number): number | null {
+/** Change over the last `days` days as a fraction, or null when the history is too short. */
+export function ret(h: PriceHistory | null, days: number): number | null {
   if (!h?.closes.length) return null;
   const last = h.dates[h.dates.length - 1];
   const then = closeOn(h, back(last, days));
