@@ -41,6 +41,24 @@ describe('share prices', () => {
     expect(priceSymbol('ABC.NZ', 'US')).toBe('ABC.NZ');
     expect(priceSymbol('')).toBe('');
   });
+  it('reads exchange codes in the formats other sites use', () => {
+    expect(priceSymbol('TPE:2330')).toBe('2330.TW');
+    expect(priceSymbol('2330.TPE')).toBe('2330.TW');
+    expect(priceSymbol('2330 TT')).toBe('2330.TW');
+    expect(priceSymbol('NZE:PEB')).toBe('PEB.NZ');
+    expect(priceSymbol('peb.nzx')).toBe('PEB.NZ');
+    expect(priceSymbol('PEB.NZ')).toBe('PEB.NZ');
+    expect(priceSymbol('ASX:CSL')).toBe('CSL.AX');
+    expect(priceSymbol('NASDAQ:AMD')).toBe('AMD');
+    expect(priceSymbol('AVGO US Equity')).toBe('AVGO');
+    expect(priceSymbol('AMD.US')).toBe('AMD');
+    expect(priceSymbol('LON:BA')).toBe('BA.L');
+    expect(priceSymbol('BRK.B')).toBe('BRK.B');
+    expect(priceSymbol('^NZ50')).toBe('^NZ50');
+    expect(priceSymbol('NZDUSD=X')).toBe('NZDUSD=X');
+    expect(priceSymbol('private')).toBe('');
+    expect(priceSymbol('-')).toBe('');
+  });
   it('guesses a ticker from a name search, preferring the home exchange', () => {
     const json = { quotes: [
       { symbol: 'RBTH.F', quoteType: 'EQUITY', shortname: 'Robot maker H', exchDisp: 'Frankfurt' },

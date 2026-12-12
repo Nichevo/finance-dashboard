@@ -71,7 +71,7 @@ export const COMPANY_PARTS: { id: CompanyPart; label: string }[] = [
 
 /** A company's own page: section tabs (Overview, Price, Results…), a back button and previous / next company. */
 export function CompanyDetail({ company, notes = [], figures = [], holdings = [], limit = 0.1, compareWith = [], fmt, onClose, part: startPart = 'overview', onPart, prev, next: nextCo }: {
-  compareWith?: { name: string; symbol: string }[]; company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void;
+  compareWith?: { name: string; symbol: string }[]; company: Pick<ResearchCompany, 'name' | 'ticker' | 'sector' | 'country' | 'share' | 'total' | 'note' | 'follow' | 'unlisted'>; notes?: CompanyNote[]; figures?: CompanyFigure[]; holdings?: Holding[]; limit?: number; fmt: Fmt; onClose: () => void;
   /** The section to start on (kept when stepping to the next company) and a callback when it changes. */
   part?: CompanyPart; onPart?: (p: CompanyPart) => void;
   prev?: { name: string; go: () => void } | null; next?: { name: string; go: () => void } | null;
@@ -91,12 +91,17 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
   const headlines = useLoad<NewsItem[]>(() => news(company.name), `news:${company.name}`);
   // Ticker: the one you gave, else the SEC's match (US companies), else a guess from a name search.
   const homeAbroad = /^(nz|new zealand|au|australia)$/i.test(company.country ?? '');
-  const guess = useLoad<TickerGuess | null>(() => (company.ticker ? Promise.resolve(null) : guessTicker(company.name, company.country)), `guess:${company.name}|${company.ticker}`);
+  // A ticker that finds no prices (e.g. TSMC.TPE) is treated as missing, so the name search can find the right one.
+  const given = company.unlisted ? '' : company.ticker;
+  const check = useLoad<boolean>(() => (given ? priceHistory(priceSymbol(given, company.country), '1y').then((h) => !!h, () => true) : Promise.resolve(false)), `check:${given}|${company.country ?? ''}`);
+  const missed = given && check.state === 'done' && !check.value ? priceSymbol(given, company.country) : '';
+  const usable = given && !missed ? given : '';
+  const guess = useLoad<TickerGuess | null>(() => (company.unlisted || !(given ? missed : true) ? Promise.resolve(null) : guessTicker(company.name, company.country)), `guess:${company.name}|${given}|${missed}`);
   const secTicker = sec.state === 'done' && sec.value ? sec.value.entry.ticker : '';
-  const guessed = guess.state === 'done' && guess.value ? guess.value.symbol : '';
-  const ticker = company.ticker || (homeAbroad ? guessed || secTicker : secTicker || guessed);
-  const tickerWaiting = !company.ticker && (guess.state === 'loading' || (!homeAbroad && sec.state === 'loading'));
-  const isGuess = !company.ticker && !!ticker && ticker === guessed && ticker !== secTicker;
+  const guessed = guess.state === 'done' && guess.value && guess.value.symbol !== missed ? guess.value.symbol : '';
+  const ticker = company.unlisted ? '' : usable || (homeAbroad ? guessed || secTicker : secTicker || guessed) || (missed ? given : '');
+  const tickerWaiting = !company.unlisted && ((!!given && check.state === 'loading') || (!usable && (guess.state === 'loading' || (!homeAbroad && sec.state === 'loading'))));
+  const isGuess = !usable && !!ticker && ticker === guessed && ticker !== secTicker;
   const q = encodeURIComponent(ticker || company.name);
   const nz = /^(nz|new zealand)$/i.test(company.country ?? '') || /\.NZ$/i.test(ticker);
   const nzCode = /\.NZ$/i.test(ticker) || !ticker.includes('.') ? ticker.replace(/\.NZ$/i, '').toUpperCase() : '';
@@ -208,7 +213,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
       </div>
       <h2>{company.name}</h2>
       <p className="muted small">
-        {[company.sector, company.country, ticker && (isGuess ? `${ticker} (guessed)` : ticker)].filter(Boolean).join(' · ')}
+        {[company.sector, company.country, company.unlisted ? 'not listed' : ticker && (isGuess ? `${ticker} (guessed)` : ticker)].filter(Boolean).join(' · ')}
         {company.note ? ` · ${company.note}` : ''}
         {company.share != null && Number.isFinite(company.share) ? ` · Your exposure: ${fmt.pct(company.share)}${company.total != null && Number.isFinite(company.total) ? `, ${fmt.money(company.total)}` : ''}` : ''}
       </p>
@@ -235,7 +240,7 @@ export function CompanyDetail({ company, notes = [], figures = [], holdings = []
       </div>
 
       <div hidden={part !== 'price'}>
-      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} events={[...events, ...buyEvents(holdings, company.name, ticker)]} avgCost={avg} compareWith={compareWith} newsName={secName || company.name} />
+      <SharePrice symbol={priceSymbol(ticker, company.country)} waiting={tickerWaiting} guessed={isGuess} missed={missed} unlisted={!!company.unlisted} events={[...events, ...buyEvents(holdings, company.name, ticker)]} avgCost={avg} compareWith={compareWith} newsName={secName || company.name} />
 
       <ValuationSection band={band} fin={fin} price={r?.last ?? null} priceCurrency={priceH?.currency ?? ''} />
       <AnalystsSection a={analystView} price={r?.last ?? null} />
@@ -503,7 +508,7 @@ const monthYear = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice
 const price = (n: number, cur: string) => `${cur === 'USD' || cur === 'NZD' ? '$' : cur === 'AUD' ? 'A$' : cur ? `${cur} ` : ''}${n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)}`;
 
 /** Share price over 1, 5 or 10 years, with the change, yearly growth and distance from the high. */
-function SharePrice({ symbol, waiting, guessed, events, avgCost, compareWith = [], newsName }: { symbol: string; waiting: boolean; guessed: boolean; events: CompanyEvent[]; avgCost: number | null; compareWith?: { name: string; symbol: string }[]; newsName: string }) {
+function SharePrice({ symbol, waiting, guessed, missed = '', unlisted = false, events, avgCost, compareWith = [], newsName }: { symbol: string; waiting: boolean; guessed: boolean; missed?: string; unlisted?: boolean; events: CompanyEvent[]; avgCost: number | null; compareWith?: { name: string; symbol: string }[]; newsName: string }) {
   const [range, setRange] = useState<Range>('5y');
   const home = homeIndex(symbol);
   const [vsHome, setVsHome] = useState(false);
@@ -540,6 +545,7 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost, compareWith = [
     setTimeout(() => setFlash((f) => (f === n ? null : f)), 1500);
   };
   if (waiting) return <><h3>Share price</h3><p className="muted small">Loading…</p></>;
+  if (unlisted) return <><h3>Share price</h3><p className="muted small">Not listed on a share market, so there's no share price.</p></>;
   if (!symbol) {
     return (
       <>
@@ -553,6 +559,7 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost, compareWith = [
   return (
     <>
       <h3>Share price</h3>
+      {missed && missed !== symbol && <p className="warn small">Ticker {missed} wasn't found, so this shows {symbol} (found from the name). Put {symbol} in the watchlist's Ticker column if it's the right company.</p>}
       <div className="chips" role="group" aria-label="Price range">
         {RANGES.map((r) => (
           <button key={r} className={`chip${range === r ? ' on' : ''}`} aria-pressed={range === r} onClick={() => setRange(r)}>
@@ -562,7 +569,7 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost, compareWith = [
       </div>
       {h.state === 'loading' && <p className="muted small">Loading prices…</p>}
       {h.state === 'error' && <p className="warn small">{h.message}</p>}
-      {h.state === 'done' && !st && <p className="muted small">No prices found for {symbol}. Check the ticker (add .NZ for the NZX or .AX for the ASX).</p>}
+      {h.state === 'done' && !st && <p className="muted small">No prices found for {symbol}. Check the ticker uses Yahoo Finance's format: the US code (TSM, AVGO), or the home code with an exchange suffix (PEB.NZ, CSL.AX, 2330.TW). For a private company put <code>private</code> as its ticker.</p>}
       {h.state === 'done' && h.value && st && (
         <>
           <div className="chips" role="group" aria-label="Compare and show">
@@ -631,7 +638,7 @@ function SharePrice({ symbol, waiting, guessed, events, avgCost, compareWith = [
           <p className="muted small">
             Closing prices{cur ? ` in ${cur}` : ''}, not adjusted for dividends. Past prices don't predict future ones.
             {' '}Events come from SEC filings, the price data (dividend changes, splits and the biggest moves) and Event rows in your <code>Company notes</code> tab. Tap a number on the chart to find it in the list.
-            {guessed && <> The ticker {symbol} was guessed from the name: if it's the wrong company, add a <code>Ticker</code> for it.</>}
+            {guessed && !missed && <> The ticker {symbol} was guessed from the name: if it's the wrong company, add a <code>Ticker</code> for it.</>}
           </p>
         </>
       )}

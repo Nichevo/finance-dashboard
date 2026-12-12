@@ -84,10 +84,40 @@ export function priceStats(h: PriceHistory): PriceStats | null {
   };
 }
 
-/** The ticker to look prices up with: an explicit exchange suffix wins, NZ and Australian companies get .NZ / .AX. */
+/**
+ * Exchange codes people type (Google Finance, Bloomberg, broker apps) -> Yahoo Finance's suffix.
+ * '' means a US listing, which Yahoo writes with no suffix.
+ */
+const EXCHANGES: Record<string, string> = {
+  NASDAQ: '', NYSE: '', NYSEARCA: '', NYSEAMERICAN: '', AMEX: '', ARCA: '', BATS: '', CBOE: '', US: '', OTC: '', OTCMKTS: '',
+  NZX: 'NZ', NZE: 'NZ', NZSE: 'NZ', NZ: 'NZ',
+  ASX: 'AX', AX: 'AX', AU: 'AX',
+  TPE: 'TW', TWSE: 'TW', TW: 'TW', TT: 'TW', TPEX: 'TWO', TWO: 'TWO',
+  LON: 'L', LSE: 'L', LN: 'L', L: 'L',
+  TYO: 'T', TSE: 'T', JP: 'T', T: 'T',
+  HKG: 'HK', HKEX: 'HK', HK: 'HK',
+  TSX: 'TO', TO: 'TO', CN: 'TO', TSXV: 'V',
+  AMS: 'AS', AS: 'AS', NA: 'AS', EPA: 'PA', PA: 'PA', FP: 'PA', ETR: 'DE', XETRA: 'DE', FRA: 'F', GR: 'DE', DE: 'DE',
+  SWX: 'SW', VTX: 'SW', SW: 'SW', KRX: 'KS', KS: 'KS', SGX: 'SI', SI: 'SI', STO: 'ST', ST: 'ST', CPH: 'CO', CO: 'CO',
+};
+
+/** Watchlist Ticker cells that mean "not listed": no price lookups and no ticker guess. */
+export const UNLISTED = /^(private|unlisted|not listed|none|n\/?a|-|–|—)$/i;
+
+/**
+ * The ticker to look prices up with, in Yahoo Finance's format. Accepts "EXCHANGE:CODE"
+ * (TPE:2330, NZE:PEB, NASDAQ:AMD), "CODE.EXCHANGE" with a common exchange code (2330.TPE,
+ * PEB.NZX, AMD.US) and "CODE EXCHANGE" (2330 TT). Yahoo suffixes (.NZ, .AX, .TW) pass through;
+ * NZ and Australian companies with a bare code get .NZ / .AX.
+ */
 export function priceSymbol(ticker: string, country?: string): string {
-  const t = ticker.trim().toUpperCase();
-  if (!t || t.includes('.')) return t;
+  let t = ticker.trim().toUpperCase().replace(/\s+(EQUITY|US EQUITY)$/, '');
+  if (!t || UNLISTED.test(t) || t.startsWith('^') || t.includes('=')) return UNLISTED.test(t) ? '' : t;
+  const pre = /^([A-Z]+):\s*([A-Z0-9.\-]+)$/.exec(t);
+  const post = /^([A-Z0-9\-]+)(?:\.|\s+|:)([A-Z]+)$/.exec(t);
+  if (pre && pre[1] in EXCHANGES) return EXCHANGES[pre[1]] ? `${pre[2]}.${EXCHANGES[pre[1]]}` : pre[2];
+  if (post && post[2] in EXCHANGES) return EXCHANGES[post[2]] ? `${post[1]}.${EXCHANGES[post[2]]}` : post[1];
+  if (t.includes('.')) return t;
   if (/^(nz|new zealand)$/i.test(country ?? '')) return `${t}.NZ`;
   if (/^(au|australia)$/i.test(country ?? '')) return `${t}.AX`;
   return t;

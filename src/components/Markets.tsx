@@ -29,20 +29,29 @@ import { readCompanyNotes } from '../model/events';
 import { COLOURS, nice, p1, pts } from './investUi';
 import { Help } from './Fold';
 
-type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null; symbol: string } | { state: 'error'; message: string };
+type Load = { state: 'loading' } | { state: 'done'; h: PriceHistory | null; symbol: string; missed?: string } | { state: 'error'; message: string };
 
-/** One year of daily prices for a symbol, or for a company whose ticker has to be guessed first. */
-function useHistory(symbol: string, name?: string, country?: string): Load {
+/**
+ * One year of daily prices for a symbol, or for a company whose ticker has to be guessed first.
+ * With `fallback` (the company's name), a ticker that finds no prices is replaced by a name search,
+ * and `missed` says which ticker wasn't found.
+ */
+function useHistory(symbol: string, name?: string, country?: string, fallback?: string): Load {
   const [s, setS] = useState<Load>({ state: 'loading' });
   useEffect(() => {
     let live = true;
     setS({ state: 'loading' });
-    const sym = symbol ? Promise.resolve(symbol) : name ? guessTicker(name, country).then((g) => g?.symbol ?? '') : Promise.resolve('');
-    sym
-      .then(async (x) => ({ symbol: x, h: x ? await priceHistory(x, '1y') : null }))
-      .then(({ symbol: x, h }) => live && setS({ state: 'done', h, symbol: x }), (e: unknown) => live && setS({ state: 'error', message: e instanceof Error ? e.message : String(e) }));
+    const byName = (n: string) => guessTicker(n, country).then(async (g) => ({ symbol: g?.symbol ?? '', h: g?.symbol ? await priceHistory(g.symbol, '1y') : null }));
+    const load = async (): Promise<{ symbol: string; h: PriceHistory | null; missed?: string }> => {
+      if (!symbol) return name ? byName(name) : { symbol: '', h: null };
+      const h = await priceHistory(symbol, '1y');
+      if (h || !fallback) return { symbol, h };
+      const g = await byName(fallback).catch(() => ({ symbol: '', h: null }));
+      return g.h && g.symbol !== symbol ? { ...g, missed: symbol } : { symbol, h: null, missed: symbol };
+    };
+    load().then((x) => live && setS({ state: 'done', ...x }), (e: unknown) => live && setS({ state: 'error', message: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
-  }, [symbol, name, country]);
+  }, [symbol, name, country, fallback]);
   return s;
 }
 
@@ -81,6 +90,10 @@ export interface MoveRowDef {
   symbol: string;
   /** For companies without a ticker: guess one from the name. */
   name?: string;
+  /** For companies with a ticker: the name to search for if that ticker finds no prices. */
+  fallback?: string;
+  /** What to say when there's no price (instead of "No share price found"). */
+  empty?: string;
   country?: string;
   fx?: boolean;
   rate?: boolean;
@@ -112,13 +125,14 @@ function useValuation(symbol: string, on: boolean): Valuation | null {
 
 /** One table row; reports its moves upward so the table can sort. */
 function MoveRow({ row, onMoves, onOpen, open, extras, market, score }: { row: MoveRowDef; onMoves: (k: string, m: MarketMoves | null, h: PriceHistory | null) => void; onOpen?: () => void; open?: boolean; extras?: boolean; market?: MarketCols; score?: number | null }) {
-  const s = useHistory(row.symbol, row.name, row.country);
+  const s = useHistory(row.symbol, row.name, row.country, row.fallback);
+  const missed = s.state === 'done' ? s.missed : undefined;
   const h = s.state === 'done' ? s.h : null;
   const v = useValuation(s.state === 'done' ? s.symbol : '', !!extras);
   const yld = extras ? trailingYield(h) : null;
   const span = (extras ? 8 : market ? 7 : 6) + (score !== undefined ? 1 : 0);
   const raw = useMemo(() => (h ? marketMoves(h, !!row.rate) : null), [h, row.rate]);
-  const cur = h ? quoteCurrency(row.symbol, h.currency) : '';
+  const cur = h ? quoteCurrency(s.state === 'done' && s.symbol ? s.symbol : row.symbol, h.currency) : '';
   const convert = !!market?.nzd && !!raw && !row.fx && !row.rate && row.symbol !== '^VIX';
   const pair = convert ? nzdPair(cur) : null;
   const m = useMemo(() => (raw && convert ? movesInNzd(raw, cur, pair ? market!.fx[pair] ?? null : null) : raw), [raw, convert, cur, pair, market]);
@@ -127,7 +141,7 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market, score }: { row: M
   const cells = s.state === 'loading'
     ? <td colSpan={span} className="muted small">Loading…</td>
     : !m
-      ? <td colSpan={span} className="muted small">{s.state === 'error' ? 'No price source answered' : 'No share price found'}</td>
+      ? <td colSpan={span} className="muted small">{s.state === 'error' ? 'No price source answered' : missed ? `Ticker ${missed} not found: check it in the watchlist` : row.empty ?? 'No share price found'}</td>
       : (
         <>
           <td><Sparkline h={h!} /></td>
@@ -147,7 +161,9 @@ function MoveRow({ row, onMoves, onOpen, open, extras, market, score }: { row: M
   return (
     <tr data-row={row.key} className={onOpen ? `click${open ? ' on' : ''}` : undefined} onClick={onOpen} tabIndex={onOpen ? 0 : undefined} aria-expanded={onOpen ? !!open : undefined}
       onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}>
-      <th scope="row">{row.label}{row.sub ? <small className="muted"> {row.sub}</small> : null}{row.status}</th>
+      <th scope="row">{row.label}{missed && s.state === 'done' && s.h
+        ? <small className="warn" title={`${missed} wasn't found, so this shows ${s.symbol} (found by name). Put ${s.symbol} in the watchlist's Ticker column.`}> {s.symbol} ({missed} not found)</small>
+        : row.sub ? <small className="muted"> {row.sub}</small> : null}{row.status}</th>
       {cells}
     </tr>
   );
@@ -440,7 +456,8 @@ export function heat(move: number | null, full = 0.03): string {
 /** The company table for the Companies card: one row per company, tap to open its drill-down. */
 export function companyRows(cs: ResearchCompany[]): MoveRowDef[] {
   return cs.map((c) => {
+    if (c.unlisted) return { key: c.name, label: c.name, sub: 'private', symbol: '', country: c.country, empty: 'Not listed: no share price' };
     const symbol = c.ticker ? priceSymbol(c.ticker, c.country) : '';
-    return { key: c.name, label: c.name, sub: symbol || undefined, symbol, name: symbol ? undefined : c.name, country: c.country };
+    return { key: c.name, label: c.name, sub: symbol || undefined, symbol, name: symbol ? undefined : c.name, fallback: symbol ? c.name : undefined, country: c.country };
   });
 }

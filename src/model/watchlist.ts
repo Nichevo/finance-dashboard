@@ -18,6 +18,7 @@ import { toNumber } from '../data/types';
 import { normName } from './company';
 import type { Holding } from './invest';
 import type { Company } from './portfolio';
+import { UNLISTED } from './price';
 
 export interface ResearchCompany {
   name: string;
@@ -31,13 +32,15 @@ export interface ResearchCompany {
   group: 'top' | 'watch' | 'held';
   /** Followed closely (Follow column in the watchlist). */
   follow?: boolean;
+  /** Not listed on a share market (Ticker "private", "unlisted" or "-"): no share price, no ticker guess. */
+  unlisted?: boolean;
 }
 
 type Grid = string[][];
 
 const NO = /^(n|no|false|0|-|–|skip|don't|dont)$/i;
 
-export function readWatchlist(grid: Grid | undefined): { name: string; ticker: string; note: string; follow: boolean }[] {
+export function readWatchlist(grid: Grid | undefined): { name: string; ticker: string; note: string; follow: boolean; unlisted: boolean }[] {
   if (!grid?.length) return [];
   const hi = grid.findIndex((r) => r.some((c) => /^(company|name)$/i.test((c ?? '').trim())));
   if (hi < 0) return [];
@@ -47,7 +50,11 @@ export function readWatchlist(grid: Grid | undefined): { name: string; ticker: s
   return grid.slice(hi + 1)
     .map((r) => ({ name: (r[ci] ?? '').trim(), ticker: ti >= 0 ? (r[ti] ?? '').trim() : '', note: ni >= 0 ? (r[ni] ?? '').trim() : '', follow: !(fi >= 0 && NO.test((r[fi] ?? '').trim())) }))
     .filter((x) => x.name || x.ticker)
-    .map((x) => ({ ...x, name: x.name || x.ticker }));
+    .map((x) => {
+      const unlisted = UNLISTED.test(x.ticker);
+      return { ...x, name: x.name || (unlisted ? '' : x.ticker), ticker: unlisted ? '' : x.ticker, unlisted };
+    })
+    .filter((x) => x.name);
 }
 
 /** Holding names often end in " shares" or carry the ticker in brackets: "Example Co (EXC)". */
@@ -72,7 +79,7 @@ export function researchCompanies(top: Company[], watch: Grid | undefined, holdi
   };
   for (const c of top.slice(0, topN)) add({ name: c.name, ticker: c.ticker, sector: c.sector, country: c.country, share: c.share, total: c.total, group: 'top' });
   const wl = readWatchlist(watch);
-  for (const w of wl) add({ name: w.name, ticker: w.ticker, note: w.note, group: 'watch', follow: w.follow });
+  for (const w of wl) add({ name: w.name, ticker: w.ticker, note: w.note, group: 'watch', follow: w.follow, ...(w.unlisted ? { unlisted: true } : {}) });
   const total = holdings.reduce((s, h) => s + h.value, 0);
   for (const h of holdings) {
     if (!platforms.includes(h.platform.toLowerCase()) || !/shares/i.test(h.assetClass)) continue;
