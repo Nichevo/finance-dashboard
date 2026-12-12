@@ -146,7 +146,11 @@ describe('which companies get the drill-down', () => {
     expect(list.filter((c) => c.group === 'top' && c.name !== 'Chipmaker A').every((c) => c.follow)).toBe(true);
     // "Example Co shares" on the Shares platform is already a top exposure ("Example Co").
     expect(list.filter((c) => c.group === 'held')).toEqual([]);
-    expect(readWatchlist([['x'], ['Name', 'Symbol'], ['', 'ABC'], ['Foo', '']])).toEqual([{ name: 'ABC', ticker: 'ABC', note: '', follow: true }, { name: 'Foo', ticker: '', note: '', follow: true }]);
+    expect(readWatchlist([['x'], ['Name', 'Symbol'], ['', 'ABC'], ['Foo', '']])).toEqual([{ name: 'ABC', ticker: 'ABC', note: '', follow: true, unlisted: false }, { name: 'Foo', ticker: '', note: '', follow: true, unlisted: false }]);
+    const priv = readWatchlist([['Company', 'Ticker'], ['Example AI', 'private'], ['Example Co', 'EXC']]);
+    expect(priv[0]).toMatchObject({ name: 'Example AI', ticker: '', unlisted: true });
+    expect(priv[1]).toMatchObject({ ticker: 'EXC', unlisted: false });
+    expect(researchCompanies([], [['Company', 'Ticker'], ['Example AI', 'unlisted']], [], { settings: {} } as never)[0]).toMatchObject({ ticker: '', unlisted: true });
     data.config.settings.company_skip = 'Example Co';
     const skipped = researchCompanies(readTopCompanies(readTable(data.datasets.topcos)), data.datasets.watchlist, readHoldings(data.datasets.holdings), data.config);
     expect(skipped.some((c) => c.name === 'Example Co')).toBe(false);
