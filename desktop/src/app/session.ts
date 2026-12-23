@@ -8,6 +8,8 @@ import { emptyBook, readBook, writeBook, type Book, type Double } from '../model
 import { compareWithGoogle, type Comparison } from '../model/compare';
 import { readGoogleCopy } from '../model/googleCopy';
 import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '../model/googleSync';
+import { enter, type CellEntry } from '../model/planEdit';
+import { shape, type Change } from '../model/shape';
 import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
@@ -26,6 +28,7 @@ export interface SheetCheck {
   added: number;
   changed: Merged['changed'];
   gone: number;
+  clashes: Merged['clashes'];
   doubles: Double[];
   comparison: Comparison;
 }
@@ -70,11 +73,10 @@ const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString(
 
 /** Reads a copy of the sheet into the book and checks every total against it. */
 function readSheet(book: Book, bytes: Uint8Array, file: string, now: string): { book: Book; check: SheetCheck } {
-  const copy = readGoogleCopy(openWorkbook(bytes));
-  const { book: next, ...merged } = mergeGoogle(book, copy, file, now);
+  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(openWorkbook(bytes)), file, now);
   // The first time every row is new, which is nothing to report.
   const added = book.rows.length ? merged.added : 0;
-  return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(next, copy) } };
+  return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy) } };
 }
 
 export class Session {
@@ -261,6 +263,20 @@ export class Session {
     this.change(book, `${row.who}: ${category || 'not counted'}`, also.length ? `Filled in ${count(also.length, 'more row')} like it.` : undefined);
   }
 
+  // ---- the planning table ----
+
+  /** Types these into the planning table. */
+  enter(cells: CellEntry[], label: string, toast?: string) {
+    const next = enter(this.state.book, cells);
+    if (next !== this.state.book) this.change(next, label, toast);
+  }
+
+  /** Changes the categories and groups that the planning table has. */
+  shape(changes: Change[], label: string, toast?: string) {
+    const next = shape(this.state.book, changes);
+    if (next !== this.state.book) this.change(next, label, toast);
+  }
+
   // ---- the Google sheet ----
 
   async loadSheet(file: FileInfo) {
@@ -277,17 +293,21 @@ export class Session {
     }
   }
 
+  /** Puts text on the clipboard. False when that didn't work. */
+  async copyText(text: string): Promise<boolean> {
+    try {
+      await this.computer.copy(text);
+      return true;
+    } catch (e) {
+      this.tell(`That couldn’t be copied: ${messageOf(e)}`, { bad: true });
+      return false;
+    }
+  }
+
   /** Puts the rows that aren't in the sheet yet on the clipboard. */
   async copyRows(kind: Kind, startRow: number): Promise<boolean> {
     const p = copyForGoogle(this.state.book, kind, startRow);
-    if (!p?.rows) return false;
-    try {
-      await this.computer.copy(p.text);
-      return true;
-    } catch (e) {
-      this.tell(`The rows couldn’t be copied: ${messageOf(e)}`, { bad: true });
-      return false;
-    }
+    return p?.rows ? this.copyText(p.text) : false;
   }
 
   pasted(kind: Kind, startRow: number) {

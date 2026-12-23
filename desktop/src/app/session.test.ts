@@ -143,6 +143,44 @@ describe('a month’s work', () => {
   });
 });
 
+describe('the planning table', () => {
+  it('takes what is typed, saves it, and can go back', async () => {
+    const { pc, s } = await begun();
+    const before = s.get().book;
+    s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'Groceries for January 2027', 'Typed.');
+    expect(s.get()).toMatchObject({ save: { is: 'waiting' }, toast: { text: 'Typed.', undo: true }, past: [{ label: 'Groceries for January 2027' }] });
+    s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'the same again');
+    expect(s.get().past).toHaveLength(1);
+    s.shape([{ do: 'move', key: 'lunches', under: '= fun' }], 'moving Lunches');
+    await s.finish();
+    const saved = readBook(pc.saved!.text);
+    expect([saved.entered['2027-01'].groceries, saved.plan.find((c) => c.key === 'lunches')!.under]).toEqual([650, '= fun']);
+    await s.undo();
+    expect(s.get().toast!.text).toBe('Undid moving Lunches.');
+    await s.undo();
+    expect(s.get().book).toBe(before);
+  });
+
+  it('keeps all of it when a fresh copy of the sheet is loaded', async () => {
+    const { pc, s } = await begun();
+    s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'typing');
+    s.shape([{ do: 'rename', key: 'lunches', name: 'Eating out' }], 'another name');
+    const { plan, changed } = s.get().book;
+    await s.loadSheet((await pc.downloads())[0]);
+    expect(s.get().book).toMatchObject({ plan, changed });
+    expect(s.get().check).toMatchObject({ added: 0, changed: [], gone: 0, clashes: [] });
+    expect(s.get().check!.comparison.months.every((m) => !m.differences.length)).toBe(true);
+  });
+
+  it('puts a block for the sheet on the clipboard, or says why it can’t', async () => {
+    const { pc, s } = await begun();
+    expect([await s.copyText('=J16*1.03'), pc.copied]).toEqual([true, ['=J16*1.03']]);
+    pc.copy = async () => Promise.reject(new Error('another program has it'));
+    expect(await s.copyText('650')).toBe(false);
+    expect(s.get().toast).toMatchObject({ bad: true, text: 'That couldn’t be copied: another program has it' });
+  });
+});
+
 describe('the spreadsheet copy', () => {
   const NAME = 'Finance spreadsheet.xlsx';
 

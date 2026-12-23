@@ -30,6 +30,8 @@ export function colLetters(n: number): string {
 /** Cells by row and column, both counted from 1. */
 export class Grid {
   private rows = new Map<number, Map<number, Cell>>();
+  /** How deep each column that folds away is under another one. */
+  folds = new Map<number, number>();
   lastRow = 0;
   lastCol = 0;
 
@@ -95,6 +97,10 @@ export function shiftFormula(f: string, down: number, across: number): string {
 
 function readSheet(xml: string, strings: string[]): Grid {
   const grid = new Grid();
+  for (const m of xml.match(/<cols>([\s\S]*?)<\/cols>/)?.[1].matchAll(/<col\s([^>]*?)\/?>/g) ?? []) {
+    const level = Number(attr(m[1], 'outlineLevel') ?? 0);
+    for (let c = Number(attr(m[1], 'min')); level && c <= Number(attr(m[1], 'max')); c++) grid.folds.set(c, level);
+  }
   const shared = new Map<string, { f: string; row: number; col: number }>();
   for (const m of xml.matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const body = m[2];

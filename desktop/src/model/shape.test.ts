@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import { loadedBook, sheetCopy } from '../sample/loaded';
+import { readBook, spent, writeBook, type Book } from './book';
+import { compareWithGoogle } from './compare';
+import { figuresOf } from './figures';
+import { copyForGoogle, mergeGoogle } from './googleSync';
+import { headsOf, moneyIn } from './planColumns';
+import { enter } from './planEdit';
+import { countedIn, countOf, googleNames, keyAfter, keyFor, nameProblem, overallTotals, placesFor, planWith, shape, type Change } from './shape';
+
+const book = loadedBook();
+const MONTHS = ['2026-05', '2026-11', '2027-02', '2028-12'];
+const column = (b: Book, key: string) => b.plan.find((c) => c.key === key);
+const at = (b: Book, key: string) => MONTHS.map((m) => figuresOf(b).at(m, key) ?? 0);
+const inside = (b: Book, group: string) => b.plan.filter((c) => c.under === group).map((c) => c.name);
+const near = (n: number[]) => n.map((x) => expect.closeTo(x, 2));
+const again = (b: Book, copy = sheetCopy()) => mergeGoogle(b, copy, 'later.xlsx', '2026-12-02T09:00:00Z');
+const differencesIn = (m: ReturnType<typeof again>) => compareWithGoogle(m.asGoogle, m.copy).months.flatMap((x) => x.differences);
+
+/** A new group for lunches and outings, with a new category in it. */
+const EATING_OUT: Change[] = [
+  { do: 'add', key: '= eating out', name: 'Eating out', is: 'group', income: false, after: '= food', like: '= fun' },
+  { do: 'move', key: 'lunches', under: '= eating out' },
+  { do: 'move', key: 'outings', under: '= eating out', after: 'lunches' },
+  { do: 'add', key: 'coffee', name: 'Coffee', is: 'category', income: false, under: '= eating out', after: 'lunches' },
+];
+
+describe('moving a category', () => {
+  const b = shape(book, [{ do: 'move', key: 'hobbies', under: '= life', after: 'house' }]);
+
+  it('takes its figures from one group’s total to the other’s, in every month', () => {
+    expect(inside(b, '= life')).toEqual(['House', 'Hobbies', 'Health', 'Clothes', 'Gifts', 'Gift notes', 'Pets']);
+    const hobbies = at(book, 'hobbies');
+    expect(at(b, '= life')).toEqual(near(at(book, '= life').map((n, i) => n + hobbies[i])));
+    expect(at(b, '= fun')).toEqual(near(at(book, '= fun').map((n, i) => n - hobbies[i])));
+  });
+
+  it('changes nothing in totals that count both groups, and one that only counts the old group is without it', () => {
+    for (const key of ['= left over', '= all income', '= all spending', '= must-haves']) expect([key, at(b, key)]).toEqual([key, near(at(book, key))]);
+    const hobbies = at(book, 'hobbies');
+    expect(at(b, '= nice-to-haves')).toEqual(near(at(book, '= nice-to-haves').map((n, i) => n - hobbies[i])));
+  });
+
+  it('counts it once when its new group is counted already', () => {
+    const c = shape(book, [{ do: 'move', key: 'lunches', under: '= fun' }]);
+    expect(column(c, '= nice-to-haves')!.adds).toEqual(['= fun', 'gifts']);
+    expect(at(c, '= nice-to-haves')).toEqual(near(at(book, '= nice-to-haves')));
+  });
+
+  it('takes its notes along, and the columns under a group', () => {
+    expect(inside(shape(book, [{ do: 'move', key: 'gifts', under: '= fun' }]), '= fun').slice(0, 2)).toEqual(['Gifts', 'Gift notes']);
+    const c = shape(book, [{ do: 'move', key: '= loan costs', under: '= savings', after: 'index fund' }]);
+    expect(c.plan.slice(c.plan.findIndex((x) => x.key === '= savings')).slice(0, 6).map((x) => x.name)).toEqual(['Savings', 'Index fund', 'Loan costs', 'Loan', 'Loan interest', 'Bonus saver']);
+    expect(at(c, '= left over')).toEqual(near(at(book, '= left over')));
+  });
+
+  it('can take it out of every group, and put it back', () => {
+    const out = shape(book, [{ do: 'move', key: 'power', after: '# one-off costs' }]);
+    expect(column(out, 'power')!.under).toBeUndefined();
+    expect(at(out, '= all spending')).toEqual(near(at(book, '= all spending')));
+    const back = shape(out, [{ do: 'move', key: 'power', under: '= home', after: '= loan costs' }]);
+    expect(back.plan.map((c) => [c.under, c.key])).toEqual(book.plan.map((c) => [c.under, c.key]));
+    expect(back.shape).toMatchObject({ added: [], removed: [], names: [], under: {}, totals: {} });
+    expect(again(back).book.shape).toBeUndefined();
+  });
+
+  it('does nothing when it can’t go there', () => {
+    expect(shape(book, [{ do: 'move', key: '= home', under: '= loan costs' }])).toBe(book);
+    expect(shape(book, [{ do: 'move', key: 'power', under: 'groceries' }])).toBe(book);
+    expect(shape(book, [{ do: 'move', key: 'hobbies', under: '= fun', after: 'software' }])).toBe(book);
+  });
+});
+
+describe('new categories and groups', () => {
+  const b = shape(book, EATING_OUT);
+
+  it('count in the totals like the others', () => {
+    expect(inside(b, '= eating out')).toEqual(['Lunches', 'Coffee', 'Outings']);
+    expect(at(b, '= eating out')).toEqual(near(at(book, 'lunches').map((n, i) => n + at(book, 'outings')[i])));
+    const more = enter(b, [{ when: '2027-02', key: 'coffee', entry: 30 }]);
+    for (const [key, n] of [['= eating out', 30], ['= all spending', 30], ['= nice-to-haves', 30], ['= left over', -30], ['= must-haves', 0]] as const) {
+      expect([key, figuresOf(more).at('2027-02', key)! - figuresOf(b).at('2027-02', key)!]).toEqual([key, expect.closeTo(n, 6)]);
+    }
+  });
+
+  it('can be in no group, and then counts like most that aren’t', () => {
+    const c = enter(shape(book, [{ do: 'add', key: 'boat', name: 'Boat', is: 'category', income: false, after: '= savings' }]), [{ when: '2027-02', key: 'boat', entry: 70 }]);
+    expect(figuresOf(c).at('2027-02', '= left over')! - figuresOf(book).at('2027-02', '= left over')!).toBeCloseTo(-70, 6);
+    expect(figuresOf(c).at('2027-02', '= must-haves')).toBeCloseTo(figuresOf(book).at('2027-02', '= must-haves')!, 6);
+  });
+
+  it('take in bank rows that have their name already', () => {
+    const i = book.rows.findIndex((r) => r.date.startsWith('2026-05') && r.category === 'Fuel');
+    const some = { ...book, rows: book.rows.with(i, { ...book.rows[i], category: 'Boat' }) };
+    const c = shape(some, [{ do: 'add', key: 'boat', name: 'Boat', is: 'category', income: false, under: '= fun' }]);
+    expect(figuresOf(c).at('2026-05', '= fun')! - figuresOf(some).at('2026-05', '= fun')!).toBeCloseTo(spent(book.rows[i]), 6);
+  });
+
+  it('only count in the totals that you want them in', () => {
+    expect(countedIn(b.plan, 'coffee', false).map((t) => [t.name, t.counts])).toEqual([['All spending', true], ['Must-haves', false], ['Nice-to-haves', true]]);
+    const c = shape(b, [{ do: 'count', key: 'coffee', in: '= must-haves', counts: true }, { do: 'count', key: 'coffee', in: '= nice-to-haves', counts: false }]);
+    expect(countedIn(c.plan, 'coffee', false).map((t) => t.counts)).toEqual([true, true, false]);
+    expect([countOf(c.plan, column(c, '= must-haves')!, 'coffee'), countOf(c.plan, column(c, '= nice-to-haves')!, 'coffee')]).toEqual([1, 0]);
+  });
+});
+
+describe('another name', () => {
+  const b = shape(enter(book, [{ when: '2027-01', key: 'loan', entry: 900 }]), [{ do: 'rename', key: 'loan', name: 'Mortgage' }, { do: 'rename', key: '= fun', name: 'Enjoyment' }]);
+
+  it('goes everywhere: rows, rules, forecasts, budgets and totals', () => {
+    expect(b.rows.filter((r) => r.category === 'Mortgage')).toHaveLength(book.rows.filter((r) => r.category === 'Loan').length);
+    expect(b.memoRules[0]).toEqual({ memo: 'LOAN - PRINCIPAL 0091', category: 'Mortgage' });
+    expect([b.entered['2027-01'].mortgage, b.entered['2027'].mortgage, b.changed]).toEqual([900, 10200, { '2027-01': { mortgage: { was: 'last month' } } }]);
+    expect([column(b, 'loan'), column(b, '= loan costs')!.adds, column(b, '= all spending')!.takes]).toEqual([undefined, ['mortgage', 'loan interest'], ['mortgage']]);
+    expect(column(b, '= fun')!.name).toBe('Enjoyment');
+    expect(at(b, 'mortgage')[0]).toBe(at(book, 'loan')[0]);
+  });
+
+  it('isn’t the one that Google gets', () => {
+    expect([googleNames(b.shape)('Mortgage'), googleNames(b.shape)('Fuel')]).toEqual(['Loan', 'Fuel']);
+    const fresh = { ...b, rows: b.rows.map((r) => (r.category === 'Mortgage' ? { ...r, sheetRow: undefined } : r)) };
+    const { text } = copyForGoogle(fresh, 'account')!;
+    expect([text.includes('Mortgage'), text.split('\n')[0].split('\t')[7]]).toEqual([false, 'Loan']);
+  });
+
+  it('comes back from a fresh copy of the sheet', () => {
+    const m = again(b);
+    expect(m.changed).toEqual([]);
+    expect(m.book.plan).toEqual(b.plan);
+    expect(m.book.rows.filter((r) => r.category === 'Mortgage')).toHaveLength(b.rows.filter((r) => r.category === 'Mortgage').length);
+    expect([m.book.entered['2027-01'].mortgage, m.book.google!.plan!.columns.mortgage]).toEqual([900, book.google!.plan!.columns.loan]);
+    expect(differencesIn(m)).toEqual([]);
+  });
+
+  it('can be taken back', () => {
+    const c = shape(b, [{ do: 'rename', key: 'mortgage', name: 'Loan' }, { do: 'rename', key: '= fun', name: 'Fun' }]);
+    expect([c.plan, c.rows]).toEqual([book.plan, book.rows]);
+    expect(c.shape?.names).toEqual([]);
+  });
+
+  it('can’t be one that is in use', () => {
+    expect(nameProblem(book, ' ')).toBe('Give it a name.');
+    expect(nameProblem(book, 'groceries ', 'lunches')).toBe('There already is a category called Groceries.');
+    expect(nameProblem(book, 'Food')).toBe('There already is a group or total called Food.');
+    expect(nameProblem(book, 'LUNCHES', 'lunches')).toBeNull();
+    const some = { ...book, rows: book.rows.with(0, { ...book.rows[0], category: 'Boat' }) };
+    expect([nameProblem(some, 'Boat', 'lunches'), nameProblem(some, 'Boat')]).toEqual(['Boat is another category already.', null]);
+    expect([keyFor(book.plan, 'Boat', 'category'), keyFor(book.plan, 'Food', 'group'), keyFor(book.plan, 'Tips', 'words')]).toEqual(['boat', '= food 2', '# tips']);
+    expect([keyAfter(book.plan, 'lunches', 'Lunch Out'), keyAfter(book.plan, '= food', 'Eating')]).toEqual(['lunch out', '= food']);
+  });
+});
+
+describe('removing', () => {
+  it('leaves what was in a group where it was', () => {
+    const b = shape(book, [{ do: 'remove', key: '= loan costs' }]);
+    expect(inside(b, '= home')).toEqual(['Loan', 'Loan interest', 'Power', 'Rates']);
+    expect(at(b, '= home')).toEqual(near(at(book, '= home')));
+    for (const t of overallTotals(book.plan)) expect([t.name, at(b, t.key)]).toEqual([t.name, near(at(book, t.key))]);
+    expect(b.shape!.removed).toEqual([column(book, '= loan costs')]);
+  });
+
+  it('keeps the totals over several groups', () => {
+    expect(shape(book, [{ do: 'remove', key: '= left over' }])).toBe(book);
+  });
+
+  it('forgets a new category altogether', () => {
+    const b = shape(book, [{ do: 'add', key: 'boat', name: 'Boat', is: 'category', income: false, under: '= fun' }]);
+    const c = shape(enter(b, [{ when: '2027-02', key: 'boat', entry: 70 }]), [{ do: 'remove', key: 'boat' }]);
+    expect([c.plan, c.entered, c.changed]).toEqual([book.plan, book.entered, {}]);
+    expect(at(c, '= left over')).toEqual(near(at(book, '= left over')));
+  });
+});
+
+describe('a fresh copy of the sheet', () => {
+  const mine = shape(book, EATING_OUT);
+
+  it('leaves the plan as it was shaped here, and compares with the sheet’s own', () => {
+    const m = again(mine);
+    expect(m.book.plan).toEqual(mine.plan);
+    expect(m.book.shape).toEqual(mine.shape);
+    expect(differencesIn(m)).toEqual([]);
+  });
+
+  it('has nothing left to remember once the sheet is the same', () => {
+    const copy = sheetCopy();
+    copy.planning.plan = EATING_OUT.reduce(planWith, copy.planning.plan);
+    const m = again(mine, copy);
+    expect(m.book.plan).toEqual(mine.plan);
+    expect(m.book.shape).toBeUndefined();
+  });
+
+  it('takes in what is new in the sheet, next to where it is there', () => {
+    const copy = sheetCopy();
+    copy.planning.plan = planWith(copy.planning.plan, { do: 'add', key: 'tolls', name: 'Tolls', is: 'category', income: false, under: '= car', after: 'fuel' });
+    const m = again(mine, copy);
+    expect(inside(m.book, '= car')).toEqual(['Fuel', 'Tolls', 'Parking', 'Car service']);
+    expect(inside(m.book, '= eating out')).toEqual(['Lunches', 'Coffee', 'Outings']);
+  });
+
+  it('follows the sheet when it was moved there as well', () => {
+    const copy = sheetCopy();
+    copy.planning.plan = planWith(copy.planning.plan, { do: 'move', key: 'lunches', under: '= life' });
+    const m = again(mine, copy);
+    expect(column(m.book, 'lunches')!.under).toBe('= life');
+    expect(column(m.book, 'outings')!.under).toBe('= eating out');
+    expect(at(m.book, '= left over')).toEqual(near(at(book, '= left over')));
+  });
+
+  it('is the same after saving and opening the file', () => {
+    const b = readBook(writeBook(mine));
+    expect([b.plan, b.shape]).toEqual([mine.plan, mine.shape]);
+  });
+});
+
+it('says where a column can go', () => {
+  expect(placesFor(book.plan, false).map((p) => p.name)).toEqual(['Home', 'Home › Loan costs', 'Food', 'Car', 'Fun', 'Life', 'Savings', 'No group']);
+  expect(placesFor(book.plan, true).map((p) => p.name)).toEqual(['Income']);
+});
+
+it('counts everything once, whatever is moved, added, renamed or removed', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const pick = <T>(all: T[]) => all[Math.floor(random() * all.length)];
+  const leftOver = at(book, '= left over');
+  const copy = sheetCopy();
+  for (let run = 0; run < 25; run++) {
+    let b = book;
+    for (let i = 0; i < 10; i++) {
+      const [heads, incomes] = [headsOf(b.plan), moneyIn(b.plan)];
+      const c = pick(b.plan.filter((x) => x.holds !== 'words' && (x.holds !== 'total' || heads.has(x.key)) && !incomes.has(x.key)));
+      const group = pick([...heads]);
+      const chance = random();
+      const name = `New ${i}`;
+      if (chance < 0.6) b = shape(b, [{ do: 'move', key: c.key, ...(chance < 0.5 ? { under: group } : {}), after: pick(b.plan).key }]);
+      else if (chance < 0.75) b = shape(b, [{ do: 'add', key: `= new ${i}`, name, is: 'group', income: false, like: c.under ?? c.key }, { do: 'move', key: c.key, under: `= new ${i}` }]);
+      else if (chance < 0.85) b = shape(b, [{ do: 'add', key: `new ${i}`, name, is: 'category', income: false, under: group }]);
+      else b = shape(b, [c.holds ? { do: 'remove', key: c.key } : { do: 'rename', key: c.key, name }]);
+      const keys = new Set(b.plan.map((x) => x.key));
+      expect(b.plan.flatMap((x) => [...(x.adds ?? []), ...(x.takes ?? []), ...(x.under ? [x.under] : [])]).filter((k) => !keys.has(k))).toEqual([]);
+      for (const t of overallTotals(b.plan)) for (const x of b.plan) if (!x.holds) expect(Math.abs(countOf(b.plan, t, x.key))).toBeLessThanOrEqual(1);
+    }
+    const gone = b.shape?.removed.filter((c) => c.key.startsWith('#')).map((c) => at(book, c.key)) ?? [];
+    expect(at(b, '= left over')).toEqual(near(leftOver.map((n, i) => n + gone.reduce((sum, g) => sum + g[i], 0))));
+    const m = again(b, copy);
+    for (const t of b.plan) if (t.holds === 'total') expect([t.key, at(m.book, t.key)]).toEqual([t.key, near(at(b, t.key))]);
+    expect(differencesIn(m)).toEqual([]);
+  }
+});

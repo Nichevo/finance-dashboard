@@ -23,29 +23,29 @@ const totals = addUp(rows);
 
 describe('adding up', () => {
   it('counts money out as positive from every bank, and takes refunds off', () => {
-    expect(total(totals, { name: 'Groceries', income: false }, '2026-12')).toBeCloseTo(40.1 + 9.9 - 10 + 25 + 8, 9);
-    expect(rowCount(totals, 'GROCERIES', '2026-12')).toBe(5);
+    expect(total(totals, { key: 'groceries', name: 'Groceries', income: false }, '2026-12')).toBeCloseTo(40.1 + 9.9 - 10 + 25 + 8, 9);
+    expect(rowCount(totals, { key: 'groceries' }, '2026-12')).toBe(5);
     expect(bankTotal(totals, 'Groceries', '2026-12', 'account')).toBe(-25);
   });
 
   it('shows income as money in, from every bank', () => {
-    const salary = { name: 'Salary', income: true };
+    const salary = { key: 'salary', name: 'Salary', income: true };
     expect(total(totals, salary, '2026-12')).toBe(5000);
     expect(total(addUp([...rows, card(8, 'Salary', '20'), wise(2, 'Salary', 30)]), salary, '2026-12')).toBe(5000 - 20 + 30);
     expect(total(addUp([card(8, 'Salary', '0')]), salary, '2026-12')).toBe(0);
   });
 
   it('puts a row that was moved in the month it was moved to', () => {
-    expect(total(totals, { name: 'Groceries', income: false }, '2026-11')).toBe(100);
+    expect(total(totals, { key: 'groceries', name: 'Groceries', income: false }, '2026-11')).toBe(100);
   });
 
   it('gives 0 where nothing was spent', () => {
-    expect(total(totals, { name: 'Travel', income: false }, '2026-12')).toBe(0);
-    expect(rowCount(totals, 'Travel', '2026-12')).toBe(0);
+    expect(total(totals, { key: 'travel', name: 'Travel', income: false }, '2026-12')).toBe(0);
+    expect(rowCount(totals, { key: 'travel' }, '2026-12')).toBe(0);
   });
 
   it('lists categories without a planning column', () => {
-    const book = { ...emptyBook(), rows, plan: [{ name: 'Groceries', income: false }, { name: 'Salary', income: true }] };
+    const book = { ...emptyBook(), rows, plan: [{ key: 'groceries', name: 'Groceries', income: false }, { key: 'salary', name: 'Salary', income: true }] };
     expect(unplanned(book, ['2026-12'])).toEqual([{ name: 'Hobbies', spent: 12, rows: 1 }]);
     expect(unplanned(book, ['2026-11'])).toEqual([]);
   });

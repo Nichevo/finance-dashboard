@@ -68,7 +68,7 @@ describe('loading a fresh copy of the sheet', () => {
   it('keeps old forecasts after their month closes', () => {
     const first = load(emptyBook(), open()).book;
     const older = { ...first, forecast: { ...first.forecast, '2026-11': { groceries: 600 } } };
-    expect(load(older, open()).book.forecast).toMatchObject({ '2026-11': { groceries: 600 }, '2026-12': { groceries: 620 } });
+    expect(load(older, open()).book.forecast).toMatchObject({ '2026-11': { groceries: 600 }, '2026-12': { lunches: 220 } });
   });
 });
 

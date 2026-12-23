@@ -1,5 +1,5 @@
 /** Finding a category by typing a few letters of it. */
-import { categoryNames, type Book } from '../model/book';
+import { bankColumns, categoryNames, type Book } from '../model/book';
 import { catKey, squash } from '../model/text';
 
 /** What the screen calls a row that you've said doesn't count. */
@@ -11,7 +11,7 @@ export const categoryLabel = (category: string | undefined) => category || NOT_C
 export function allNames(book: Book): string[] {
   const used = categoryNames(book.rows);
   const have = new Set(used.map(catKey));
-  return [...used, ...book.plan.map((c) => squash(c.name)).filter((n) => !have.has(catKey(n)))];
+  return [...used, ...bankColumns(book).map((c) => squash(c.name)).filter((n) => !have.has(catKey(n)))];
 }
 
 /** Names that fit what was typed: those that start with it, then those with a word that does, then the rest. */

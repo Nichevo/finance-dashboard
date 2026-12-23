@@ -3,8 +3,11 @@
  * remember between months. It is saved as one readable JSON file.
  */
 import { monthOf } from './dates';
+import type { Entry } from './entry';
+import { withOverallTotals } from './planColumns';
+import type { Shape } from './shape';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
-import { cents, squash } from './text';
+import { catKey, cents, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
 
 export interface Txn extends Facts {
@@ -71,17 +74,38 @@ export interface GoogleSheet {
   /** ISO date and time the copy was loaded, and the file's name. */
   loaded: string;
   file: string;
+  /** Missing in a master file that was made before the tool read these. */
+  plan?: PlanPlace;
 }
 
-/** The columns of the planning tab that add up bank rows, in the sheet's order. */
+/** Where the planning tab has everything, so that changes can be taken there. */
+export interface PlanPlace {
+  tab: string;
+  /** The last month that is over in the sheet. */
+  over: string;
+  /** Column numbers by key, and row numbers by month. A year's row has its budget. */
+  columns: Record<string, number>;
+  rows: Record<string, number>;
+}
+
+/** A column of the planning tab. They are kept in the sheet's order. */
 export interface PlanColumn {
+  /** What the months and the totals know it by. When bank rows add up to it, that is its name in small letters. */
+  key: string;
   name: string;
   /** Income is shown as money in; everything else as money out. */
   income: boolean;
+  /** Set when it isn't bank rows that add up to it: figures typed in by hand, words, or a total of other columns. */
+  holds?: 'typed' | 'words' | 'total';
+  /** What a total adds up, and what it takes off. */
+  adds?: string[];
+  takes?: string[];
+  /** The total that it folds away under. That total doesn't always count it. */
+  under?: string;
 }
 
-/** Numbers by month, then by the plan column's name in small letters. */
-export type ByMonth = Record<string, Record<string, number>>;
+/** By month ("2026-12"), then by the plan column's key. */
+export type ByMonth<T = number> = Record<string, Record<string, T>>;
 
 export interface Book {
   version: 1;
@@ -92,15 +116,23 @@ export interface Book {
   rates: WiseRates;
   google?: GoogleSheet;
   plan: PlanColumn[];
-  /** Kept after the month closes. */
+  /** How it differs from the plan in the sheet. Missing when it doesn't. */
+  shape?: Shape;
+  /** What the entries for the months ahead come to. Kept after the month closes. */
   forecast: ByMonth;
   /** What the planning tab's own formulas add to the bank rows, or take off. */
   extra: ByMonth;
   /** Figures typed into the planning tab for months that are over. They count instead of the bank rows. */
   typed: ByMonth;
+  /** What is entered for each month ahead. A year ("2027") has its budget. */
+  entered: ByMonth<Entry>;
+  /** What is in the columns that hold words, such as what a one-off cost is for. */
+  words: ByMonth<string>;
+  /** Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. */
+  changed: ByMonth<{ was: Entry | null }>;
 }
 
-export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {} });
+export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, changed: {} });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -239,13 +271,13 @@ export function checkWise(book: Book): BalanceCheck[] {
 
 /** The master file as text, with one line for each row and each month, so that it can be read and compared. */
 export function writeBook(book: Book): string {
-  const { rows, forecast, extra, typed, ...rest } = book;
+  const { rows, forecast, extra, typed, entered, words, changed, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), and figures that count instead of them (typed).',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead and for a year’s budget (entered), notes (words), and what Google has where something was changed here (changed).',
     columns: COLUMNS,
   };
-  const byMonth = Object.entries({ forecast, extra, typed }).map(([name, months]) => {
+  const byMonth = Object.entries({ forecast, extra, typed, entered, words, changed }).map(([name, months]) => {
     const each = Object.keys(months).sort().map((m) => `\n  "${m}": ${JSON.stringify(months[m])}`);
     return ` "${name}": {${each.join(',')}\n },\n`;
   });
@@ -274,8 +306,13 @@ export function readBook(text: string): Book {
     return t;
   });
   const { about: _a, columns: _c, ...rest } = j;
-  return { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), rows };
+  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), rows };
+  // The first version only had columns of bank rows, by name.
+  return { ...book, plan: withOverallTotals(book.plan.map((c) => ({ ...c, key: c.key ?? catKey(c.name) }))) };
 }
+
+/** The columns that bank rows add up to. Their names are the categories. */
+export const bankColumns = (book: Book) => book.plan.filter((c) => !c.holds);
 
 /** Category names in use, most used first, spelled the way they are used most. */
 export function categoryNames(rows: Txn[]): string[] {

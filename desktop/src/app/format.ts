@@ -17,6 +17,12 @@ export function dollars(n: number): string {
   return `${n < 0 && s !== '0' ? '−' : ''}$${s}`;
 }
 
+/** 1,235 */
+export function whole(n: number): string {
+  const s = none.format(Math.abs(n));
+  return `${n < 0 && s !== '0' ? '−' : ''}${s}`;
+}
+
 /** What a row did to your pocket: $74.50 out, or +$6,200.00 in. */
 export function rowMoney(t: Txn): { text: string; in: boolean } {
   const out = spent(t);
@@ -27,6 +33,9 @@ export function rowMoney(t: Txn): { text: string; in: boolean } {
 export const foreign = (t: Txn) => (t.currency === 'NZD' ? '' : `${two.format(Math.abs(t.amount))} ${t.currency}`);
 
 export const plural = (n: number, one: string, more = `${one}s`) => `${none.format(n)} ${n === 1 ? one : more}`;
+
+/** "Food", "Food and Car" or "Food, Car and Fun" */
+export const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
 
 /** "2 to 31 Dec", "28 Nov to 3 Dec" or "5 Dec" */
 export function dayRange(from: string, to: string): string {

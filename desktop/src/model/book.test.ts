@@ -84,13 +84,21 @@ describe('Wise balances', () => {
 describe('the master file', () => {
   it('comes back the same as it was saved', () => {
     let book = add(add(emptyBook(), bankFile(rows, 'card', '2026-10-01', '2026-12-31')), wiseZip(rows, '2026-10-01', '2026-12-31'));
-    book = { ...book, rows: book.rows.map((r, i) => (i % 3 ? { ...r, category: i % 2 ? 'Groceries' : '', by: 'you' as const, ...(i % 5 ? {} : { month: '2026-09', sheetRow: 40 + i }) } : r)), forecast: { '2027-02': { groceries: 640 }, '2027-01': { groceries: 620, fuel: 150 } }, extra: { '2026-11': { groceries: -40 } }, typed: { '2026-10': { fuel: 0 } }, plan: [{ name: 'Groceries', income: false }] };
+    book = { ...book, rows: book.rows.map((r, i) => (i % 3 ? { ...r, category: i % 2 ? 'Groceries' : '', by: 'you' as const, ...(i % 5 ? {} : { month: '2026-09', sheetRow: 40 + i }) } : r)), forecast: { '2027-02': { groceries: 640 }, '2027-01': { groceries: 620, fuel: 150 } }, extra: { '2026-11': { groceries: -40 } }, typed: { '2026-10': { fuel: 0 } }, entered: { '2027-01': { groceries: 'last year*1.03' }, '2027': { groceries: 7000 } }, words: { '2027-01': { '# notes': 'New fridge' } }, changed: { '2027': { groceries: { was: null } } }, plan: [{ key: 'groceries', name: 'Groceries', income: false }, { key: '= left over', name: 'Left over', income: false, holds: 'total', adds: [], takes: ['groceries'] }] };
     const text = writeBook(book);
     expect(readBook(text)).toEqual(book);
     expect(JSON.parse(text).rows).toHaveLength(book.rows.length);
     // One line for each row and each month, so that people can read it and see what changed.
     expect(text).toContain('\n  "2027-01": {"groceries":620,"fuel":150},\n  "2027-02": {"groceries":640}\n },\n');
     expect(text.split('\n').filter((l) => l.startsWith('["card"') || l.startsWith('["wise"'))).toHaveLength(book.rows.length);
+  });
+
+  it('opens a file from the first version, which only had columns of bank rows', () => {
+    const old = JSON.stringify({ version: 1, plan: [{ name: 'Salary', income: true }, { name: 'Groceries', income: false }], forecast: { '2027-01': { groceries: 600 } }, extra: {}, typed: {}, memoRules: [], rates: { bought: {}, rate: {} }, statements: [], rows: [] });
+    const book = readBook(old);
+    expect(book).toMatchObject({ entered: {}, words: {}, changed: {} });
+    expect(book.plan.map((c) => c.key)).toEqual(['salary', 'groceries', '= left over', '= all income', '= all spending']);
+    expect(book.plan[2]).toMatchObject({ adds: ['salary'], takes: ['groceries'] });
   });
 
   it('explains a file it can’t use', () => {

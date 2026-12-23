@@ -1,14 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FileInfo } from '../files/computer';
 import type { Book } from '../model/book';
 import type { Difference } from '../model/compare';
 import { dayLabel, monthLabel } from '../model/dates';
+import { writeEntry } from '../model/entry';
 import { readyForGoogle, roomAt, waiting } from '../model/googleSync';
+import { isYear } from '../model/planEdit';
+import { planForGoogle, planNews } from '../model/planToGoogle';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { colLetters } from '../model/xlsx';
 import { categoryLabel } from './categories';
 import { money, plural, when } from './format';
 import { Mark } from './parts';
+import { PlanChanges, PlanDifferences } from './PlanToGoogle';
 import type { Session, SheetCheck, State } from './session';
 
 /** One bank table's new rows, and the three steps that take them to the sheet. */
@@ -73,7 +77,7 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
               )}
             </li>
             <li className={copied === null ? 'later' : 'now'}>
-              In the <strong>{book.google!.tab}</strong> tab, click cell <strong className="cell">{cell}</strong> and press <kbd>Ctrl</kbd> <kbd>V</kbd>.
+              In the <strong>{book.google!.tab}</strong> tab, click cell <strong className="address">{cell}</strong> and press <kbd>Ctrl</kbd> <kbd>V</kbd>.
               <label className="small">
                 First empty row
                 <input
@@ -109,6 +113,7 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
 
 function whyDifferent(d: Difference): string {
   if (d.google === null) return 'The cell is empty. Copy the formula from the month above it down.';
+  if (d.odd) return `Its formula isn’t like the others in its column. Copy cell ${d.odd} and paste it there.`;
   if (d.doubledRows) return `Google has ${d.doubledRows.length === 1 ? 'a row' : 'rows'} twice: ${d.doubledRows.join(', ')}`;
   if (d.paidByCard) return `It was paid with ${TABLE_NAMES.card}, and the formula counts that as money in. The ${TABLE_NAMES.card} part needs a minus.`;
   return 'Check the formula in that cell, and the rows behind it.';
@@ -116,19 +121,19 @@ function whyDifferent(d: Difference): string {
 
 function CheckResult({ check }: { check: SheetCheck }) {
   const { months, unread } = check.comparison;
-  const totals = months.reduce((n, m) => n + m.checked, 0);
-  const off = months.flatMap((m) => m.differences);
+  const all = months.reduce((n, m) => n + m.checked, 0).toLocaleString('en-NZ');
+  const differences = months.flatMap((m) => m.differences);
+  const off = differences.filter((d) => !d.follows);
+  const after = differences.length - off.length;
   return (
     <div className="check">
       <p>
         {off.length ? (
           <Mark ok={false}>
-            {plural(off.length, 'monthly total')} of {totals.toLocaleString('en-NZ')} {off.length === 1 ? 'is' : 'are'} different in Google.
+            {plural(off.length, 'figure')} of {all} {off.length === 1 ? 'is' : 'are'} different in Google.
           </Mark>
         ) : (
-          <Mark ok>
-            All {totals.toLocaleString('en-NZ')} monthly totals are the same as in Google.
-          </Mark>
+          <Mark ok>All {all} figures are the same as in Google: every category, total and forecast.</Mark>
         )}
       </p>
       {off.length > 0 && (
@@ -157,6 +162,7 @@ function CheckResult({ check }: { check: SheetCheck }) {
           </tbody>
         </table>
       )}
+      {after > 0 && <p className="muted">{plural(after, 'total')} and forecasts that build on {off.length === 1 ? 'it' : 'them'} are different for the same reason.</p>}
       {unread.length > 0 && (
         <p>
           <Mark ok={false}>
@@ -170,6 +176,18 @@ function CheckResult({ check }: { check: SheetCheck }) {
         <p>
           <Mark ok={false}>{plural(check.gone, 'row')} that you marked as pasted {check.gone === 1 ? 'isn’t' : 'aren’t'} in this copy, so {check.gone === 1 ? 'it is' : 'they are'} ready to copy again.</Mark>
         </p>
+      )}
+      {check.clashes.length > 0 && (
+        <>
+          <p>{plural(check.clashes.length, 'planning cell')} {check.clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
+          <ul className="changes">
+            {check.clashes.slice(0, 100).map((c) => (
+              <li key={`${c.when} ${c.name}`}>
+                {isYear(c.when) ? `Budget ${c.when}` : monthLabel(c.when)}, {c.name}: you had {writeEntry(c.mine) || 'nothing'} here, and Google has <strong>{writeEntry(c.google) || 'nothing'}</strong>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {check.changed.length > 0 && (
         <>
@@ -199,6 +217,8 @@ export function Google({ state, session, toStatements }: { state: State; session
   }, [session]);
   const loaded = book.google ? Date.parse(book.google.loaded) : 0;
   const isNew = newest && newest.modified > loaded;
+  const paste = useMemo(() => planForGoogle(book), [book]);
+  const news = useMemo(() => planNews(book), [book]);
 
   return (
     <div className="screen google">
@@ -218,7 +238,15 @@ export function Google({ state, session, toStatements }: { state: State; session
         <p>Load a copy of your sheet first, so the tool knows its columns.</p>
       )}
 
-      <h2 className="section">2. Load a fresh copy and compare</h2>
+      {paste && (
+        <>
+          <h2 className="section">2. Copy your planning changes</h2>
+          <PlanChanges book={book} paste={paste} session={session} />
+        </>
+      )}
+      {news && <PlanDifferences news={news} />}
+
+      <h2 className="section">{paste ? 3 : 2}. Load a fresh copy and compare</h2>
       <section className="card">
         <p>
           In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.

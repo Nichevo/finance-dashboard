@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { CAT_FOOD, googleCopy, PLAN_COLUMNS, type FakeSheetOptions } from '../sample/files';
+import { BUDGETS, CAT_FOOD, PLAN_COLUMNS, planCell } from '../sample/files';
 import { fakeRows } from '../sample/world';
-import { compareWithGoogle } from './compare';
-import { emptyBook, type Book } from './book';
+import { loadedBook as bookOf, sheetCopy as load } from '../sample/loaded';
+import { compareWithGoogle, type Difference } from './compare';
+import type { Book } from './book';
 import { readGoogleCopy, type GoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { besidesBank, bankTerms, evaluate } from './planFormula';
 import { addUp, figure, total } from './totals';
-import { openWorkbook } from './xlsx';
 
 const rows = fakeRows();
-const load = (options: FakeSheetOptions = {}, from = rows) => readGoogleCopy(openWorkbook(googleCopy(from, options).bytes));
-const bookOf = (copy: GoogleCopy): Book => mergeGoogle(emptyBook(), copy, 'copy.xlsx', '').book;
+/** What is different in Google, without what only follows from something else. */
+const causes = (book: Book, copy: GoogleCopy): Difference[] => compareWithGoogle(book, copy).months.flatMap((m) => m.differences).filter((d) => !d.follows);
 
 describe('loading a copy of the Google sheet', () => {
   const copy = load();
@@ -36,11 +36,8 @@ describe('loading a copy of the Google sheet', () => {
     }
   });
 
-  it('reads the memo table, the planning columns and the forecasts for the months ahead', () => {
+  it('reads the memo table', () => {
     expect(copy.memoRules).toEqual([{ memo: 'LOAN - PRINCIPAL 0091', category: 'Loan' }, { memo: 'LOAN - INTEREST 0091', category: 'Loan interest' }]);
-    expect(copy.plan).toEqual(PLAN_COLUMNS.map(([name, income]) => ({ name, income })));
-    expect(Object.keys(copy.forecast)).toEqual(['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06']);
-    expect(copy.forecast['2026-12'].groceries).toBe(620);
   });
 
   it('says so when there is no bank tab', () => {
@@ -49,21 +46,71 @@ describe('loading a copy of the Google sheet', () => {
   });
 });
 
+describe('the planning tab', () => {
+  const { planning } = load();
+  const column = (name: string) => planning.plan.find((c) => c.name === name)!;
+
+  it('has every column in the sheet’s order, and knows what each of them holds', () => {
+    expect(planning.plan.map((c) => c.name)).toEqual(PLAN_COLUMNS.map((c) => c.name));
+    for (const c of PLAN_COLUMNS) expect([c.name, column(c.name).holds, column(c.name).income]).toEqual([c.name, c.is === 'bank' || c.is === 'income' ? undefined : c.is, c.is === 'income']);
+  });
+
+  it('knows what the totals add up, and which columns fold away under them', () => {
+    expect(column('Food')).toEqual({ key: '= food', name: 'Food', income: false, holds: 'total', adds: ['groceries', 'lunches'] });
+    expect(column('Loan costs')).toMatchObject({ under: '= home', adds: ['loan', 'loan interest'] });
+    expect(column('Loan').under).toBe('= loan costs');
+    expect(column('Gift notes')).toMatchObject({ key: '# gift notes', under: '= life' });
+    expect(column('Left over')).toMatchObject({ adds: ['salary'], takes: ['= home', '= food', '= car', '= fun', '= life', '= savings', '# one-off costs'] });
+    expect(column('Must-haves')).toMatchObject({ under: '= all spending' });
+    expect(['Salary', 'One-off costs', 'Comment', 'Left over'].map((n) => column(n).under)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it('reads what the months ahead are filled with: numbers, sums, and rules that look back', () => {
+    const { entered } = planning;
+    expect(Object.keys(entered).filter((w) => w.length > 4)).toHaveLength(25);
+    expect(entered['2027-05']).toMatchObject({ salary: 'last month', power: 'last year', 'loan interest': 'average 3', groceries: 'average 12', lunches: '12*15+40', parking: 20 });
+    expect(entered['2027-04'].salary).toBe('6350*2');
+    expect(planning.words['2027-02']).toEqual({ '# comment': 'New fridge' });
+    expect(planning.typed['2026-03']).toEqual({ '# car service': 240, '# bonus saver': 150 });
+  });
+
+  it('reads the budgets, and not the rows that only compare', () => {
+    for (const [year, amounts] of Object.entries(BUDGETS)) {
+      const names = new Map(planning.plan.map((c) => [c.key, c.name]));
+      expect(Object.fromEntries(Object.entries(planning.entered[year]).map(([k, v]) => [names.get(k), v]))).toEqual(amounts);
+    }
+  });
+
+  it('remembers where everything is', () => {
+    const { place } = planning;
+    expect(place).toMatchObject({ tab: 'Plan', over: '2026-11' });
+    expect(planCell('Groceries', '2027-01')).toBe('J19');
+    expect([place!.columns.groceries, place!.rows['2027-01']]).toEqual([10, 19]);
+    expect(place!.rows['2027']).toBe(place!.rows['2026'] + 1);
+  });
+});
+
 describe('numbers typed into the planning tab', () => {
+  /** What is typed in for categories, without the columns that are always typed in. */
+  const typedIn = (list: Book['typed']) => Object.fromEntries(Object.entries(list).flatMap(([m, cells]) => {
+    const some = Object.entries(cells).filter(([k]) => !k.startsWith('#'));
+    return some.length ? [[m, Object.fromEntries(some)]] : [];
+  }));
+
   it('keeps what a formula adds to the bank rows, by month', () => {
-    const { extra, typed } = load();
+    const { extra, typed } = load().planning;
     expect(Object.keys(extra)).toHaveLength(14);
     expect(extra['2026-11']).toEqual({ groceries: -CAT_FOOD, pets: CAT_FOOD });
-    expect(typed).toEqual({});
+    expect(typedIn(typed)).toEqual({});
   });
 
   it('counts a figure that was typed over the formula instead of the bank rows', () => {
     const copy = load({ typed: { 'Fuel|2026-05': 12.5, 'Holidays|2026-06': 0 } });
     // Nothing was spent on holidays that month, so a typed 0 says nothing.
-    expect(copy.typed).toEqual({ '2026-05': { fuel: 12.5 } });
+    expect(typedIn(copy.planning.typed)).toEqual({ '2026-05': { fuel: 12.5 } });
     const book = bookOf(copy);
     const totals = addUp(book.rows);
-    const fuel = { name: 'Fuel', income: false };
+    const fuel = { key: 'fuel', name: 'Fuel', income: false };
     expect(total(totals, fuel, '2026-05')).toBeGreaterThan(12.5);
     expect(figure(book, totals, fuel, '2026-05')).toBe(12.5);
     expect(figure(book, totals, fuel, '2026-06')).toBe(total(totals, fuel, '2026-06'));
@@ -71,24 +118,26 @@ describe('numbers typed into the planning tab', () => {
 
   it('takes an empty cell above a column’s first formula for nothing, and one below it for a mistake', () => {
     const copy = load({ typed: { 'Fuel|2025-10': null, 'Fuel|2026-05': null, 'Holidays|2026-06': null } });
-    expect(copy.typed).toEqual({ '2025-10': { fuel: 0 } });
-    const off = compareWithGoogle(bookOf(copy), copy).months.flatMap((m) => m.differences);
-    expect(off).toEqual([{ cell: 'I11', name: 'Fuel', month: '2026-05', google: null, tool: expect.any(Number) }]);
+    expect(typedIn(copy.planning.typed)).toEqual({ '2025-10': { fuel: 0 } });
+    expect(causes(bookOf(copy), copy)).toEqual([{ cell: planCell('Fuel', '2026-05'), name: 'Fuel', month: '2026-05', google: null, tool: expect.any(Number) }]);
   });
 
   it('forgets them once the sheet doesn’t have them any more', () => {
     const before = bookOf(load({ typed: { 'Fuel|2026-05': 12.5 } }));
-    expect(mergeGoogle(before, load(), 'copy.xlsx', '').book.typed).toEqual({});
+    expect(typedIn(mergeGoogle(before, load(), 'copy.xlsx', '').book.typed)).toEqual({});
   });
 });
 
 describe('checking against Google', () => {
-  it('gets every planning total the same', () => {
+  it('gets every figure the same: categories, totals and forecasts', () => {
     const copy = load();
     const c = compareWithGoogle(bookOf(copy), copy);
     expect(c.unread).toEqual([]);
-    expect(c.months.map((m) => m.month)).toEqual(['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03', '2026-02', '2026-01', '2025-12', '2025-11', '2025-10']);
-    expect(c.months.every((m) => m.checked === PLAN_COLUMNS.length && !m.differences.length)).toBe(true);
+    expect(c.months).toHaveLength(39);
+    expect(c.months[0].month).toBe('2028-12');
+    expect(c.months.flatMap((m) => m.differences)).toEqual([]);
+    const bankAndTotals = PLAN_COLUMNS.filter((x) => x.is !== 'typed' && x.is !== 'words').length;
+    expect(c.months.find((m) => m.month === '2026-11')!.checked).toBe(bankAndTotals);
   });
 
   it('counts a row that was pasted twice once, and names the extra row', () => {
@@ -96,17 +145,31 @@ describe('checking against Google', () => {
     const i = card.findIndex((r) => r.date.startsWith('2026-05') && r.category === 'Groceries');
     const copy = load({ doubled: [i] });
     expect(copy.doubles).toEqual([{ kind: 'card', id: expect.stringContaining('card|202605'), row: i + 3, firstRow: i + 2 }]);
-    const off = compareWithGoogle(bookOf(copy), copy).months.flatMap((m) => m.differences);
-    expect(off).toEqual([{ cell: 'C11', name: 'Groceries', month: '2026-05', google: expect.any(Number), tool: expect.any(Number), doubledRows: [i + 3] }]);
+    const off = causes(bookOf(copy), copy);
+    expect(off).toEqual([{ cell: planCell('Groceries', '2026-05'), name: 'Groceries', month: '2026-05', google: expect.any(Number), tool: expect.any(Number), doubledRows: [i + 3] }]);
     expect(off[0].google! - off[0].tool).toBeCloseTo(Number(card[i].raw[6]), 6);
+  });
+
+  it('tells what only follows from another figure: totals over it, and forecasts that look back at it', () => {
+    const card = rows.filter((r) => r.kind === 'card');
+    const copy = load({ doubled: [card.findIndex((r) => r.date.startsWith('2026-05') && r.category === 'Groceries')] });
+    const after = compareWithGoogle(bookOf(copy), copy).months.flatMap((m) => m.differences).filter((d) => d.follows);
+    expect(after.filter((d) => d.month === '2026-05').map((d) => d.name).sort()).toEqual(['All spending', 'Food', 'Left over', 'Must-haves']);
+    // The average of the last twelve months still has May in it for December.
+    expect(after.some((d) => d.month === '2026-12' && d.name === 'Groceries')).toBe(true);
+  });
+
+  it('finds a total whose formula slipped', () => {
+    const copy = load({ slip: '2027-01' });
+    expect(causes(bookOf(copy), copy)).toEqual([{ cell: planCell('All spending', '2027-01'), name: 'All spending', month: '2027-01', google: expect.any(Number), tool: expect.any(Number), odd: planCell('All spending', '2026-12') }]);
   });
 
   it('counts money paid by card as money out of an income column, and says that the sheet doesn’t', () => {
     const i = rows.findIndex((r) => r.kind === 'card' && r.date.startsWith('2026-05'));
     const copy = load({}, rows.with(i, { ...rows[i], category: 'Salary' }));
-    const [off, ...more] = compareWithGoogle(bookOf(copy), copy).months.flatMap((m) => m.differences);
+    const [off, ...more] = causes(bookOf(copy), copy);
     expect(more).toEqual([]);
-    expect(off).toMatchObject({ cell: 'B11', name: 'Salary', paidByCard: true });
+    expect(off).toMatchObject({ cell: planCell('Salary', '2026-05'), name: 'Salary', paidByCard: true });
     expect(off.tool).toBeCloseTo(12400 - Number(rows[i].raw[6]), 6);
   });
 
@@ -115,8 +178,7 @@ describe('checking against Google', () => {
     const book = bookOf(copy);
     const i = book.rows.findIndex((r) => r.category === 'Fuel');
     const changed = { ...book, rows: book.rows.with(i, { ...book.rows[i], category: 'Hobbies' }) };
-    const off = compareWithGoogle(changed, copy).months.flatMap((m) => m.differences);
-    expect(off.map((d) => [d.name, d.doubledRows, d.paidByCard])).toEqual([['Fuel', undefined, undefined], ['Hobbies', undefined, undefined]]);
+    expect(causes(changed, copy).map((d) => [d.name, d.doubledRows, d.paidByCard])).toEqual([['Fuel', undefined, undefined], ['Hobbies', undefined, undefined]]);
   });
 });
 

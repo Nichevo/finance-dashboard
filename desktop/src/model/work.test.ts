@@ -78,7 +78,9 @@ describe('a month at a glance', () => {
     expect(s.income.actual).toBe(12400);
     expect(s.spending.actual).toBeGreaterThan(out);
     expect(s.spending.forecast).toBeGreaterThan(0);
-    expect(s.lines.find((l) => l.name === 'Groceries')).toMatchObject({ forecast: 620, income: false });
+    // It is the average of the twelve months before it.
+    expect(s.lines.find((l) => l.name === 'Groceries')!.forecast).toBeCloseTo(start.forecast['2026-12'].groceries, 6);
+    expect(s.lines.find((l) => l.name === 'Lunches')).toMatchObject({ forecast: 220, income: false });
     // Past months were closed in the sheet, so they have no forecast.
     expect(monthSummary(settled, '2026-11').spending.forecast).toBeNull();
   });
@@ -102,7 +104,7 @@ describe('a month at a glance', () => {
   });
 
   it('knows which months there are', () => {
-    expect(monthSpan(settled)).toEqual({ first: '2025-10', last: '2027-06', lastWithRows: '2026-12' });
+    expect(monthSpan(settled)).toEqual({ first: '2025-10', last: '2028-12', lastWithRows: '2026-12' });
     // Older figures are typed in.
     expect(monthSpan({ ...settled, typed: { '2019-04': { fuel: 90 } } })!.first).toBe('2019-04');
     expect(monthSpan(emptyBook())).toBeNull();

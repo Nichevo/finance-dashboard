@@ -1,5 +1,5 @@
 /** Adds up the bank rows by category and month, in one pass. */
-import { rowMonth, spent, type Book, type PlanColumn, type Txn } from './book';
+import { bankColumns, rowMonth, spent, type Book, type PlanColumn, type Txn } from './book';
 import type { Kind } from './statements';
 import { catKey } from './text';
 
@@ -32,23 +32,21 @@ export const bankTotal = (totals: Totals, category: string, month: string, kind:
 
 /** What a category's bank rows come to in a month: money out, or money in for an income column. */
 export function total(totals: Totals, column: PlanColumn, month: string): number {
-  const t = totals.get(key(column.name, month));
+  const t = totals.get(`${column.key}|${month}`);
   if (!t) return 0;
   const out = t.card - t.account - t.wise;
   return column.income && out ? -out : out;
 }
 
 /** The figure for a category and month: its bank rows and what the planning tab adds to them, or what is typed there instead. */
-export function figure(book: Book, totals: Totals, column: PlanColumn, month: string): number {
-  const k = catKey(column.name);
-  return book.typed[month]?.[k] ?? total(totals, column, month) + (book.extra[month]?.[k] ?? 0);
-}
+export const figure = (book: Book, totals: Totals, column: PlanColumn, month: string): number =>
+  book.typed[month]?.[column.key] ?? total(totals, column, month) + (book.extra[month]?.[column.key] ?? 0);
 
-export const rowCount = (totals: Totals, category: string, month: string) => totals.get(key(category, month))?.rows ?? 0;
+export const rowCount = (totals: Totals, column: { key: string }, month: string) => totals.get(`${column.key}|${month}`)?.rows ?? 0;
 
 /** Categories in use that the planning tab has no column for, so its totals leave them out. */
 export function unplanned(book: Book, months: string[]): { name: string; spent: number; rows: number }[] {
-  const planned = new Set(book.plan.map((c) => catKey(c.name)));
+  const planned = new Set(bankColumns(book).map((c) => c.key));
   const out = new Map<string, { name: string; spent: number; rows: number }>();
   for (const r of book.rows) {
     if (!r.category || planned.has(catKey(r.category)) || !months.includes(rowMonth(r))) continue;

@@ -1,6 +1,6 @@
 /**
- * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, copying
- * for Google, closing and opening again. GitHub runs it after every Windows build.
+ * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
+ * copying for Google, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -29,7 +29,8 @@ const env = { ...process.env, APPDATA: join(root, 'appdata') };
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const powershell = (script: string) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
-const rowsInFile = () => readBook(readFileSync(master, 'utf8')).rows;
+const bookInFile = () => readBook(readFileSync(master, 'utf8'));
+const rowsInFile = () => bookInFile().rows;
 
 async function until(what: string, isTrue: () => boolean | Promise<boolean>, seconds = 20) {
   const start = Date.now();
@@ -90,10 +91,33 @@ async function close(app: ChildProcess) {
   await until('the window closes', () => app.exitCode !== null);
 }
 
+/** Takes a picture of the screen, and makes sure that it fits: this window is smaller than most. */
 async function picture(page: Page, name: string) {
   const jpeg = await page.screenshot({ path: join(pictures, `${name}.jpg`), type: 'jpeg', quality: 60 });
   // Also in the log, for whoever can't download the pictures from GitHub.
   console.log(`::group::Picture: ${name}\n${jpeg.toString('base64')}\n::endgroup::`);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (over > 0) throw new Error(`In picture "${name}", something sticks out of the window by ${over} pixels.`);
+}
+
+/** The cell of the planning table in this row and column. */
+async function cellOf(page: Page, row: string, column: string) {
+  const [r, c] = await page.evaluate(([row, column]) => [
+    [...document.querySelectorAll<HTMLElement>('[role=rowheader]')].find((x) => x.textContent!.startsWith(row))?.dataset.row,
+    [...document.querySelectorAll<HTMLElement>('[role=columnheader]')].find((x) => x.title === column)?.dataset.col,
+  ], [row, column]);
+  return page.locator(`[id="planning-${r}-${c}"]`);
+}
+
+/** Drags a heading of the planning table over the right half of another one. */
+async function drag(page: Page, from: string, to: string) {
+  const head = (name: string) => page.locator(`[role=columnheader][title="${name}"]`);
+  await head(from).scrollIntoViewIfNeeded();
+  const [a, b] = [(await head(from).boundingBox())!, (await head(to).boundingBox())!];
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height - 12);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width * 0.8, b.y + b.height - 12, { steps: 5 });
+  await page.mouse.up();
 }
 
 openToScripts();
@@ -130,7 +154,22 @@ try {
   if (closed !== 'True') throw new Error('The window for choosing a file never opened.');
   console.log('ok  the window for choosing a file opens');
 
-  await page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: /^Google/ }).click();
+  const screens = page.getByRole('navigation', { name: 'Screens' });
+  await screens.getByRole('button', { name: 'Planning' }).click();
+  await (await cellOf(page, 'Jan 2027', 'Groceries')).click();
+  await page.keyboard.type('last year*1.03');
+  await page.keyboard.press('Enter');
+  await until('a forecast that was typed in is saved', () => bookInFile().entered['2027-01'].groceries === 'last year*1.03');
+  await drag(page, 'Lunches', 'Fuel');
+  await until('a category that was dragged to another group is saved', () => bookInFile().plan.find((c) => c.key === 'lunches')?.under === '= car');
+  await picture(page, '3 planning');
+
+  await screens.getByRole('button', { name: /^Google/ }).click();
+  await page.getByRole('row', { name: 'Groceries, January 2027' }).getByRole('button', { name: 'Copy' }).click();
+  await page.getByText('Now click').waitFor();
+  const pasted = powershell('Get-Clipboard -Raw');
+  if (!/^=[A-Z]+\d+\*1\.03$/.test(pasted)) throw new Error(`The forecast went to the clipboard as ${pasted}.`);
+  console.log(`ok  the forecast is on the clipboard as ${pasted}`);
   for (const table of ['Visa', 'Main bank', 'Wise']) {
     const card = page.getByRole('region', { name: table });
     const copy = card.getByRole('button', { name: /^Copy \d+ rows?$/ });
@@ -140,7 +179,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '3 google');
+    if (table === 'Main bank') await picture(page, '4 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -158,13 +197,13 @@ try {
   console.log('ok  it opens again without questions');
 
   // An older copy that is open in Excel, which lets nobody else change it.
-  writeFileSync(spreadsheet, spreadsheetOf(readBook(readFileSync(master, 'utf8')), 'an older version', new Date().toISOString()));
+  writeFileSync(spreadsheet, spreadsheetOf(bookInFile(), 'an older version', new Date().toISOString()));
   const excel = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${spreadsheet}', 'Open', 'Read', 'Read'); 'open'; Start-Sleep 60`], { stdio: ['ignore', 'pipe', 'inherit'] });
   await once(excel.stdout, 'data');
   await page.getByRole('button', { name: 'Files and folders' }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
-  await picture(page, '4 files and folders');
+  await picture(page, '5 files and folders');
   excel.kill();
   await once(excel, 'exit');
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
