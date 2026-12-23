@@ -5,13 +5,16 @@
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
 import { readBook } from '../src/model/book';
+import { spreadsheetOf } from '../src/model/spreadsheet';
 import { googleCopy, statementFolder } from '../src/sample/files';
 import { fakeRows } from '../src/sample/world';
+import { openWorkbook } from '../src/model/xlsx';
 
 if (process.platform !== 'win32' || !process.env.CI) throw new Error('This sets the tool up with made-up files, so it only runs on a build machine.');
 
@@ -21,7 +24,8 @@ const pictures = resolve('pictures');
 const root = mkdtempSync(join(tmpdir(), 'finance-tool-'));
 const money = join(root, 'Dropbox', 'Money');
 const master = join(money, 'Finance master.json');
-const env = { ...process.env, APPDATA: join(root, 'appdata'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` };
+const spreadsheet = join(money, 'Finance spreadsheet.xlsx');
+const env = { ...process.env, APPDATA: join(root, 'appdata') };
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const powershell = (script: string) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
@@ -34,6 +38,17 @@ async function until(what: string, isTrue: () => boolean | Promise<boolean>, sec
     await wait(100);
   }
   console.log(`ok  ${what} (${Date.now() - start} ms)`);
+}
+
+/**
+ * Lets this script see and use the app's screen. Everything on a build machine runs as an administrator, and then
+ * WebView2 takes such a setting from here only, not from the environment.
+ */
+function openToScripts() {
+  powershell(`
+    $key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+    New-Item -Path $key -Force | Out-Null
+    New-ItemProperty -Path $key -Name '${basename(exe)}' -Value '--remote-debugging-port=${PORT}' -PropertyType String -Force | Out-Null`);
 }
 
 /** Statement files, a copy of the sheet in Downloads, and Dropbox's note about where its folder is. */
@@ -54,15 +69,19 @@ function putFiles() {
 /** Starts the app and takes hold of its screen. */
 async function open(): Promise<{ app: ChildProcess; page: Page }> {
   const app = spawn(exe, { env, stdio: 'inherit' });
-  for (let tries = 1; ; tries++) {
+  for (let tries = 1; app.exitCode === null; tries++) {
     try {
       const page = (await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)).contexts()[0]?.pages()[0];
       if (page) return { app, page };
     } catch (e) {
-      if (tries > 60) throw e;
+      if (tries > 30) {
+        console.log(powershell("Get-CimInstance Win32_Process -Filter \"Name = 'msedgewebview2.exe'\" | Select-Object -ExpandProperty CommandLine"));
+        throw e;
+      }
     }
     await wait(1000);
   }
+  throw new Error(`The tool stopped by itself, with code ${app.exitCode}.`);
 }
 
 /** Closes the window as its own button does. What isn't saved yet has to be saved first. */
@@ -77,6 +96,7 @@ async function picture(page: Page, name: string) {
   console.log(`::group::Picture: ${name}\n${jpeg.toString('base64')}\n::endgroup::`);
 }
 
+openToScripts();
 putFiles();
 let { app, page } = await open();
 try {
@@ -129,10 +149,28 @@ try {
   await close(app);
   if (!rowsInFile().every((r) => r.sheetRow && r.category !== undefined)) throw new Error('The last change wasn’t saved when the window closed.');
   console.log('ok  the last change was saved on closing');
+  const rows = openWorkbook(readFileSync(spreadsheet)).sheet('Bank rows')!.lastRow - 1;
+  if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
+  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows`);
 
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
   console.log('ok  it opens again without questions');
+
+  // An older copy that is open in Excel, which lets nobody else change it.
+  writeFileSync(spreadsheet, spreadsheetOf(readBook(readFileSync(master, 'utf8')), 'an older version', new Date().toISOString()));
+  const excel = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${spreadsheet}', 'Open', 'Read', 'Read'); 'open'; Start-Sleep 60`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await once(excel.stdout, 'data');
+  await page.getByRole('button', { name: 'Files and folders' }).click();
+  await page.getByRole('button', { name: 'Bring it up to date' }).click();
+  await page.getByText('open in another program').waitFor();
+  await picture(page, '4 files and folders');
+  excel.kill();
+  await once(excel, 'exit');
+  await page.getByRole('button', { name: 'Bring it up to date' }).click();
+  await page.getByText('Up to date, checked').waitFor();
+  console.log('ok  a spreadsheet copy that is open in another program is made as soon as it is closed');
+
   const second = spawn(exe, { env });
   await until('a second start goes away again', () => second.exitCode !== null);
   if (app.exitCode !== null) throw new Error('The second start took the first one with it.');

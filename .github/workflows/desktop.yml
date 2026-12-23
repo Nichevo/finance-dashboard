@@ -66,6 +66,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/src-tauri
+          # Building takes most of the time, and it is done by the time the app is tried.
+          cache-on-failure: true
       - name: Build the installer
         run: npx tauri build --bundles nsis
       - name: Try it on made-up files
