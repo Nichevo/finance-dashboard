@@ -1,0 +1,55 @@
+/** A pretend computer for the browser demo and the tests: made-up files, kept in memory only. */
+import { googleCopy, statementFolder } from '../sample/files';
+import { fakeRows } from '../sample/world';
+import { ChangedElsewhere, type Computer, type FileInfo, type SavedBook, type Settings } from './computer';
+
+const ROOT = 'C:\\Dropbox\\Money';
+const STATEMENTS = `${ROOT}\\Statements`;
+const MINUTE = 60_000;
+
+export interface DemoComputer extends Computer {
+  /** Everything copied to the clipboard, newest last. */
+  copied: string[];
+  saved: SavedBook | null;
+}
+
+export function demoComputer(options: { copyToClipboard?: (text: string) => Promise<void> } = {}): DemoComputer {
+  const rows = fakeRows();
+  const started = Date.now();
+  const statements = statementFolder(rows).map((f, i, all) => ({ ...f, path: `${STATEMENTS}\\${f.name}`, modified: started - (all.length - i) * 60 * MINUTE }));
+  const sheet = { ...googleCopy(rows), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
+  const info = ({ path, name, modified }: FileInfo): FileInfo => ({ path, name, modified });
+  let settings: Settings | null = null;
+  const me: DemoComputer = {
+    copied: [],
+    saved: null,
+    settings: async () => settings,
+    saveSettings: async (s) => {
+      settings = s;
+    },
+    dropbox: async () => 'C:\\Dropbox',
+    findStatements: async () => [{ path: STATEMENTS, files: statements.length, newest: statements[statements.length - 1].modified }],
+    statementFiles: async (folders) => (folders.includes(STATEMENTS) ? statements.map(info) : []),
+    downloads: async () => [info(sheet)],
+    read: async (path) => {
+      const f = [...statements, sheet].find((x) => x.path === path);
+      if (!f) throw new Error(`${path} isn’t there any more.`);
+      return f.bytes;
+    },
+    chooseFolder: async () => ROOT,
+    chooseFile: async (_title, kind) => info(kind === 'spreadsheet' ? sheet : statements[statements.length - 1]),
+    readBook: async () => me.saved,
+    stamp: async () => me.saved?.stamp ?? null,
+    writeBook: async (_folder, text, was) => {
+      if (was !== null && (me.saved?.stamp ?? '') !== was) throw new ChangedElsewhere();
+      me.saved = { text, stamp: String(Number(me.saved?.stamp ?? 0) + 1) };
+      return me.saved.stamp;
+    },
+    copy: async (text) => {
+      me.copied.push(text);
+      await options.copyToClipboard?.(text);
+    },
+    beforeClose: () => {},
+  };
+  return me;
+}

@@ -1,0 +1,355 @@
+/**
+ * Everything the screens show and everything they can do. It holds the master
+ * file while the tool is open, saves it shortly after each change, and can go
+ * back a step. The screens only draw what is in `State`.
+ */
+import { ChangedElsewhere, type Computer, type FileInfo, type Settings } from '../files/computer';
+import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
+import { compareWithGoogle, type Comparison } from '../model/compare';
+import { readGoogleCopy } from '../model/googleCopy';
+import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '../model/googleSync';
+import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
+import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
+import { openWorkbook } from '../model/xlsx';
+
+export type SaveState =
+  | { is: 'saved'; at: number | null }
+  | { is: 'waiting' | 'saving' }
+  | { is: 'failed'; why: string }
+  /** Another PC saved the file in the meantime. Nothing is saved until you say which one to keep. */
+  | { is: 'elsewhere' };
+
+/** What loading a copy of the Google sheet turned up. */
+export interface SheetCheck {
+  file: string;
+  added: number;
+  changed: Merged['changed'];
+  gone: number;
+  doubles: Double[];
+  comparison: Comparison;
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  /** Shows an Undo button. */
+  undo?: boolean;
+  bad?: boolean;
+}
+
+export interface State {
+  phase: 'starting' | 'first-use' | 'ready' | 'stuck';
+  /** Why it is stuck, or why it is asking for the folder again. */
+  why: string | null;
+  settings: Settings | null;
+  book: Book;
+  /** New statement rows that were found and aren't added yet. */
+  news: News | null;
+  /** Statement files that couldn't be read. */
+  trouble: string[];
+  looking: boolean;
+  /** What it is reading, while it can't do anything else. */
+  busy: string | null;
+  past: { label: string; book: Book }[];
+  save: SaveState;
+  check: SheetCheck | null;
+  toast: Toast | null;
+}
+
+/** Statement files older than this were dealt with long ago, so they aren't read. */
+const LOOK_BACK = 400 * 86_400_000;
+const SAVE_AFTER = 1000;
+const STEPS_BACK = 50;
+
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-NZ')} ${n === 1 ? one : more}`;
+
+/** Reads a copy of the sheet into the book and checks every total against it. */
+function readSheet(book: Book, bytes: Uint8Array, file: string, now: string): { book: Book; check: SheetCheck } {
+  const wb = openWorkbook(bytes);
+  const copy = readGoogleCopy(wb);
+  const { book: next, ...merged } = mergeGoogle(book, copy, file, now);
+  return { book: next, check: { file, ...merged, doubles: copy.doubles, comparison: compareWithGoogle(next, wb, copy) } };
+}
+
+export class Session {
+  private state: State = {
+    phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
+    past: [], save: { is: 'saved', at: null }, check: null, toast: null,
+  };
+  private listeners = new Set<() => void>();
+  /** The stamp of the version of the file that this one came from. */
+  private stamp = '';
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  private notStatements = new Set<string>();
+  private toasts = 0;
+
+  constructor(readonly computer: Computer, private readonly now: () => Date = () => new Date()) {
+    computer.beforeClose(() => this.finish());
+  }
+
+  readonly get = () => this.state;
+  readonly subscribe = (f: () => void) => {
+    this.listeners.add(f);
+    return () => this.listeners.delete(f);
+  };
+
+  private set(part: Partial<State>) {
+    this.state = { ...this.state, ...part };
+    for (const f of this.listeners) f();
+  }
+
+  tell(text: string, more: { undo?: boolean; bad?: boolean } = {}) {
+    this.set({ toast: { id: ++this.toasts, text, ...more } });
+  }
+
+  dismiss(id: number) {
+    if (this.state.toast?.id === id) this.set({ toast: null });
+  }
+
+  // ---- opening ----
+
+  async start() {
+    this.set({ phase: 'starting', why: null });
+    try {
+      const settings = await this.computer.settings();
+      if (!settings) return this.set({ phase: 'first-use' });
+      this.set({ settings });
+      if (!(await this.open(settings))) this.set({ phase: 'first-use', why: `There is no master file in ${settings.folder} any more. If it was moved, choose its new folder.` });
+    } catch (e) {
+      this.set({ phase: 'stuck', why: messageOf(e) });
+    }
+  }
+
+  /** Opens the folder's master file. False when it doesn't have one. */
+  private async open(settings: Settings): Promise<boolean> {
+    const saved = await this.computer.readBook(settings.folder);
+    if (!saved) return false;
+    const book = readBook(saved.text);
+    this.stamp = saved.stamp;
+    this.set({ phase: 'ready', why: null, settings, book, past: [], news: null, save: { is: 'saved', at: null } });
+    await this.look();
+    return true;
+  }
+
+  /** First use: opens the master file in this folder, or makes one from a copy of the Google sheet. */
+  async begin(settings: Settings, sheet: FileInfo | null): Promise<void> {
+    this.set({ busy: 'Opening…' });
+    try {
+      if (!(await this.open(settings))) {
+        if (!sheet) throw new Error('Choose a copy of your Google sheet first.');
+        this.set({ busy: `Reading ${sheet.name}…` });
+        const bytes = await this.computer.read(sheet.path);
+        const { book, check } = readSheet(emptyBook(), bytes, sheet.name, this.now().toISOString());
+        this.stamp = await this.computer.writeBook(settings.folder, writeBook(book), '');
+        this.set({ phase: 'ready', why: null, settings, book, check, past: [], save: { is: 'saved', at: this.now().getTime() } });
+        await this.look();
+      }
+      await this.computer.saveSettings(settings);
+    } finally {
+      this.set({ busy: null });
+    }
+  }
+
+  async useFolders(statements: string[]) {
+    const settings = { ...this.state.settings!, statements };
+    await this.computer.saveSettings(settings);
+    this.set({ settings });
+    await this.look();
+  }
+
+  // ---- statements ----
+
+  /** Looks in the statement folders for files that haven't been added. */
+  async look() {
+    if (!this.state.settings || this.state.looking) return;
+    this.set({ looking: true });
+    try {
+      const files = await this.computer.statementFiles(this.state.settings.statements);
+      const added = new Map(this.state.book.statements.map((s) => [diskName(s.file), Date.parse(s.added)]));
+      const oldest = this.now().getTime() - LOOK_BACK;
+      const statements: Statement[] = [];
+      const trouble: string[] = [];
+      for (const f of files) {
+        const key = `${f.path}|${f.modified}`;
+        // A file that was saved again after it was added may have more rows in it now.
+        if (f.modified < oldest || (added.get(f.name) ?? -1) >= f.modified || this.notStatements.has(key)) continue;
+        try {
+          const found = readFile(f.name, await this.computer.read(f.path));
+          if (found.length) statements.push(...found);
+          else this.notStatements.add(key);
+        } catch (e) {
+          trouble.push(`${f.name}: ${messageOf(e)}`);
+        }
+      }
+      this.set({ trouble });
+      this.offer(statements);
+    } catch (e) {
+      this.set({ trouble: [messageOf(e)] });
+    } finally {
+      this.set({ looking: false });
+    }
+  }
+
+  /** Shows what the files would add. When that is nothing, they are only remembered, for their balances. */
+  private offer(statements: Statement[]): News | null {
+    if (!statements.length) {
+      this.set({ news: null });
+      return null;
+    }
+    const news = newsIn(this.state.book, statements);
+    if (news.fresh) this.set({ news });
+    else {
+      this.set({ news: null, book: takeIn(this.state.book, statements, this.now().toISOString()) });
+      this.saveSoon();
+    }
+    return news;
+  }
+
+  /** Adds the new rows that were found, and fills in what the tool is sure of. */
+  add() {
+    const { news, book } = this.state;
+    if (!news) return;
+    const next = takeIn(book, news.statements, this.now().toISOString());
+    this.set({ news: null });
+    const left = waiting(next).length;
+    this.change(next, `adding ${count(news.fresh, 'row')}`, `Added ${count(news.fresh, 'row')}. ${left ? `${count(left, 'row needs', 'rows need')} a category.` : 'They all have a category.'}`);
+  }
+
+  async addFile() {
+    const file = await this.computer.chooseFile('Choose a bank statement', 'statement');
+    if (!file) return;
+    try {
+      this.offerOne(readFile(file.name, await this.computer.read(file.path)), file.name);
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  addText(text: string) {
+    const s = readStatement(text, `Pasted ${this.now().toISOString().slice(0, 16).replace('T', ' ')}`);
+    this.offerOne(s ? [s] : [], 'The pasted text');
+  }
+
+  private offerOne(statements: Statement[], name: string) {
+    if (!statements.length) return this.tell(`${name} isn’t a statement the tool knows. It needs the bank’s own column names in it.`, { bad: true });
+    // Files that were found and not added yet stay on offer.
+    const news = this.offer([...(this.state.news?.statements.filter((s) => !statements.some((x) => x.file === s.file)) ?? []), ...statements]);
+    if (news && !news.fresh) this.tell('Every row in it is here already.');
+  }
+
+  // ---- categories ----
+
+  choose(id: string, category: string) {
+    const row = this.state.book.rows.find((r) => r.id === id);
+    if (!row) return;
+    const { book, also } = choose(this.state.book, id, category);
+    this.change(book, `${row.who}: ${category || 'not counted'}`, also.length ? `Filled in ${count(also.length, 'more row')} like it.` : undefined);
+  }
+
+  // ---- the Google sheet ----
+
+  async loadSheet(file: FileInfo) {
+    this.set({ busy: `Reading ${file.name}…` });
+    try {
+      const bytes = await this.computer.read(file.path);
+      const { book, check } = readSheet(this.state.book, bytes, file.name, this.now().toISOString());
+      this.change(book, `loading ${file.name}`);
+      this.set({ check });
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    } finally {
+      this.set({ busy: null });
+    }
+  }
+
+  /** Puts the rows that aren't in the sheet yet on the clipboard. */
+  async copyRows(kind: Kind, startRow: number): Promise<boolean> {
+    const p = copyForGoogle(this.state.book, kind, startRow);
+    if (!p?.rows) return false;
+    try {
+      await this.computer.copy(p.text);
+      return true;
+    } catch (e) {
+      this.tell(`The rows couldn’t be copied: ${messageOf(e)}`, { bad: true });
+      return false;
+    }
+  }
+
+  pasted(kind: Kind, startRow: number) {
+    this.change(markPasted(this.state.book, kind, startRow), 'marking rows as pasted');
+  }
+
+  // ---- changing, going back and saving ----
+
+  private change(book: Book, label: string, toast?: string) {
+    this.set({ book, past: [...this.state.past.slice(1 - STEPS_BACK), { label, book: this.state.book }] });
+    if (toast) this.tell(toast, { undo: true });
+    this.saveSoon();
+  }
+
+  async undo() {
+    const last = this.state.past[this.state.past.length - 1];
+    if (!last) return;
+    this.set({ book: last.book, past: this.state.past.slice(0, -1), news: null });
+    this.tell(`Undid ${last.label}.`);
+    this.saveSoon();
+    // Taking back "add rows" makes those files new again.
+    await this.look();
+  }
+
+  private saveSoon() {
+    clearTimeout(this.timer);
+    this.set({ save: { is: 'waiting' } });
+    this.timer = setTimeout(() => void this.save(), SAVE_AFTER);
+  }
+
+  /** Saves now. `anyway` replaces a version that something else saved in the meantime. */
+  save(anyway = false): Promise<void> {
+    clearTimeout(this.timer);
+    this.queue = this.queue.then(async () => {
+      const { settings, book } = this.state;
+      if (!settings) return;
+      this.set({ save: { is: 'saving' } });
+      try {
+        this.stamp = await this.computer.writeBook(settings.folder, writeBook(book), anyway ? null : this.stamp);
+        this.set({ save: this.state.book === book ? { is: 'saved', at: this.now().getTime() } : { is: 'waiting' } });
+      } catch (e) {
+        this.set({ save: e instanceof ChangedElsewhere ? { is: 'elsewhere' } : { is: 'failed', why: messageOf(e) } });
+      }
+    });
+    return this.queue;
+  }
+
+  /** Saves what isn't saved yet. */
+  async finish() {
+    await this.queue;
+    if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
+  }
+
+  /** Drops the changes since the last save and opens the version that is in the folder now. */
+  async takeTheirs() {
+    clearTimeout(this.timer);
+    try {
+      await this.open(this.state.settings!);
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  /** When you come back to the window: opens a version that another PC saved, and looks for new statement files. */
+  async refresh() {
+    const { phase, settings, save } = this.state;
+    if (phase !== 'ready' || !settings) return;
+    if (save.is === 'saved') {
+      const stamp = await this.computer.stamp(settings.folder).catch(() => null);
+      if (stamp && stamp !== this.stamp && this.state.save.is === 'saved') {
+        await this.takeTheirs();
+        this.tell('Opened the newest version of your master file.');
+        return;
+      }
+    }
+    if (!this.state.news) await this.look();
+  }
+}

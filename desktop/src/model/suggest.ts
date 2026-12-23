@@ -6,7 +6,7 @@
  * with the same two words has. Otherwise it offers up to three guesses and
  * leaves the choice to you. Each choice counts from the next row on.
  */
-import { memoOf, type Txn } from './book';
+import { memoOf, type Book, type Txn } from './book';
 import { catKey, squash } from './text';
 
 export interface Suggestion {
@@ -48,11 +48,18 @@ const firstTwo = (t: Txn) => {
   return w.length > 3 ? w : '';
 };
 
+/** Remembered, because the same payees come back every month and this is the slow part. */
+const wordsByText = new Map<string, string[]>();
+
 function wordsOf(t: Txn): string[] {
   const text = `${t.match} ${t.kind === 'account' ? t.note : ''}`.toUpperCase();
-  const words = plainName(text).split(' ').filter((w) => w.length > 2);
-  const places = PLACES.filter(([, re]) => re.test(text)).map(([name]) => `#${name}`);
-  return [...new Set([...words, ...places])];
+  let all = wordsByText.get(text);
+  if (!all) {
+    const words = plainName(text).split(' ').filter((w) => w.length > 2);
+    const places = PLACES.filter(([, re]) => re.test(text)).map(([name]) => `#${name}`);
+    wordsByText.set(text, (all = [...new Set([...words, ...places])]));
+  }
+  return all;
 }
 
 /** How often each category was used, by name. */
@@ -159,6 +166,13 @@ export class Matcher {
     return this.names.get(c) ?? c;
   }
 }
+
+/**
+ * A matcher that has learned from every row that was decided. What the tool
+ * filled in by itself only counts once it is in the sheet, so that one wrong
+ * guess can't back up the next.
+ */
+export const matcherFor = (book: Book) => new Matcher(book.rows.filter((r) => r.by !== 'tool' || r.sheetRow), book.memoRules);
 
 /**
  * Fills in what it is sure of. Rows that already have a category are left

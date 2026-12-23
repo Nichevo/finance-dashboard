@@ -1,0 +1,60 @@
+/** What the tool needs from the computer it runs on. The Windows app and the browser demo each have their own version. */
+
+export interface FileInfo {
+  path: string;
+  name: string;
+  /** When it was last changed, in milliseconds. */
+  modified: number;
+}
+
+export interface Settings {
+  /** The folder the master file is in. */
+  folder: string;
+  /** The folders where statement downloads are kept. */
+  statements: string[];
+}
+
+export interface FoundFolder {
+  path: string;
+  /** How many files look like statements, and when the newest was saved. */
+  files: number;
+  newest: number;
+}
+
+export interface SavedBook {
+  text: string;
+  /** Different whenever the file is, so the tool never saves over a change it hasn't seen. */
+  stamp: string;
+}
+
+/** The master file was changed by something else after the tool opened it. */
+export class ChangedElsewhere extends Error {}
+
+export interface Computer {
+  settings(): Promise<Settings | null>;
+  saveSettings(s: Settings): Promise<void>;
+  /** The Dropbox folder, if Dropbox is set up here. */
+  dropbox(): Promise<string | null>;
+  /** Folders inside this one, or itself, with files that look like statements. */
+  findStatements(under: string): Promise<FoundFolder[]>;
+  /** The files in these folders that could be statements. */
+  statementFiles(folders: string[]): Promise<FileInfo[]>;
+  /** Spreadsheets in the Downloads folder, newest first. */
+  downloads(): Promise<FileInfo[]>;
+  read(path: string): Promise<Uint8Array>;
+  /** These ask the person. Null means they closed the window without choosing. */
+  chooseFolder(title: string, start?: string): Promise<string | null>;
+  chooseFile(title: string, kind: 'statement' | 'spreadsheet'): Promise<FileInfo | null>;
+  /** The master file, or null when the folder doesn't have one. */
+  readBook(folder: string): Promise<SavedBook | null>;
+  /** Its stamp alone, to see whether something else changed it. */
+  stamp(folder: string): Promise<string | null>;
+  /**
+   * Saves the master file and returns its new stamp. `was` is the stamp of the version this one replaces: ''
+   * when there was no file, or null to replace whatever is there. If it doesn't fit, this throws ChangedElsewhere.
+   */
+  writeBook(folder: string, text: string, was: string | null): Promise<string>;
+  copy(text: string): Promise<void>;
+  /** Runs this before the window closes. */
+  beforeClose(finish: () => Promise<void>): void;
+}

@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { demoComputer, type DemoComputer } from '../files/demo';
+import { readyForGoogle, waiting } from '../model/googleSync';
+import { fakeRows } from '../sample/world';
+import { Session } from './session';
+
+const SETTINGS = { folder: 'C:\\Dropbox\\Money', statements: ['C:\\Dropbox\\Money\\Statements'] };
+const december = fakeRows().filter((r) => r.date >= '2026-12-01').length;
+
+async function begun(pc: DemoComputer = demoComputer()) {
+  const s = new Session(pc);
+  await s.start();
+  await s.begin(SETTINGS, (await pc.downloads())[0]);
+  return { pc, s };
+}
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+afterEach(() => void vi.useRealTimers());
+
+describe('first use', () => {
+  it('makes the master file from a copy of the sheet, then finds the new statements', async () => {
+    const pc = demoComputer();
+    const s = new Session(pc);
+    await s.start();
+    expect(s.get().phase).toBe('first-use');
+    await expect(s.begin(SETTINGS, null)).rejects.toThrow(/Choose a copy/);
+    await s.begin(SETTINGS, (await pc.downloads())[0]);
+    expect(s.get()).toMatchObject({ phase: 'ready', busy: null, save: { is: 'saved' }, trouble: [] });
+    expect(s.get().check!.comparison.months.every((m) => !m.differences.length)).toBe(true);
+    expect(s.get().news!.fresh).toBe(december);
+    expect(pc.saved!.text).toContain('"rows"');
+  });
+
+  it('opens the master file that is there already, on a second PC', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    await s.finish();
+    const other = new Session(pc);
+    await other.start();
+    expect(other.get().phase).toBe('ready');
+    expect(other.get().book.rows).toHaveLength(s.get().book.rows.length);
+    expect(other.get().news).toBeNull();
+  });
+
+  it('asks for the folder again when the master file is gone', async () => {
+    const { pc } = await begun();
+    pc.saved = null;
+    const again = new Session(pc);
+    await again.start();
+    expect(again.get()).toMatchObject({ phase: 'first-use', why: expect.stringContaining('no master file in C:\\Dropbox\\Money') });
+  });
+
+  it('stops, and says why, when the master file can’t be read', async () => {
+    const { pc } = await begun();
+    pc.saved = { text: '{"rows": [', stamp: '9' };
+    const again = new Session(pc);
+    await again.start();
+    expect(again.get()).toMatchObject({ phase: 'stuck', why: expect.stringContaining('backups folder') });
+  });
+});
+
+describe('a month’s work', () => {
+  it('adds rows, settles them, copies them for Google and marks them pasted', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    expect(s.get().news).toBeNull();
+    const left = waiting(s.get().book);
+    expect(s.get().toast).toMatchObject({ undo: true, text: `Added ${december} rows. ${left.length} rows need a category.` });
+    for (const r of left) if (s.get().book.rows.find((x) => x.id === r.id)!.category === undefined) s.choose(r.id, 'Gifts');
+    expect(waiting(s.get().book)).toEqual([]);
+    const start = s.get().book.google!.blocks.card!.nextRow;
+    const ready = readyForGoogle(s.get().book, 'card').length;
+    expect(await s.copyRows('card', start)).toBe(true);
+    expect(pc.copied[0].split('\n')).toHaveLength(ready);
+    s.pasted('card', start);
+    expect(readyForGoogle(s.get().book, 'card')).toEqual([]);
+    expect(await s.copyRows('card', start)).toBe(false);
+  });
+
+  it('goes back a step, and finds the files again', async () => {
+    const { s } = await begun();
+    const before = s.get().book;
+    s.add();
+    const [r] = waiting(s.get().book);
+    s.choose(r.id, 'Gifts');
+    await s.undo();
+    expect(s.get().book.rows.find((x) => x.id === r.id)!.category).toBeUndefined();
+    await s.undo();
+    expect(s.get().book).toBe(before);
+    expect(s.get().news!.fresh).toBe(december);
+    expect(s.get().past).toEqual([]);
+    await s.undo();
+    expect(s.get().book).toBe(before);
+  });
+
+  it('offers a chosen file or pasted text next to what it found', async () => {
+    const { s } = await begun();
+    s.addText('Hello,World\n1,2');
+    expect(s.get().toast).toMatchObject({ bad: true, text: expect.stringContaining('isn’t a statement') });
+    s.addText('Date Processed,Date of Transaction,Unique Id,Tran Type,Reference,Description,Amount\n2027/01/03,2027/01/02,2027010301,DEBIT,1,CORNER CAFE,4.50\n');
+    expect(s.get().news!.fresh).toBe(december + 1);
+    await s.addFile();
+    expect(s.get().news!.fresh).toBe(december + 1);
+  });
+
+  it('keeps going when one file can’t be opened', async () => {
+    const pc = demoComputer();
+    const read = pc.read;
+    let first = '';
+    pc.read = async (path) => {
+      if (/091244/.test(path) && (!first || first === path)) {
+        first = path;
+        throw new Error('it is open in another program');
+      }
+      return read(path);
+    };
+    const { s } = await begun(pc);
+    expect(s.get().trouble).toEqual([expect.stringMatching(/^Export\d+\.csv: it is open in another program$/)]);
+    expect(s.get().news!.tables.map((t) => t.kind)).toEqual(['card', 'account', 'wise']);
+  });
+});
+
+describe('saving', () => {
+  it('waits a moment, then saves once', async () => {
+    const { pc, s } = await begun();
+    const stamp = pc.saved!.stamp;
+    s.add();
+    s.choose(waiting(s.get().book)[0].id, 'Gifts');
+    expect(s.get().save.is).toBe('waiting');
+    expect(pc.saved!.stamp).toBe(stamp);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.get().save.is).toBe('saved');
+    expect(Number(pc.saved!.stamp)).toBe(Number(stamp) + 1);
+  });
+
+  it('never saves over a change from another PC by itself', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    const theirs = { text: pc.saved!.text, stamp: 'theirs' };
+    pc.saved = theirs;
+    await s.finish();
+    expect(s.get().save.is).toBe('elsewhere');
+    expect(pc.saved).toBe(theirs);
+    // Keep mine:
+    await s.save(true);
+    expect(s.get().save.is).toBe('saved');
+    expect(pc.saved.stamp).not.toBe('theirs');
+  });
+
+  it('can open the other version instead', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    pc.saved = { text: pc.saved!.text, stamp: 'theirs' };
+    await s.finish();
+    await s.takeTheirs();
+    expect(s.get()).toMatchObject({ save: { is: 'saved' }, past: [] });
+    expect(s.get().book.rows.every((r) => r.sheetRow)).toBe(true);
+  });
+
+  it('opens a newer version by itself when there is nothing to lose', async () => {
+    const { pc, s } = await begun();
+    const other = new Session(pc);
+    await other.start();
+    other.add();
+    await other.finish();
+    await s.refresh();
+    expect(s.get().book.rows).toHaveLength(other.get().book.rows.length);
+    expect(s.get().toast!.text).toMatch(/newest version/);
+  });
+
+  it('says why it couldn’t save, and tries again', async () => {
+    const { pc, s } = await begun();
+    const write = pc.writeBook;
+    pc.writeBook = async () => Promise.reject(new Error('The disk is full.'));
+    s.add();
+    await s.finish();
+    expect(s.get().save).toEqual({ is: 'failed', why: 'The disk is full.' });
+    pc.writeBook = write;
+    await s.save();
+    expect(s.get().save.is).toBe('saved');
+  });
+});

@@ -137,7 +137,7 @@ export function addStatement(book: Book, s: Statement, now: string): Added {
     count: s.rows.length, fresh: rows.length, sum: cents(sum) / 100, added: now,
   };
   const statements = [...book.statements.filter((x) => x.file !== s.file), record];
-  return { book: { ...book, rows: [...book.rows, ...rows], statements, rates }, rows, known: s.rows.length - rows.length, problems: s.problems };
+  return { book: { ...book, rows: rows.length ? [...book.rows, ...rows] : book.rows, statements, rates }, rows, known: s.rows.length - rows.length, problems: s.problems };
 }
 
 /** Between these two dates the balance moved by more than the rows explain. */
