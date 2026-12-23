@@ -4,6 +4,8 @@ dist/
 dev-dist/
 coverage/
 *.tsbuildinfo
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
 
 # --- Local settings and secrets: never commit ---
 .env

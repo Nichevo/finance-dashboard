@@ -39,5 +39,7 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
+    // The Windows tool in desktop/ is a project of its own, with its own tests.
+    exclude: ['**/node_modules/**', 'desktop/**'],
   },
 });

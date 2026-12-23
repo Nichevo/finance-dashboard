@@ -1,0 +1,280 @@
+/**
+ * The master file: every bank row with its category, and what the tool needs to
+ * remember between months. It is saved as one readable JSON file.
+ */
+import { monthOf } from './dates';
+import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
+import { cents, squash } from './text';
+import { emptyRates, nextNzd, type WiseRates } from './wise';
+
+export interface Txn extends Facts {
+  kind: Kind;
+  /** The statement file's own columns, as text. */
+  raw: string[];
+  /** '' means it isn't counted (money moving between your own accounts). Missing means still to decide. */
+  category?: string;
+  /** Who set the category: it came with the Google copy, the tool filled it in, or you chose it. */
+  by?: 'google' | 'tool' | 'you';
+  /** Only when it was moved to another month than its date's. */
+  month?: string;
+  /** Wise rows: what it cost in New Zealand dollars. */
+  nzd?: number;
+  /** The statement file it was first seen in. */
+  file?: string;
+  /** Its row number in the Google sheet's bank tab, once it is there. */
+  sheetRow?: number;
+}
+
+/** One statement file that has been added. */
+export interface StatementRecord {
+  file: string;
+  kind: Kind;
+  account: string;
+  from?: string;
+  to?: string;
+  balance?: Balance;
+  /** Rows in the file, how many of them were new, and what they add up to. */
+  count: number;
+  fresh: number;
+  sum: number;
+  /** ISO date and time it was added. */
+  added: string;
+}
+
+/** What each column of a bank table in the Google sheet holds: "raw:3" is the file's fourth column. */
+export type Role = `raw:${number}` | `rate:${string}` | 'category' | 'month' | 'year' | 'week' | 'balance' | 'details' | 'nzd' | 'rateKey' | 'other';
+
+export interface SheetBlock {
+  /** Column number of the first column to paste, counted from 1. */
+  first: number;
+  roles: Role[];
+  /** The first empty row below the table. */
+  nextRow: number;
+}
+
+/** A transaction the Google sheet has twice. */
+export interface Double {
+  kind: Kind;
+  id: string;
+  row: number;
+  firstRow: number;
+}
+
+export interface GoogleSheet {
+  tab: string;
+  blocks: Partial<Record<Kind, SheetBlock>>;
+  doubles: Double[];
+  /** The Wise rates after the last row that is in the sheet. */
+  rates: WiseRates;
+  /** ISO date and time the copy was loaded, and the file's name. */
+  loaded: string;
+  file: string;
+}
+
+/** The columns of the planning tab that add up bank rows, in the sheet's order. */
+export interface PlanColumn {
+  name: string;
+  /** Income is shown as money in; everything else as money out. */
+  income: boolean;
+}
+
+export interface Book {
+  version: 1;
+  rows: Txn[];
+  statements: StatementRecord[];
+  /** Memos that always mean the same category, from the sheet's own table. */
+  memoRules: { memo: string; category: string }[];
+  rates: WiseRates;
+  google?: GoogleSheet;
+  plan: PlanColumn[];
+  /** Forecast by month, then by the plan column's name. Kept after the month closes. */
+  forecast: Record<string, Record<string, number>>;
+}
+
+export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {} });
+
+export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
+
+/** A bank account row's memo, whether or not it also names a payee. */
+export const memoOf = (t: Txn) => (t.kind === 'account' ? squash(t.raw[5]) : '');
+
+/** What the row took out of your pocket in New Zealand dollars. Money in is negative. */
+export const spent = (t: Txn) => (t.kind === 'card' ? t.amount : t.kind === 'account' ? -t.amount : -(t.nzd ?? 0));
+
+export function makeTxn(kind: Kind, raw: string[], more: Partial<Txn> = {}): Txn {
+  return { ...facts(kind, raw), kind, raw, ...more };
+}
+
+export interface Added {
+  book: Book;
+  /** The rows that weren't in the book yet, in the file's order. */
+  rows: Txn[];
+  /** Rows of the file that were in the book already. */
+  known: number;
+  problems: string[];
+}
+
+/** Adds a statement's new rows. Rows the book already has are skipped, however often a file repeats them. */
+export function addStatement(book: Book, s: Statement, now: string): Added {
+  const have = new Set(book.rows.filter((r) => r.kind === s.kind).map((r) => r.id));
+  const rows: Txn[] = [];
+  let sum = 0;
+  let rates = book.rates;
+  for (const raw of s.rows) {
+    const t = makeTxn(s.kind, raw, { file: s.file });
+    sum += t.amount;
+    if (have.has(t.id)) continue;
+    have.add(t.id);
+    if (s.kind === 'wise') {
+      const next = nextNzd(rates, raw, t.amount, t.currency);
+      rates = next.rates;
+      t.nzd = next.nzd;
+    }
+    rows.push(t);
+  }
+  const record: StatementRecord = {
+    file: s.file, kind: s.kind, account: s.account, from: s.from, to: s.to, balance: s.balance,
+    count: s.rows.length, fresh: rows.length, sum: cents(sum) / 100, added: now,
+  };
+  const statements = [...book.statements.filter((x) => x.file !== s.file), record];
+  return { book: { ...book, rows: [...book.rows, ...rows], statements, rates }, rows, known: s.rows.length - rows.length, problems: s.problems };
+}
+
+/** Between these two dates the balance moved by more than the rows explain. */
+export interface Gap {
+  from: string;
+  to: string;
+  /** By how much, when that can be told. */
+  moved: number | null;
+}
+
+export interface BalanceCheck {
+  kind: Kind;
+  currency: string;
+  /** The bank's own figure and its date. */
+  balance: number;
+  asOf: string;
+  /** False while there is only one statement, so nothing to compare it with. */
+  compared: boolean;
+  /** Where rows are missing or in there twice, oldest first. None when everything adds up. */
+  gaps: Gap[];
+}
+
+/**
+ * The bank account file says what the balance was. Take away every row up to
+ * then, and what is left is the balance from before the first row. That figure
+ * can never change, so where it does, a row is missing or in there twice.
+ */
+export function checkAccount(book: Book): BalanceCheck | null {
+  const rows = book.rows.filter((r) => r.kind === 'account');
+  const points = book.statements
+    .filter((s) => s.kind === 'account' && s.balance && s.from)
+    .map((s) => ({ asOf: s.balance!.asOf, amount: s.balance!.amount, start: cents(s.balance!.amount) - cents(s.sum) - rows.reduce((n, r) => (r.date < s.from! ? n + cents(r.amount) : n), 0) }))
+    .sort((a, b) => (a.asOf < b.asOf ? -1 : a.asOf > b.asOf ? 1 : 0));
+  const last = points[points.length - 1];
+  if (!last) return null;
+  const gaps: Gap[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const off = points[i].start - points[i - 1].start;
+    if (off) gaps.push({ from: points[i - 1].asOf, to: points[i].asOf, moved: off / 100 });
+  }
+  return { kind: 'account', currency: 'NZD', balance: last.amount, asOf: last.asOf, compared: points.length > 1, gaps };
+}
+
+/** Puts Wise rows in time order: the files say the time of day, and list the newest first. */
+function inTimeOrder(rows: Txn[]): Txn[] {
+  const time = COLUMNS.wise.indexOf('Date Time');
+  const stamp = (r: Txn) => `${r.date} ${r.raw[time].slice(11)}`;
+  return rows
+    .map((r, i) => ({ r, i, s: stamp(r) }))
+    .sort((a, b) => (a.s < b.s ? -1 : a.s > b.s ? 1 : b.i - a.i))
+    .map((x) => x.r);
+}
+
+/**
+ * Every Wise row says what the balance was after it, so each row has to start
+ * from a balance that another row ended on. One that doesn't, other than a
+ * currency's very first, means that rows before it are missing.
+ */
+export function checkWise(book: Book): BalanceCheck[] {
+  const at = COLUMNS.wise.indexOf('Running Balance');
+  const after = (r: Txn) => cents(Number(r.raw[at]));
+  const byCurrency = new Map<string, Txn[]>();
+  for (const r of book.rows) {
+    if (r.kind !== 'wise' || r.raw[at].trim() === '') continue;
+    const had = byCurrency.get(r.currency);
+    if (had) had.push(r);
+    else byCurrency.set(r.currency, [r]);
+  }
+  return [...byCurrency].map(([currency, unordered]) => {
+    const rows = inTimeOrder(unordered);
+    const ends = new Map<number, number>();
+    for (const r of rows) ends.set(after(r), (ends.get(after(r)) ?? 0) + 1);
+    const gaps: Gap[] = [];
+    rows.forEach((r, i) => {
+      const start = after(r) - cents(r.amount);
+      const n = ends.get(start) ?? 0;
+      if (n) ends.set(start, n - 1);
+      else if (i && start !== 0) gaps.push({ from: rows[i - 1].date, to: r.date, moved: null });
+    });
+    // What a gap hides is the step from the balance nobody carried on from.
+    for (const g of gaps) {
+      const before = rows.filter((r) => r.date === g.from && (ends.get(after(r)) ?? 0) > 0);
+      const next = rows.find((r) => r.date === g.to && !rows.some((x) => after(x) === after(r) - cents(r.amount)));
+      if (before.length && next) g.moved = (after(next) - cents(next.amount) - after(before[before.length - 1])) / 100;
+    }
+    const newest = rows[rows.length - 1];
+    return { kind: 'wise' as const, currency, balance: after(newest) / 100, asOf: newest.date, compared: rows.length > 1, gaps };
+  });
+}
+
+/** The master file as text. One row per line, so that a change to one row is one changed line. */
+export function writeBook(book: Book): string {
+  const { rows, ...rest } = book;
+  const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
+  const about = {
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet.',
+    columns: COLUMNS,
+  };
+  return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
+}
+
+export function readBook(text: string): Book {
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error('The master file can’t be read. It may be half-saved or edited by hand. Use the newest file in its backups folder.');
+  }
+  if (typeof j.version !== 'number' || !Array.isArray(j.rows)) throw new Error('This isn’t the tool’s master file.');
+  if (j.version > 1) throw new Error('This master file was saved by a newer version of the tool. Update the tool first.');
+  const rows = (j.rows as unknown[][]).map((a) => {
+    const [kind, raw, category, by, month, nzd, file, sheetRow] = a as [Kind, string[], string | null, Txn['by'] | null, string | null, number | null, string | null, number | null];
+    if (!KINDS.includes(kind) || !Array.isArray(raw)) throw new Error('The master file has a row the tool can’t read.');
+    const t = makeTxn(kind, raw);
+    if (category !== null) t.category = category;
+    if (by) t.by = by;
+    if (month) t.month = month;
+    if (nzd !== null && nzd !== undefined) t.nzd = nzd;
+    if (file) t.file = file;
+    if (sheetRow) t.sheetRow = sheetRow;
+    return t;
+  });
+  const { about: _a, columns: _c, ...rest } = j;
+  return { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), rows };
+}
+
+/** Category names in use, most used first, spelled the way they are used most. */
+export function categoryNames(rows: Txn[]): string[] {
+  const n = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    if (!r.category) continue;
+    const name = squash(r.category);
+    const key = name.toLowerCase();
+    const m = n.get(key) ?? new Map<string, number>();
+    m.set(name, (m.get(name) ?? 0) + 1);
+    n.set(key, m);
+  }
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
+  return [...n.values()].sort((a, b) => sum(b) - sum(a)).map((m) => [...m].sort((a, b) => b[1] - a[1])[0][0]);
+}
