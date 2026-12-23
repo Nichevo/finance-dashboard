@@ -7,7 +7,12 @@
   asks for one. A hidden `<!-- ... -->` attribution comment holding only the GitHub login is fine.
   Partners' names and other people's names count as personal details too.
 - Commit as the GitHub username with the GitHub noreply email (see SECURITY.md).
-- Use only the generated fake data in `src/sample/` for tests, examples and screenshots.
+- Use only the generated fake data in `src/sample/` (and `desktop/src/sample/`) for tests, examples and screenshots.
 - Calculations live in `src/model/` as pure functions of (data, assumptions) with tests.
   Adjustable inputs are `AssumptionDef`s; the UI renders sliders from them.
-- Before pushing: `npm test`, `npm run build`, `sh scripts/check-private.sh --all`.
+- `desktop/` is a separate app, the Finance Tool for Windows (see `desktop/README.md`). Its calculations go in
+  `desktop/src/model/`. Anything that touches files goes behind `desktop/src/files/computer.ts` and in
+  `desktop/src-tauri/`, which must never go online.
+- Before pushing: `npm test`, `npm run build`, `sh scripts/check-private.sh --all`. For changes in `desktop/`, also
+  `npm test` and `npm run build` there, and `cargo fmt --check`, `cargo test` and
+  `cargo clippy --all-targets -- -D warnings` in `desktop/src-tauri`.

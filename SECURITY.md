@@ -21,6 +21,8 @@ anyone. **It holds code and made-up sample data only.**
 | Custom domain, Access policy | Cloudflare dashboard. |
 | Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). Only those stores go to Dropbox, never sheet data, the sheet ID or the Google token. |
 | Dropbox app key | Cloudflare Pages environment variable `VITE_DROPBOX_APP_KEY` (optional). No app secret is used (PKCE). |
+| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it. The tool never goes online: Dropbox does the syncing. |
+| Finance Tool's folders | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
 
 ## Guards
@@ -52,6 +54,14 @@ nano ~/.config/finance-dashboard/blocklist.txt
 ```
 
 Run `npm run check:private` at any time to scan every tracked file and the commit history.
+
+## In the Finance Tool (`desktop/`)
+
+- It has no network access: the window may only talk to the app itself (Content-Security-Policy in
+  `desktop/src-tauri/tauri.conf.json`), and the Rust side has no code that goes online.
+- The screens can only read files that the app listed for them (statement folders and Downloads) or that you
+  chose yourself. Only the master file, its backups and this PC's settings are ever written.
+- Tests, the browser demo and the check on GitHub's Windows PC use made-up data (`desktop/src/sample/`).
 
 ## In the app
 
