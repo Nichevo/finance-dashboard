@@ -1,7 +1,9 @@
-/** Checks the tool against the Google sheet: every planning total that adds up bank rows, next to the tool's own figure. */
+/** Checks the tool against the Google sheet: every planning figure that both of them work out. */
 import { rowMonth, spent, type Book, type Txn } from './book';
-import type { GoogleCopy, SheetTotal } from './googleCopy';
-import { addUp, bankTotal, figure } from './totals';
+import { figuresOf } from './figures';
+import type { GoogleCopy } from './googleCopy';
+import type { SheetFigure } from './planTab';
+import { addUp, bankTotal } from './totals';
 import { catKey } from './text';
 
 export interface Difference {
@@ -16,6 +18,10 @@ export interface Difference {
   doubledRows?: number[];
   /** Set when the whole difference is money paid by card, which the sheet counts as money in. */
   paidByCard?: boolean;
+  /** Set when its formula isn't the one that the other months of its column have: a cell with that one, to copy. */
+  odd?: string;
+  /** Set when it only differs because something does that it adds up, or looks back at. */
+  follows?: boolean;
 }
 
 export interface MonthCheck {
@@ -46,26 +52,42 @@ function doubledRows(copy: GoogleCopy, book: Book): Map<string, Txn[]> {
   return out;
 }
 
+/** `book` has only what the copy has in it, so that what isn't in Google yet makes no difference. */
 export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
   const totals = addUp(book.rows);
+  const figures = figuresOf(book, totals);
   const doubled = doubledRows(copy, book);
-  const columns = new Map(book.plan.map((c) => [catKey(c.name), c]));
+  const columns = new Map(book.plan.map((c) => [c.key, c]));
   const months = new Map<string, MonthCheck>();
-  const why = (t: SheetTotal, tool: number, income: boolean): Partial<Difference> => {
-    if (t.value === null) return {};
-    const twice = doubled.get(`${catKey(t.name)}|${t.month}`) ?? [];
-    const more = twice.reduce((n, r) => n + spent(r), 0) * (income ? -1 : 1);
-    if (twice.length && same(t.value - more, tool)) return { doubledRows: twice.map((r) => r.sheetRow!) };
-    const paid = bankTotal(totals, t.name, t.month, 'card');
-    return income && paid && same(t.value - 2 * paid, tool) ? { paidByCard: true } : {};
+  /** By column, the first row with something that the tool has otherwise, or couldn't read. */
+  const firstOff = new Map<string, number>();
+  const placeOf = (cell: string): [string, number] => [cell.replace(/\d+/, ''), Number(cell.replace(/\D+/, ''))];
+  const isOff = (cell: string) => {
+    const [column, row] = placeOf(cell);
+    if (row < (firstOff.get(column) ?? Infinity)) firstOff.set(column, row);
   };
-  for (const t of copy.totals) {
-    const column = columns.get(catKey(t.name))!;
-    const tool = figure(book, totals, column, t.month);
-    let check = months.get(t.month);
-    if (!check) months.set(t.month, (check = { month: t.month, checked: 0, differences: [] }));
+  copy.planning.unread.forEach(isOff);
+  const why = (f: SheetFigure, tool: number): Partial<Difference> => {
+    if (f.odd) return { odd: f.odd };
+    if (f.of === 'total') return { follows: true };
+    const [column, row] = placeOf(f.cell);
+    if (f.of === 'forecast') return row > (firstOff.get(column) ?? Infinity) ? { follows: true } : {};
+    if (f.value === null) return {};
+    const { income } = columns.get(f.key)!;
+    const twice = doubled.get(`${f.key}|${f.month}`) ?? [];
+    const more = twice.reduce((n, r) => n + spent(r), 0) * (income ? -1 : 1);
+    if (twice.length && same(f.value - more, tool)) return { doubledRows: twice.map((r) => r.sheetRow!) };
+    const paid = bankTotal(totals, f.name, f.month, 'card');
+    return income && paid && same(f.value - 2 * paid, tool) ? { paidByCard: true } : {};
+  };
+  for (const f of copy.planning.figures) {
+    const tool = figures.at(f.month, f.key) ?? 0;
+    let check = months.get(f.month);
+    if (!check) months.set(f.month, (check = { month: f.month, checked: 0, differences: [] }));
     check.checked++;
-    if (!same(tool, t.value ?? 0)) check.differences.push({ cell: t.cell, name: t.name, month: t.month, google: t.value, tool, ...why(t, tool, column.income) });
+    if (same(tool, f.value ?? 0)) continue;
+    check.differences.push({ cell: f.cell, name: f.name, month: f.month, google: f.value, tool, ...why(f, tool) });
+    isOff(f.cell);
   }
-  return { months: [...months.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unread: copy.unread };
+  return { months: [...months.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unread: copy.planning.unread };
 }

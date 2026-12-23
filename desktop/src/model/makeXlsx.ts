@@ -5,9 +5,29 @@
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { colLetters } from './xlsx';
 
-/** How a cell looks. `XFS` has them in this order. */
-const LOOKS = ['plain', 'head', 'day', 'month', 'money', 'total', 'typed'] as const;
-export type Look = (typeof LOOKS)[number];
+/** What each kind of cell looks like: its number format, and its font. */
+const LOOKS = {
+  plain: [0, 'plain'],
+  head: [0, 'bold'],
+  /** The name over a block of columns, which has a dark colour behind it. */
+  band: [0, 'white'],
+  day: [164, 'plain'],
+  month: [165, 'bold'],
+  money: [4, 'plain'],
+  /** Whole dollars. A figure of nothing stays blank, so that the others stand out. */
+  total: [166, 'plain'],
+  sum: [166, 'bold'],
+  /** One that was typed in is blue, as people who work with money do it. */
+  typed: [166, 'blue'],
+} as const;
+export type Look = keyof typeof LOOKS;
+
+const FONTS = {
+  plain: '<sz val="11"/>',
+  bold: '<b/><sz val="11"/>',
+  white: '<b/><sz val="11"/><color rgb="FFFFFFFF"/>',
+  blue: '<sz val="11"/><color rgb="FF0000FF"/>',
+};
 
 export interface OutCell {
   /** The value, or the formula's result, so that there is something to see before anything is worked out again. */
@@ -15,6 +35,8 @@ export interface OutCell {
   /** A formula, without its "=". */
   f?: string;
   look?: Look;
+  /** The colour behind it, such as "E6F2F6". */
+  fill?: string;
 }
 
 export interface OutTab {
@@ -23,6 +45,8 @@ export interface OutTab {
   rows: (OutCell | undefined)[][];
   /** In characters, from the first column on. */
   widths?: number[];
+  /** How deep each column folds away under the one in front of it, from the first column on. */
+  folds?: number[];
   /** How many rows and columns stay in view, and the row to start at below them. */
   freeze?: { rows: number; columns: number; start?: number };
   /** Filter buttons on the first row. */
@@ -46,21 +70,40 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 // eslint-disable-next-line no-control-regex
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, (c) => ESCAPES[c]);
 
-const FONT = '<name val="Calibri"/><family val="2"/>';
-/**
- * Number format, font and fill of each look. A total of nothing stays blank, so that the figures stand out, and one
- * that was typed in is blue, as people who work with money do it.
- */
-const XFS: [number, number, number][] = [[0, 0, 0], [0, 1, 2], [164, 0, 0], [165, 1, 0], [4, 0, 0], [166, 0, 0], [166, 2, 0]];
-const STYLES =
-  `<styleSheet xmlns="${MAIN}">` +
-  '<numFmts count="3"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0.00;\\-#,##0.00;"/></numFmts>' +
-  `<fonts count="3"><font><sz val="11"/>${FONT}</font><font><b/><sz val="11"/>${FONT}</font><font><sz val="11"/><color rgb="FF0000FF"/>${FONT}</font></fonts>` +
-  '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6F2F6"/><bgColor indexed="64"/></patternFill></fill></fills>' +
-  '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
-  '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  `<cellXfs count="${XFS.length}">${XFS.map(([n, font, fill]) => `<xf numFmtId="${n}" fontId="${font}" fillId="${fill}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/>`).join('')}</cellXfs>` +
-  '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+/** Collects the styles that cells turn out to need, and numbers them. The first one is that of a cell without a style. */
+class Styles {
+  private readonly fills = new Map([['none', 0], ['gray125', 1]]);
+  private readonly styles = new Map([['0,0,0,', 0]]);
+
+  of({ look = 'plain', fill }: OutCell): number {
+    const [format, font] = LOOKS[look];
+    if (fill && !this.fills.has(fill)) this.fills.set(fill, this.fills.size);
+    // Names can take more than one line.
+    const style = `${format},${Object.keys(FONTS).indexOf(font)},${fill ? this.fills.get(fill) : 0},${look === 'head' ? 'wrap' : ''}`;
+    if (!this.styles.has(style)) this.styles.set(style, this.styles.size);
+    return this.styles.get(style)!;
+  }
+
+  xml(): string {
+    const list = (name: string, items: string[]) => `<${name} count="${items.length}">${items.join('')}</${name}>`;
+    const fill = (f: string) => `<fill>${/^[\dA-F]{6}$/.test(f) ? `<patternFill patternType="solid"><fgColor rgb="FF${f}"/><bgColor indexed="64"/></patternFill>` : `<patternFill patternType="${f}"/>`}</fill>`;
+    const style = (s: string) => {
+      const [format, font, back, wrap] = s.split(',');
+      const start = `<xf numFmtId="${format}" fontId="${font}" fillId="${back}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"`;
+      return wrap ? `${start} applyAlignment="1"><alignment vertical="bottom" wrapText="1"/></xf>` : `${start}/>`;
+    };
+    return (
+      `<styleSheet xmlns="${MAIN}">` +
+      '<numFmts count="3"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0;\\-#,##0;"/></numFmts>' +
+      list('fonts', Object.values(FONTS).map((f) => `<font>${f}<name val="Calibri"/><family val="2"/></font>`)) +
+      list('fills', [...this.fills.keys()].map(fill)) +
+      '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      list('cellXfs', [...this.styles.keys()].map(style)) +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+    );
+  }
+}
 
 function view(tab: OutTab, first: boolean): string {
   const { rows = 0, columns = 0, start = rows + 1 } = tab.freeze ?? {};
@@ -82,12 +125,15 @@ export function makeXlsx(tabs: OutTab[], maker?: Maker): Uint8Array {
     }
     return i;
   };
+  const styles = new Styles();
   const cell = (c: OutCell, ref: string) => {
-    const style = c.look && c.look !== 'plain' ? ` s="${LOOKS.indexOf(c.look)}"` : '';
+    const n = styles.of(c);
+    const style = n ? ` s="${n}"` : '';
     const f = c.f ? `<f>${esc(c.f)}</f>` : '';
     if (typeof c.v === 'number') return `<c r="${ref}"${style}>${f}<v>${c.v}</v></c>`;
     if (f) return `<c r="${ref}"${style} t="str">${f}<v>${esc(c.v ?? '')}</v></c>`;
-    return c.v ? `<c r="${ref}"${style} t="s"><v>${shared(c.v)}</v></c>` : '';
+    if (c.v) return `<c r="${ref}"${style} t="s"><v>${shared(c.v)}</v></c>`;
+    return c.fill ? `<c r="${ref}"${style}/>` : '';
   };
   const files: Zippable = {};
   const put = (path: string, xml: string) => (files[path] = strToU8(HEADER + xml));
@@ -104,13 +150,14 @@ export function makeXlsx(tabs: OutTab[], maker?: Maker): Uint8Array {
       }
       if (cells) rows.push(`<row r="${r + 1}">${cells}</row>`);
     }
-    const cols = tab.widths?.length ? `<cols>${tab.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '';
+    const { widths = [], folds = [] } = tab;
+    const cols = Array.from({ length: Math.max(widths.length, folds.length) }, (_, i) => `<col min="${i + 1}" max="${i + 1}" width="${widths[i] ?? 10}" customWidth="1"${folds[i] ? ` outlineLevel="${folds[i]}"` : ''}/>`).join('');
     const filter = tab.filter ? `<autoFilter ref="A1:${colLetters(tab.rows[0].length)}${tab.rows.length}"/>` : '';
-    put(`xl/worksheets/sheet${t + 1}.xml`, `<worksheet xmlns="${MAIN}">${view(tab, !t)}${cols}<sheetData>${rows.join('')}</sheetData>${filter}</worksheet>`);
+    put(`xl/worksheets/sheet${t + 1}.xml`, `<worksheet xmlns="${MAIN}">${folds.length ? '<sheetPr><outlinePr summaryRight="0"/></sheetPr>' : ''}${view(tab, !t)}${cols && `<cols>${cols}</cols>`}<sheetData>${rows.join('')}</sheetData>${filter}</worksheet>`);
   });
   const parts = tabs.map((_, i) => ['worksheet', `worksheets/sheet${i + 1}.xml`]).concat([['styles', 'styles.xml'], ['sharedStrings', 'sharedStrings.xml']]);
   put('xl/sharedStrings.xml', `<sst xmlns="${MAIN}">${strings.join('')}</sst>`);
-  put('xl/styles.xml', STYLES);
+  put('xl/styles.xml', styles.xml());
   put('xl/workbook.xml', `<workbook xmlns="${MAIN}" xmlns:r="${DOC}/relationships"><bookViews><workbookView/></bookViews><sheets>${tabs.map((t, i) => `<sheet name="${esc(t.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
   put('xl/_rels/workbook.xml.rels', `<Relationships xmlns="${PACKAGE}/relationships">${parts.map(([type, path], i) => `<Relationship Id="rId${i + 1}" Type="${DOC}/relationships/${type}" Target="${path}"/>`).join('')}</Relationships>`);
   put('docProps/app.xml', `<Properties xmlns="${DOC}/extended-properties"><Application>${esc(maker?.program ?? '')}</Application></Properties>`);

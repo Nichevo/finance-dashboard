@@ -61,21 +61,81 @@ export function makeTab(name: string, fill: (put: Put) => void): OutTab {
 const AT: Record<Kind, number> = { card: 2, account: 15, wise: 37 };
 const MEMO_TABLE = 29;
 
-export const PLAN_COLUMNS: [string, boolean][] = [
-  ['Salary', true], ['Groceries', false], ['Lunches', false], ['Power', false], ['Rates', false], ['Loan', false], ['Loan interest', false], ['Fuel', false],
-  ['Parking', false], ['Streaming', false], ['Software', false], ['Hobbies', false], ['House', false], ['Health', false], ['Clothes', false], ['Outings', false], ['Gifts', false], ['Holidays', false], ['Pets', false],
+/** What a month ahead has in it: a number, or the figure of so many months ago, an average of the last ones, or a sum. */
+type Ahead = number | { ago: number } | { average: number } | { sum: string; is: number };
+
+/** A column of the made-up planning tab, from left to right. */
+export interface FakeColumn {
+  name: string;
+  is: 'bank' | 'income' | 'typed' | 'words' | 'total';
+  /** What a total adds up, and what it takes off. */
+  of?: string[];
+  less?: string[];
+  /** For months that are over, when it is typed in by hand. */
+  typed?: (month: string) => number | string | undefined;
+  ahead?: (month: string) => Ahead | string | undefined;
+  /** How deep it folds away. */
+  level?: number;
+}
+
+const every = (n: Ahead) => () => n;
+/** In these months of every year. */
+const some = <T,>(months: Record<string, T>) => (m: string) => months[m.slice(5)] as T | undefined;
+const lastYear = every({ ago: 12 });
+const lastMonth = every({ ago: 1 });
+
+export const PLAN_COLUMNS: FakeColumn[] = [
+  { name: 'Salary', is: 'income', ahead: (m) => (m.endsWith('-04') ? { sum: '6350*2', is: 12700 } : { ago: 1 }) },
+  { name: 'Home', is: 'total', of: ['Loan costs', 'Power', 'Rates'] },
+  { name: 'Loan costs', is: 'total', of: ['Loan', 'Loan interest'], level: 1 },
+  { name: 'Loan', is: 'bank', ahead: lastMonth, level: 1 },
+  { name: 'Loan interest', is: 'bank', ahead: every({ average: 3 }), level: 1 },
+  { name: 'Power', is: 'bank', ahead: lastYear, level: 1 },
+  { name: 'Rates', is: 'bank', ahead: lastYear, level: 1 },
+  { name: 'Food', is: 'total', of: ['Groceries', 'Lunches'] },
+  { name: 'Groceries', is: 'bank', ahead: every({ average: 12 }), level: 1 },
+  { name: 'Lunches', is: 'bank', ahead: every({ sum: '12*15 + 40', is: 220 }), level: 1 },
+  { name: 'Car', is: 'total', of: ['Fuel', 'Parking', 'Car service'] },
+  { name: 'Fuel', is: 'bank', ahead: every({ average: 6 }), level: 1 },
+  { name: 'Parking', is: 'bank', ahead: every(20), level: 1 },
+  { name: 'Car service', is: 'typed', typed: some({ '03': 240 }), ahead: (m) => (m.endsWith('-03') ? 260 : undefined), level: 1 },
+  { name: 'Fun', is: 'total', of: ['Streaming', 'Software', 'Hobbies', 'Outings', 'Holidays'] },
+  { name: 'Streaming', is: 'bank', ahead: lastMonth, level: 1 },
+  { name: 'Software', is: 'bank', ahead: every({ average: 12 }), level: 1 },
+  { name: 'Hobbies', is: 'bank', ahead: every(45), level: 1 },
+  { name: 'Outings', is: 'bank', ahead: every(60), level: 1 },
+  { name: 'Holidays', is: 'bank', ahead: some({ '01': 900, '07': 1400 }), level: 1 },
+  { name: 'Life', is: 'total', of: ['House', 'Health', 'Clothes', 'Gifts', 'Pets'] },
+  { name: 'House', is: 'bank', ahead: every(120), level: 1 },
+  { name: 'Health', is: 'bank', ahead: every(60), level: 1 },
+  { name: 'Clothes', is: 'bank', ahead: every(80), level: 1 },
+  { name: 'Gifts', is: 'bank', ahead: (m) => (m.endsWith('-12') ? 350 : 40), level: 1 },
+  { name: 'Gift notes', is: 'words', typed: some({ '06': 'Birthday' }), ahead: some({ '06': 'Birthday', '12': 'Christmas' }), level: 1 },
+  { name: 'Pets', is: 'bank', ahead: every(40), level: 1 },
+  { name: 'Savings', is: 'total', of: ['Index fund', 'Bonus saver'] },
+  { name: 'Index fund', is: 'bank', ahead: every(500), level: 1 },
+  { name: 'Bonus saver', is: 'typed', typed: every(150) as () => number, ahead: every(150), level: 1 },
+  { name: 'One-off costs', is: 'typed', ahead: (m) => ({ '2027-02': 1800, '2027-09': 4200, '2028-05': 2500 })[m] },
+  { name: 'Comment', is: 'words', ahead: (m) => ({ '2027-02': 'New fridge', '2027-09': 'Paint the house', '2028-05': 'New heat pump' })[m] },
+  { name: 'Left over', is: 'total', of: ['Salary'], less: ['Home', 'Food', 'Car', 'Fun', 'Life', 'Savings', 'One-off costs'] },
+  { name: 'All income', is: 'total', of: ['Salary'], level: 1 },
+  { name: 'All spending', is: 'total', of: ['Home', 'Food', 'Car', 'Fun', 'Life', 'One-off costs'], less: ['Loan'], level: 1 },
+  { name: 'Must-haves', is: 'total', of: ['Loan interest', 'Power', 'Rates', 'Groceries', 'Fuel', 'Health'], level: 2 },
+  { name: 'Nice-to-haves', is: 'total', of: ['Lunches', 'Fun', 'Gifts'], level: 2 },
 ];
+
+/** Budgets for a year, for the columns that aren't totals. */
+export const BUDGETS: Record<string, Record<string, number>> = {
+  2026: { Salary: 148800, Loan: 10200, 'Loan interest': 4900, Power: 2300, Rates: 3720, Groceries: 7000, Lunches: 2400, Fuel: 1800, Parking: 220, 'Car service': 250, Streaming: 264, Software: 550, Hobbies: 500, Outings: 700, Holidays: 1500, House: 2500, Health: 900, Clothes: 700, Gifts: 700, Pets: 480, 'Index fund': 4800, 'Bonus saver': 1800 },
+  2027: { Salary: 151500, Loan: 10200, 'Loan interest': 4600, Power: 2400, Rates: 3800, Groceries: 7200, Lunches: 2600, Fuel: 1800, Parking: 240, 'Car service': 260, Streaming: 264, Software: 500, Hobbies: 540, Outings: 720, Holidays: 2300, House: 1500, Health: 720, Clothes: 900, Gifts: 800, Pets: 480, 'Index fund': 6000, 'Bonus saver': 1800, 'One-off costs': 6000 },
+};
 
 /** Cat food is bought with the groceries. The made-up household types it into a column of its own, which moves it to Pets. */
 export const CAT_FOOD = 40;
 const CAT_FOOD_COLUMN = PLAN_COLUMNS.length + 3;
 const MOVED: Record<string, number> = { Groceries: -1, Pets: 1 };
-
-/** Forecasts for the months ahead, made up. */
-const FORECAST: Record<string, number> = {
-  Salary: 12400, Groceries: 620, Lunches: 180, Power: 200, Rates: 310, Loan: 850, 'Loan interest': 400, Fuel: 150, Parking: 20, Streaming: 21.99, Software: 50, Hobbies: 45,
-  House: 150, Health: 60, Clothes: 80, Outings: 60, Gifts: 100, Holidays: 0, Pets: 40,
-};
+/** The planning tab's cell for a column and month, such as "J11". The months start in row 4. */
+export const planCell = (name: string, month: string, from = '2025-10') => `${colLetters(PLAN_COLUMNS.findIndex((c) => c.name === name) + 2)}${monthRange(from, month).length + 3}`;
 
 export interface FakeSheetOptions {
   /** Rows that were pasted twice, by their position in the card table. */
@@ -86,11 +146,13 @@ export interface FakeSheetOptions {
   ahead?: string;
   /** What a planning cell has instead of its formula, by "Category|month". Null leaves it empty. */
   typed?: Record<string, number | null>;
+  /** A month ahead in which the total of all spending counts the one-off cost of the month after it. */
+  slip?: string;
 }
 
 /** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. */
 export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile {
-  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2027-06', typed: instead = {} } = options;
+  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip } = options;
   const inSheet = rows.filter((r) => r.date <= `${to}-31`);
   const tables: Record<Kind, FakeRow[]> = {
     card: inSheet.filter((r) => r.kind === 'card'),
@@ -174,23 +236,60 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
   };
 
   const plan = (put: Put) => {
+    const months = monthRange(from, ahead);
+    const colOf = (name: string) => PLAN_COLUMNS.findIndex((c) => c.name === name) + 2;
+    const at = (name: string, row: number) => `${colLetters(colOf(name))}${row}`;
+    /** Everything that is in the tab so far, by cell. */
+    const held = new Map<string, number>();
+    const fill = (row: number, name: string, v: number | string | undefined, f?: string) => {
+      if (typeof v === 'number') held.set(at(name, row), v);
+      put(row, colOf(name), v, f);
+    };
+    const sumOf = (c: FakeColumn, row: number) => (c.of ?? []).reduce((n, p) => n + (held.get(at(p, row)) ?? 0), 0) - (c.less ?? []).reduce((n, p) => n + (held.get(at(p, row)) ?? 0), 0);
+    /** A total of columns side by side is a SUM of a range. */
+    const totalFormula = (c: FakeColumn, row: number) => {
+      const cols = (c.of ?? []).map(colOf);
+      const side = !c.less && cols.length > 2 && cols.every((n, i) => !i || n === cols[i - 1] + 1);
+      return side ? `SUM(${at(c.of![0], row)}:${at(c.of![cols.length - 1], row)})` : `${(c.of ?? []).map((p) => at(p, row)).join('+')}${c.less ? `-(${c.less.map((p) => `SUM(${at(p, row)})`).join('+')})` : ''}`;
+    };
+    const totals = (row: number) => {
+      // A total can be a part of another one, so the ones that stand last in the list of parts come first.
+      const left = PLAN_COLUMNS.filter((c) => c.is === 'total');
+      while (left.length) {
+        const i = left.findIndex((c) => ![...(c.of ?? []), ...(c.less ?? [])].some((p) => left.some((x) => x.name === p)));
+        const [c] = left.splice(i, 1);
+        fill(row, c.name, sumOf(c, row), totalFormula(c, row));
+      }
+    };
+
     put(3, 1, 'Month');
-    PLAN_COLUMNS.forEach(([name], i) => put(3, i + 2, name));
+    PLAN_COLUMNS.forEach(({ name }, i) => put(3, i + 2, name));
     put(3, CAT_FOOD_COLUMN, 'Cat food');
-    monthRange(from, ahead).forEach((m, n) => {
+    months.forEach((m, n) => {
       const row = n + 4;
       put(row, 1, toSerial(`${m}-01`));
       if (m <= to) put(row, CAT_FOOD_COLUMN, CAT_FOOD);
-      PLAN_COLUMNS.forEach(([name, income], i) => {
-        const c = i + 2;
-        if (m > to) {
-          put(row, c, FORECAST[name]);
-          return;
-        }
+      PLAN_COLUMNS.forEach((spec) => {
+        const { name, is } = spec;
+        if (is === 'total') return;
         if (`${name}|${m}` in instead) {
-          put(row, c, instead[`${name}|${m}`] ?? undefined);
+          fill(row, name, instead[`${name}|${m}`] ?? undefined);
           return;
         }
+        if (m > to) {
+          const a = spec.ahead?.(m);
+          const before = (back: number) => held.get(at(name, row - back)) ?? 0;
+          if (typeof a !== 'object') fill(row, name, a);
+          else if ('ago' in a) fill(row, name, before(a.ago), at(name, row - a.ago));
+          else if ('sum' in a) fill(row, name, a.is, a.sum);
+          else fill(row, name, Array.from({ length: a.average }, (_, i) => before(i + 1)).reduce((x, y) => x + y, 0) / a.average, `AVERAGE(${at(name, row - a.average)}:${at(name, row - 1)})`);
+          return;
+        }
+        if (is === 'typed' || is === 'words') {
+          fill(row, name, spec.typed?.(m));
+          return;
+        }
+        const c = colOf(name);
         const of = (kind: Kind) => sums.get(`${name}|${m}|${kind}`) ?? 0;
         const part = (cat: number, month: number, amount: number) => `SUMPRODUCT((Bank!$${colLetters(cat)}$2:$${colLetters(cat)}$2000=${colLetters(c)}$3)*(Bank!$${colLetters(month)}$2:$${colLetters(month)}$2000=$A${row})*Bank!$${colLetters(amount)}$2:$${colLetters(amount)}$2000)`;
         const cardPart = part(AT.card + 7, AT.card + 8, AT.card + 6);
@@ -198,12 +297,49 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         const wisePart = part(AT.wise - 4, AT.wise - 5, AT.wise - 3);
         const moved = MOVED[name] ?? 0;
         const more = moved ? `${moved < 0 ? '-' : '+'}${colLetters(CAT_FOOD_COLUMN)}${row}` : '';
-        if (income) put(row, c, of('card') + of('account'), `${cardPart}+${accountPart}`);
-        else put(row, c, of('card') - of('account') - of('wise') + moved * CAT_FOOD, `${cardPart}+-${accountPart}+-${wisePart}${more}`);
+        if (is === 'income') fill(row, name, of('card') + of('account'), `${cardPart}+${accountPart}`);
+        else fill(row, name, of('card') - of('account') - of('wise') + moved * CAT_FOOD, `${cardPart}+-${accountPart}+-${wisePart}${more}`);
       });
+      totals(row);
+      if (m === slip) {
+        const next = PLAN_COLUMNS.find((c) => c.name === 'One-off costs')!.ahead!(monthRange(m, ahead)[1]);
+        const all = PLAN_COLUMNS.find((c) => c.name === 'All spending')!;
+        fill(row, all.name, sumOf(all, row) - (held.get(at('One-off costs', row)) ?? 0) + (typeof next === 'number' ? next : 0), totalFormula(all, row).replace(at('One-off costs', row), at('One-off costs', row + 1)));
+      }
     });
+    // Further down: a total for each year, the budgets, and how the two compare.
+    const last = months.length + 3;
+    let row = last + 3;
+    const years = [...new Set(months.map((m) => m.slice(0, 4)))];
+    put(row++, 1, 'By year:');
+    const yearRow = new Map<string, number>();
+    for (const y of years) {
+      yearRow.set(y, row);
+      put(row, 1, toSerial(`${y}-01-01`));
+      for (const { name, is } of PLAN_COLUMNS) {
+        const L = colLetters(colOf(name));
+        if (is !== 'words') fill(row, name, months.reduce((n, m, i) => (m.startsWith(y) ? n + (held.get(`${L}${i + 4}`) ?? 0) : n), 0), `SUMPRODUCT(($A$4:$A$${last}>=$A${row})*($A$4:$A$${last}<$A${row + 1})*${L}$4:${L}$${last})`);
+      }
+      row++;
+    }
+    put(++row, 1, 'Budget:');
+    const budgetRow = new Map<string, number>();
+    for (const [y, amounts] of Object.entries(BUDGETS)) {
+      budgetRow.set(y, ++row);
+      put(row, 1, Number(y));
+      for (const [name, n] of Object.entries(amounts)) fill(row, name, n);
+      totals(row);
+    }
+    row += 2;
+    put(row, 1, 'Budget left:');
+    for (const y of Object.keys(BUDGETS)) {
+      put(++row, 1, Number(y));
+      for (const { name, is } of PLAN_COLUMNS) {
+        if (is !== 'words') fill(row, name, (held.get(at(name, budgetRow.get(y)!)) ?? 0) - (held.get(at(name, yearRow.get(y)!)) ?? 0), `-(${at(name, yearRow.get(y)!)}-${at(name, budgetRow.get(y)!)})`);
+      }
+    }
   };
-  return { name: 'Sample finances.xlsx', bytes: makeXlsx([makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), makeTab('Plan', plan)]) };
+  return { name: 'Sample finances.xlsx', bytes: makeXlsx([makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...PLAN_COLUMNS.map((c) => c.level ?? 0)] }]) };
 }
 
 /** Everything a folder of statement files would hold at the start of January 2027. */

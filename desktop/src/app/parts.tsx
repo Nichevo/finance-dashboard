@@ -43,7 +43,11 @@ export function Mark({ ok, children }: { ok: boolean; children: ReactNode }) {
 
 export function Dialog({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    ref.current?.showModal();
+    // The browser would choose the cross at the top. In a form, typing comes first.
+    ref.current?.querySelector<HTMLElement>('form input')?.focus();
+  }, []);
   return (
     <dialog
       ref={ref}
@@ -156,7 +160,7 @@ export function placeOf(r: Txn): string {
   return `${table}, ${r.by === 'you' ? 'your choice' : 'filled in for you'}`;
 }
 
-/** What the planning tab does to a figure, when it isn't the bank rows alone. */
+/** What else there is to a figure, when it isn't the bank rows alone. */
 function FromPlanning({ book, category, month, rows }: { book: Book; category: string; month: string; rows: Txn[] }) {
   const k = catKey(category);
   const typed = book.typed[month]?.[k];
@@ -164,15 +168,15 @@ function FromPlanning({ book, category, month, rows }: { book: Book; category: s
   if (typed !== undefined) {
     return (
       <p>
-        Your Planning tab has <strong>{money(typed)}</strong> typed in for this month{rows.length ? ', and that is what counts instead of these rows' : ''}.
+        <strong>{money(typed)}</strong> is typed in for this month{rows.length ? ', and that is what counts instead of these rows' : ''}.
       </p>
     );
   }
-  const column = book.plan.find((c) => catKey(c.name) === k);
+  const column = book.plan.find((c) => c.key === k);
   if (!extra || !column) return null;
   return (
     <p>
-      The formula in your Planning tab {extra < 0 ? 'takes off' : 'adds'} {money(Math.abs(extra))}, so the total is <strong>{money(figure(book, addUp(rows), column, month))}</strong>.
+      The formula in your Google sheet {extra < 0 ? 'takes off' : 'adds'} {money(Math.abs(extra))}, so the total is <strong>{money(figure(book, addUp(rows), column, month))}</strong>.
     </p>
   );
 }

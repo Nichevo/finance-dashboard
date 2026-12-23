@@ -1,0 +1,478 @@
+/**
+ * A table that is used like a sheet: click a cell and type, move with the arrow keys, select a block, copy, paste and
+ * fill down, and drag a heading to another place. It draws only the rows in view, and knows nothing about what is in
+ * them.
+ */
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+
+const ROW = 24;
+
+export interface Cell {
+  row: number;
+  col: number;
+}
+
+/** From the cell that was clicked first to the one opposite it. */
+export interface Selection {
+  at: Cell;
+  to: Cell;
+}
+
+/** The same as a block, with its corners in order. */
+export const blockOf = ({ at, to }: Selection) => ({ top: Math.min(at.row, to.row), bottom: Math.max(at.row, to.row), left: Math.min(at.col, to.col), right: Math.max(at.col, to.col) });
+
+export interface GridColumn {
+  key: string;
+  width: number;
+  className: string;
+  head: ReactNode;
+  title?: string;
+}
+
+export interface GridBand {
+  key: string;
+  /** How many columns it goes over. */
+  columns: number;
+  className: string;
+  head: ReactNode;
+}
+
+export interface GridRow {
+  key: string;
+  className: string;
+  head: ReactNode;
+  title?: string;
+}
+
+export interface GridText {
+  text: string;
+  className?: string;
+  title?: string;
+}
+
+type TextOf = (row: number, col: number) => GridText;
+
+/** A heading that is being dragged, or the place it is dropped at: a band, or a column. */
+export interface Heading {
+  band?: string;
+  col: number;
+}
+
+export interface DropPlace {
+  /** The line is drawn in front of this column. */
+  line: number;
+  /** What letting go here does, in a few words. */
+  label: string;
+  drop: () => void;
+}
+
+export interface GridHandle {
+  focus(): void;
+  /** Scrolls so that this row is some way down from the top. */
+  show(row: number): void;
+  /** Scrolls no further than it takes to have this cell in view. */
+  reveal(c: Cell): void;
+}
+
+interface Props {
+  ref?: Ref<GridHandle>;
+  label: string;
+  /** 1 is the usual size of the text and the cells. */
+  size: number;
+  headWidth: number;
+  bands: GridBand[];
+  columns: GridColumn[];
+  rows: GridRow[];
+  /** Rows that stay in view at the bottom. */
+  foot: GridRow[];
+  cell: TextOf;
+  footCell: TextOf;
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+  /**
+   * What the box starts with when the cell is edited. Null when it can't be, and then it is opened instead. `typing`
+   * is set when a key was pressed, and not Enter or the mouse.
+   */
+  entry: (c: Cell, typing: boolean) => string | null;
+  /** Something was typed into the cell. False when it can't be read. */
+  onType: (c: Cell, text: string) => boolean;
+  onClear: (s: Selection) => void;
+  copy: (s: Selection) => string;
+  onPaste: (s: Selection, text: string) => void;
+  /** Fills these rows with what is in the selection. */
+  onFill: (from: Selection, top: number, bottom: number) => void;
+  /** Enter, or a double click, on a cell that isn't edited that way. */
+  onOpen: (c: Cell) => void;
+  /** Whether a heading can be dragged, and what dropping it does. `right` is set over the right half of a column. */
+  canDrag: (from: Heading) => boolean;
+  dropPlace: (from: Heading, col: number, right: boolean) => DropPlace | null;
+  /** A right click or double click on a heading. */
+  onHeading: (h: Heading) => void;
+}
+
+interface RowProps {
+  id: string;
+  index: number;
+  row: GridRow;
+  columns: GridColumn[];
+  cell: TextOf;
+  style?: CSSProperties;
+}
+
+const Row = memo(function Row({ id, index, row, columns, cell, style }: RowProps) {
+  return (
+    <div role="row" className={`sheet-row ${row.className}`} style={style}>
+      <div role="rowheader" className="row-head" title={row.title} data-row={index}>
+        {row.head}
+      </div>
+      {columns.map((c, i) => {
+        const t = cell(index, i);
+        return (
+          <div role="gridcell" key={c.key} id={`${id}-${index}-${i}`} className={t.className ? `${c.className} ${t.className}` : c.className} title={t.title}>
+            {t.text}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
+const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
+
+export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, cell, footCell, selection, onSelect, entry, onType, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ first: 0, count: 40 });
+  /** The text in the cell that is being edited. `quick` when it was started by typing: then the arrow keys move on. */
+  const [edit, setEdit] = useState<{ cell: Cell; text: string; quick: boolean; bad: boolean } | null>(null);
+  const [fill, setFill] = useState<{ top: number; bottom: number } | null>(null);
+  const drag = useRef<'select' | 'rows' | 'fill' | null>(null);
+  const id = label.toLowerCase();
+  const high = Math.round(ROW * size);
+
+  const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
+  const template = useMemo(() => [headWidth, ...columns.map((c) => c.width)].map((w) => `${w}px`).join(' '), [columns, headWidth]);
+  const last = { row: rows.length - 1, col: columns.length - 1 };
+  const block = blockOf(selection);
+  const { at } = selection;
+
+  const look = () => {
+    const el = box.current;
+    if (!el) return;
+    // In steps of a few rows, so that most scrolling draws nothing new.
+    const first = Math.max(0, Math.floor(el.scrollTop / high / 8) * 8 - 8);
+    const count = Math.ceil(el.clientHeight / high) + 24;
+    setView((v) => (v.first === first && v.count === count ? v : { first, count }));
+  };
+  useLayoutEffect(() => {
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, [high, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const room = () => ({ height: box.current!.clientHeight - head.current!.offsetHeight - foot.length * high, width: box.current!.clientWidth - headWidth });
+  /** Keeps the cell in view that was moved to. */
+  const reveal = (c: Cell) => {
+    const el = box.current!;
+    const { height, width } = room();
+    const top = c.row * high;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + high > el.scrollTop + height) el.scrollTop = top + high - height;
+    const left = lefts[c.col] - headWidth;
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (left + columns[c.col].width > el.scrollLeft + width) el.scrollLeft = left + columns[c.col].width - width;
+  };
+
+  useImperativeHandle(ref, () => ({
+    focus: () => box.current?.focus({ preventScroll: true }),
+    show: (row) => {
+      box.current!.scrollTop = Math.max(0, row * high - room().height * 0.4);
+      look();
+    },
+    reveal,
+  }));
+
+  const select = (to: Cell, extend = false) => {
+    const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };
+    onSelect(extend ? { at, to: next } : { at: next, to: next });
+    reveal(next);
+  };
+
+  const start = (c: Cell, typed?: string) => {
+    const had = entry(c, typed !== undefined);
+    if (had === null) {
+      if (typed === undefined) onOpen(c);
+      return;
+    }
+    setEdit({ cell: c, text: typed ?? had, quick: typed !== undefined, bad: false });
+  };
+  /** Takes what was typed, and moves on when it can be read. */
+  const finish = (down: number, across: number) => {
+    if (!edit) return;
+    if (!onType(edit.cell, edit.text)) return setEdit({ ...edit, bad: true });
+    setEdit(null);
+    if (down || across) select({ row: edit.cell.row + down, col: edit.cell.col + across });
+    box.current?.focus({ preventScroll: true });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.target !== box.current) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const from = e.shiftKey ? selection.to : at;
+    const page = Math.max(1, Math.floor(room().height / high) - 1);
+    const go = (down: number, across: number) => select({ row: from.row + down, col: from.col + across }, e.shiftKey);
+    const far = rows.length + columns.length;
+    const line = (row: number): Selection => ({ at: { row, col: block.left }, to: { row, col: block.right } });
+    const keys: Record<string, () => void> = {
+      ArrowUp: () => go(ctrl ? -far : -1, 0),
+      ArrowDown: () => go(ctrl ? far : 1, 0),
+      ArrowLeft: () => go(0, ctrl ? -far : -1),
+      ArrowRight: () => go(0, ctrl ? far : 1),
+      PageUp: () => go(-page, 0),
+      PageDown: () => go(page, 0),
+      Home: () => go(ctrl ? -far : 0, -far),
+      End: () => go(ctrl ? far : 0, far),
+      Tab: () => select({ row: at.row, col: at.col + (e.shiftKey ? -1 : 1) }),
+      Enter: () => (e.shiftKey ? select({ row: at.row - 1, col: at.col }) : start(at)),
+      F2: () => start(at),
+      Delete: () => onClear(selection),
+      Backspace: () => onClear(selection),
+      Escape: () => onSelect({ at, to: at }),
+    };
+    // At the edge, Tab leaves the table as it does anywhere else.
+    if (e.key === 'Tab' && (e.shiftKey ? at.col === 0 : at.col === last.col)) return;
+    if (keys[e.key]) keys[e.key]();
+    else if (ctrl && e.key.toLowerCase() === 'd') {
+      // One row is filled from the one above it, and more rows from the first of them.
+      if (block.bottom > block.top) onFill(line(block.top), block.top + 1, block.bottom);
+      else if (block.top) onFill(line(block.top - 1), block.top, block.top);
+    } else if (e.key.length === 1 && !ctrl && !e.altKey) start(at, e.key);
+    else return;
+    e.preventDefault();
+  };
+
+  /** The column under the pointer, and whether that is over its right half. */
+  const columnUnder = (clientX: number) => {
+    const x = clientX - body.current!.getBoundingClientRect().left;
+    const col = clamp(x >= lefts[lefts.length - 1] ? last.col : lefts.findIndex((l) => l > x) - 1, last.col);
+    return { col, right: x > lefts[col] + columns[col].width / 2 };
+  };
+  const cellUnder = (e: PointerEvent): Cell => ({ row: clamp(Math.floor((e.clientY - body.current!.getBoundingClientRect().top) / high), last.row), col: columnUnder(e.clientX).col });
+  const onDown = (e: PointerEvent) => {
+    if (e.button || (e.target as HTMLElement).closest('input, button')) return;
+    if (edit) finish(0, 0);
+    const c = cellUnder(e);
+    const line = (e.target as HTMLElement).closest('.row-head');
+    drag.current = (e.target as HTMLElement).closest('.fill') ? 'fill' : line ? 'rows' : 'select';
+    if (drag.current === 'rows') onSelect({ at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } });
+    else if (drag.current === 'select') select(c, e.shiftKey);
+    body.current!.setPointerCapture(e.pointerId);
+    box.current!.focus({ preventScroll: true });
+    e.preventDefault();
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!drag.current) return;
+    const c = cellUnder(e);
+    if (drag.current === 'fill') {
+      setFill(c.row > block.bottom ? { top: block.bottom + 1, bottom: c.row } : c.row < block.top ? { top: c.row, bottom: block.top - 1 } : null);
+      reveal({ row: c.row, col: at.col });
+    } else if (drag.current === 'rows') onSelect({ at, to: { row: c.row, col: last.col } });
+    else if (c.row !== selection.to.row || c.col !== selection.to.col) select(c, true);
+  };
+  const onUp = () => {
+    if (drag.current === 'fill' && fill) onFill(selection, fill.top, fill.bottom);
+    drag.current = null;
+    setFill(null);
+  };
+
+  // ---- dragging a heading ----
+  const [held, setHeld] = useState<{ from: Heading; x: number; y: number; place: DropPlace | null } | null>(null);
+  /** Where a heading was pressed. It is only dragged once the pointer has moved a little. */
+  const press = useRef<{ from: Heading; x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  const headingOf = (target: EventTarget): Heading | null => {
+    const el = (target as HTMLElement).closest<HTMLElement>('[data-col], [data-band]');
+    if (!el) return null;
+    return el.dataset.band === undefined ? { col: Number(el.dataset.col) } : { band: el.dataset.band, col: Number(el.dataset.first) };
+  };
+  const onHeadDown = (e: PointerEvent) => {
+    dragged.current = false;
+    const from = e.button ? null : headingOf(e.target);
+    // The small buttons in a heading are for clicking only. A band is one big button.
+    if (from && canDrag(from) && (from.band !== undefined || !(e.target as HTMLElement).closest('button'))) press.current = { from, x: e.clientX, y: e.clientY };
+  };
+  const onHeadMove = (e: PointerEvent) => {
+    const p = press.current;
+    if (!p || (!held && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6)) return;
+    if (!held) head.current!.setPointerCapture(e.pointerId);
+    dragged.current = true;
+    const under = columnUnder(e.clientX);
+    setHeld({ from: p.from, x: e.clientX, y: e.clientY, place: dropPlace(p.from, under.col, under.right) });
+  };
+  const onHeadUp = (e: PointerEvent) => {
+    if (held && e.type === 'pointerup') held.place?.drop();
+    press.current = null;
+    setHeld(null);
+  };
+  // Near an edge the table scrolls along, for as long as the heading is held there.
+  useEffect(() => {
+    if (!held) return;
+    const r = box.current!.getBoundingClientRect();
+    const step = held.x > r.right - 50 ? 14 : held.x < r.left + headWidth + 30 ? -14 : 0;
+    if (!step) return;
+    const t = setInterval(() => (box.current!.scrollLeft += step), 16);
+    return () => clearInterval(t);
+  }, [held, headWidth]);
+  useEffect(() => {
+    if (!held) return;
+    const stop = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      press.current = null;
+      setHeld(null);
+    };
+    window.addEventListener('keydown', stop);
+    return () => window.removeEventListener('keydown', stop);
+  }, [held]);
+
+  const clip = (e: ClipboardEvent, then?: () => void) => {
+    if (e.target !== box.current) return;
+    e.clipboardData.setData('text/plain', copy(selection));
+    e.preventDefault();
+    then?.();
+  };
+
+  const place = (top: number, bottom: number, left: number, right: number): CSSProperties => ({ top: top * high, height: (bottom - top + 1) * high, left: lefts[left], width: lefts[right + 1] - lefts[left] });
+  // The table can have shrunk under a selection that is about to be moved.
+  const shown = block.bottom <= last.row && block.right <= last.col;
+  useEffect(() => {
+    if (edit && (edit.cell.row > last.row || edit.cell.col > last.col)) setEdit(null);
+  }, [edit, last.row, last.col]);
+
+  const line = held?.place && <div className="drop-line" style={{ left: lefts[held.place.line] }} />;
+  let first = 0;
+  return (
+    <div
+      ref={box}
+      className={held ? 'sheet dragging' : 'sheet'}
+      role="grid"
+      aria-label={label}
+      aria-rowcount={rows.length}
+      aria-colcount={columns.length}
+      aria-activedescendant={`${id}-${at.row}-${at.col}`}
+      tabIndex={0}
+      style={{ '--columns': template, '--size': size, '--row': `${high}px`, '--head': `${headWidth}px` } as CSSProperties}
+      onScroll={look}
+      onKeyDown={onKey}
+      onCopy={(e) => clip(e)}
+      onCut={(e) => clip(e, () => onClear(selection))}
+      onPaste={(e) => {
+        if (e.target !== box.current) return;
+        onPaste(selection, e.clipboardData.getData('text/plain'));
+        e.preventDefault();
+      }}
+    >
+      <div
+        className="sheet-head"
+        ref={head}
+        onPointerDown={onHeadDown}
+        onPointerMove={onHeadMove}
+        onPointerUp={onHeadUp}
+        onPointerCancel={onHeadUp}
+        // Letting go of a heading isn't a click on it.
+        onClickCapture={(e) => {
+          if (dragged.current) e.stopPropagation();
+          dragged.current = false;
+        }}
+        onContextMenu={(e) => {
+          const h = headingOf(e.target);
+          if (!h) return;
+          e.preventDefault();
+          onHeading(h);
+        }}
+        onDoubleClick={(e) => {
+          const h = headingOf(e.target);
+          if (h && !(e.target as HTMLElement).closest('button')) onHeading(h);
+        }}
+      >
+        <div className="sheet-row bands">
+          <div className="corner" />
+          {bands.map((b) => {
+            const at = first;
+            first += b.columns;
+            return (
+              <div key={b.key} className={b.className} data-band={b.key} data-first={at} style={{ gridColumn: `span ${b.columns}` }}>
+                {b.head}
+              </div>
+            );
+          })}
+        </div>
+        <div role="row" className="sheet-row names">
+          <div className="corner" />
+          {columns.map((c, i) => (
+            <div role="columnheader" key={c.key} data-col={i} className={c.className} title={c.title} onClick={() => onSelect({ at: { row: at.row, col: i }, to: { row: at.row, col: i } })}>
+              {c.head}
+            </div>
+          ))}
+        </div>
+        {line}
+      </div>
+      <div
+        className="sheet-body"
+        ref={body}
+        style={{ height: rows.length * high, width: lefts[lefts.length - 1] }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onDoubleClick={(e) => !(e.target as HTMLElement).closest('.row-head, input') && start(at)}
+      >
+        {rows.slice(view.first, view.first + view.count).map((r, i) => (
+          <Row key={r.key} id={id} index={view.first + i} row={r} columns={columns} cell={cell} style={{ top: (view.first + i) * high }} />
+        ))}
+        {shown && (
+          <>
+            {(block.top !== block.bottom || block.left !== block.right) && <div className="picked" style={place(block.top, block.bottom, block.left, block.right)} />}
+            <div className="active" style={place(at.row, at.row, at.col, at.col)} />
+            {fill && <div className="filling" style={place(fill.top, fill.bottom, block.left, block.right)} />}
+            {!edit && <div className="fill" title="Drag down to fill the months below" style={{ top: (block.bottom + 1) * high - 4, left: lefts[block.right + 1] - 4 }} />}
+          </>
+        )}
+        {edit && (
+          <input
+            autoFocus
+            className={edit.bad ? 'editor bad' : 'editor'}
+            aria-label="Type into the cell"
+            aria-invalid={edit.bad}
+            style={{ ...place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col), minWidth: Math.max(columns[edit.cell.col]?.width ?? 0, edit.text.length * 7.4 * size + 18) }}
+            value={edit.text}
+            onChange={(e) => setEdit({ ...edit, text: e.target.value, bad: false })}
+            onFocus={(e) => !edit.quick && e.target.select()}
+            onBlur={() => !edit.bad && finish(0, 0)}
+            onKeyDown={(e) => {
+              const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
+              if (e.key === 'Escape') {
+                setEdit(null);
+                box.current!.focus({ preventScroll: true });
+              } else if (moves[e.key]) finish(...moves[e.key]);
+              else return;
+              e.preventDefault();
+            }}
+          />
+        )}
+        {line}
+      </div>
+      <div className="sheet-foot">
+        {foot.map((r, i) => (
+          <Row key={r.key} id={`${id}-foot`} index={i} row={r} columns={columns} cell={footCell} />
+        ))}
+      </div>
+      {held && (
+        <div className={held.place ? 'held' : 'held not-here'} style={{ left: held.x + 14, top: held.y + 16 }}>
+          {held.place?.label ?? 'It can’t go here'}
+        </div>
+      )}
+    </div>
+  );
+}

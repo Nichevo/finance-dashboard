@@ -3,13 +3,13 @@ import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
 import { clock } from './format';
 import { Google } from './Google';
+import { Planning } from './Planning';
 import { Settings } from './Settings';
 import type { Session, State, Toast } from './session';
 import { Statements } from './Statements';
-import { Totals } from './Totals';
 import { Welcome } from './Welcome';
 
-type Screen = 'statements' | 'totals' | 'google' | 'settings';
+type Screen = 'statements' | 'planning' | 'google' | 'settings';
 
 function SaveStatus({ state, session }: { state: State; session: Session }) {
   const { save, past } = state;
@@ -121,7 +121,7 @@ export function App({ session }: { session: Session }) {
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
   const menu: [Screen, string, number, boolean][] = [
     ['statements', 'Statements', state.news?.fresh ?? left, true],
-    ['totals', 'Monthly totals', 0, false],
+    ['planning', 'Planning', 0, false],
     ['google', 'Google', ready, false],
   ];
   return (
@@ -145,7 +145,7 @@ export function App({ session }: { session: Session }) {
         {screen === 'statements' && (
           <Statements state={state} session={session} month={month ?? workingMonth(state.book)} setMonth={setMonth} toGoogle={() => setScreen('google')} />
         )}
-        {screen === 'totals' && <Totals state={state} session={session} />}
+        {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => setScreen('google')} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => setScreen('statements')} />}
         {screen === 'settings' && <Settings state={state} session={session} />}
       </main>

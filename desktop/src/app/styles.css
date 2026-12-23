@@ -512,8 +512,7 @@ th {
   font-size: 12px;
 }
 .rows th.number,
-.totals-list th.number,
-.grid th.number {
+.totals-list th.number {
   text-align: right;
 }
 .rows td {
@@ -619,63 +618,529 @@ tr:hover .category,
   background: #e08b80;
 }
 
-.grid-card {
-  max-height: calc(100vh - 140px);
-  padding: 0;
-  overflow: auto;
+/* ---- the planning table ---- */
+.app > main:has(> .planning) {
+  height: 100vh;
+  padding-bottom: 12px;
 }
-.grid {
-  font-size: 13px;
+.planning {
+  flex: 1;
+  gap: 10px;
+  min-height: 0;
 }
-.grid th,
-.grid td {
-  padding: 5px 6px;
-  border-bottom: 1px solid #eef0f3;
+.planning .actions button {
+  padding: 4px 10px;
 }
-.grid thead th {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  border-bottom-color: var(--field);
+select {
+  padding: 4px 8px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
   background: var(--card);
-  color: var(--muted);
-  font-size: 12px;
+  font: inherit;
+  color: inherit;
 }
-.grid :is(th, td):first-child {
-  position: sticky;
-  z-index: 1;
-  left: 0;
-  max-width: 172px;
-  padding-left: 18px;
-  overflow: hidden;
-  background: var(--card);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.zoom {
+  display: flex;
 }
-.grid thead th:first-child {
-  z-index: 3;
+.zoom button {
+  border-radius: 0;
 }
-.grid .head :is(th, td) {
-  padding-top: 14px;
+.zoom button + button {
+  border-left: 0;
+}
+.zoom button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.zoom button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.zoom button[aria-pressed='true'] {
+  background: var(--accent-soft);
   color: var(--accent-dark);
   font-weight: 600;
 }
-.grid .sum :is(th, td) {
-  border-top: 1px solid var(--field);
+.ticks {
+  display: flex;
+  gap: 14px;
+  margin: 0 6px;
+}
+.ticks label,
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+:is(.ticks, .tick) input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.cell-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 50px;
+  padding: 6px 14px;
+}
+.cell-bar .where {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 150px;
+  line-height: 1.3;
+}
+.cell-bar .where > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-bar .where button > span {
+  color: var(--muted);
+}
+.cell-bar > input {
+  flex: none;
+  width: 190px;
+  padding: 5px 10px;
+}
+.cell-bar > input.bad {
+  border-color: var(--bad);
+}
+.cell-bar .says {
+  flex: 1 1 200px;
+  min-width: 0;
+  line-height: 1.3;
+}
+.cell-bar .ways {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+.cell-bar .ways button {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.cell-bar .sums {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cell-bar .sums strong {
+  color: var(--text);
+}
+.cell-bar .sums strong.bad {
+  color: var(--bad);
+}
+
+.sheet {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: calc(12.5px * var(--size));
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
+  user-select: none;
+}
+.sheet:focus-visible {
+  outline: none;
+}
+.sheet.dragging,
+.sheet.dragging * {
+  cursor: grabbing;
+}
+.sheet-row {
+  display: grid;
+  grid-template-columns: var(--columns);
+  width: max-content;
+}
+.sheet-head,
+.sheet-foot {
+  position: sticky;
+  z-index: 3;
+  width: max-content;
+}
+.sheet-head {
+  top: 0;
+  box-shadow: 0 1px 0 #c3cad4;
+}
+.sheet-foot {
+  bottom: 0;
+  box-shadow: 0 -1px 0 #c3cad4;
+}
+.sheet-body {
+  position: relative;
+  /* So that the 12-month totals stand apart from the last year. */
+  margin-bottom: 8px;
+}
+.sheet-body > .sheet-row {
+  position: absolute;
+  left: 0;
+}
+
+/* A block has one hue. How dark it is depends on what the cell is and on the row that it is in. */
+.sheet .grey {
+  --h: 250;
+  --tint: 0.2;
+}
+.sheet .income {
+  --h: 150;
+}
+.sheet .c0 {
+  --h: 255;
+}
+.sheet .c1 {
+  --h: 60;
+}
+.sheet .c2 {
+  --h: 310;
+}
+.sheet .c3 {
+  --h: 195;
+}
+.sheet .c4 {
+  --h: 20;
+}
+.sheet .c5 {
+  --h: 125;
+}
+.sheet .c6 {
+  --h: 285;
+}
+.sheet .c7 {
+  --h: 85;
+}
+.sheet .c8 {
+  --h: 230;
+}
+.sheet .c9 {
+  --h: 350;
+}
+.sheet .c10 {
+  --h: 170;
+}
+.sheet .band {
+  position: relative;
+  height: var(--row);
+  overflow: clip;
+  border-left: 1px solid #fff;
+  background: oklch(0.5 calc(0.105 * var(--tint, 1)) var(--h));
+  color: #fff;
   font-weight: 600;
 }
-.grid tbody tr:not(.head):hover :is(th, td) {
-  background: #f7f9fb;
+.sheet .band > * {
+  position: sticky;
+  left: var(--head);
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 0.6em;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  line-height: var(--row);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.grid .side {
-  background: #fafbfc;
+.sheet .band > button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 16%);
 }
-.grid .side:last-child {
-  padding-right: 14px;
+.sheet .band > button:focus-visible {
+  outline-color: #fff;
+  outline-offset: -3px;
 }
-.grid .ahead {
+.sheet .corner,
+.sheet .row-head {
+  position: sticky;
+  z-index: 2;
+  left: 0;
+  border-right: 1px solid #c3cad4;
+  background: var(--card);
+}
+.sheet .names > .cell {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 2px;
+  height: calc(54px * var(--size));
+  padding: 0.24em 0.56em 0.32em;
+  overflow: hidden;
+  --l: 0.955;
+  --c: 0.03;
+  color: #333c4a;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: right;
+  white-space: normal;
+}
+.sheet .names > .total {
+  --l: 0.9;
+  --c: 0.055;
+  color: var(--text);
+  font-weight: 650;
+}
+.sheet .names > .words {
+  justify-content: flex-start;
+}
+.sheet .names .uncounted {
   color: var(--muted);
   font-style: italic;
+  font-weight: 400;
+}
+.sheet .turn {
+  flex: none;
+  padding: 0 0.15em;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-weight: inherit;
+}
+.sheet .names .turn {
+  font-size: 0.88em;
+}
+.sheet .turn:hover:not(:disabled) {
+  background: rgb(17 24 39 / 10%);
+}
+/* Shown over the corner of a heading while the mouse is on it. */
+.sheet .edit {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 0.3em;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 85%);
+  opacity: 0;
+}
+.sheet .names > .cell:hover .edit,
+.sheet .edit:focus-visible {
+  opacity: 1;
+}
+.sheet .cell {
+  --l: 0.988;
+  --c: 0.007;
+  position: relative;
+  height: var(--row);
+  padding: 0 0.56em;
+  overflow: hidden;
+  border-radius: 0;
+  background: oklch(calc(var(--l) - var(--dark, 0)) calc((var(--c) + var(--rich, 0)) * var(--tint, 1)) var(--h));
+  color: inherit;
+  box-shadow: inset 0 -1px 0 rgb(17 24 39 / 6%);
+  line-height: var(--row);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet .cell.first {
+  border-left: 1px solid oklch(0.78 calc(0.06 * var(--tint, 1)) var(--h));
+}
+.sheet .cell.subtotal {
+  --l: 0.965;
+  --c: 0.018;
+  font-weight: 550;
+}
+.sheet .cell.total {
+  --l: 0.94;
+  --c: 0.034;
+  font-weight: 650;
+}
+.sheet .cell.words {
+  color: var(--muted);
+  text-align: left;
+}
+.sheet .row-head {
+  padding: 0 0.56em;
+  overflow: hidden;
+  box-shadow: inset 0 -1px 0 rgb(17 24 39 / 7%);
+  font-weight: 550;
+  line-height: var(--row);
+  white-space: nowrap;
+}
+.sheet .past > .row-head {
+  background: oklch(0.93 0.055 70);
+}
+.sheet .ahead > .row-head {
+  background: oklch(0.93 0.055 150);
+}
+.sheet .ahead > .cell {
+  color: #465060;
+}
+.sheet .now::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  top: -1px;
+  width: 100%;
+  border-top: 2px solid var(--accent);
+}
+.sheet .year {
+  --dark: 0.045;
+  --rich: 0.012;
+  font-weight: 650;
+}
+.sheet .year > .row-head {
+  background: linear-gradient(90deg, oklch(0.88 0.075 70), oklch(0.88 0.06 150));
+  font-weight: 650;
+}
+.sheet .year.past > .row-head {
+  background: oklch(0.88 0.075 70);
+}
+.sheet .year.ahead > .row-head {
+  background: oklch(0.88 0.06 150);
+}
+.sheet .budget,
+.sheet .left {
+  --dark: 0.02;
+}
+.sheet .left > .cell {
+  box-shadow: inset 0 -2px 0 rgb(17 24 39 / 12%);
+}
+.sheet :is(.budget, .left) > .row-head {
+  background: #eceff3;
+  font-weight: 450;
+}
+.sheet .cell.typed {
+  color: #1d4ed8;
+}
+.sheet .cell.minus {
+  color: var(--bad);
+}
+.sheet .cell.plus {
+  color: var(--good);
+}
+/* Changed here, and not in Google yet. */
+.sheet .cell.changed::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  border: 4px solid;
+  border-color: #e07b00 #e07b00 transparent transparent;
+}
+.warn-dot {
+  float: right;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.sheet :is(.picked, .active, .filling, .fill) {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+.sheet .picked {
+  border: 1px solid var(--accent);
+  background: rgb(15 110 140 / 10%);
+}
+.sheet .active {
+  border: 2px solid var(--accent);
+}
+.sheet .filling {
+  border: 1px dashed var(--accent);
+}
+.sheet .fill {
+  z-index: 2;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #fff;
+  background: var(--accent);
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.sheet .editor {
+  position: absolute;
+  z-index: 2;
+  padding: 0 0.5em;
+  border: 2px solid var(--accent);
+  border-radius: 0;
+  outline: none;
+  box-shadow: 0 3px 12px rgb(17 24 39 / 22%);
+  text-align: right;
+}
+.sheet .editor.bad {
+  border-color: var(--bad);
+  background: #fdeceb;
+}
+.drop-line {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.held {
+  position: fixed;
+  z-index: 20;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: var(--accent-dark);
+  box-shadow: 0 6px 20px rgb(17 24 39 / 28%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 550;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.held.not-here {
+  background: #4b5563;
+}
+.key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.key > * {
+  margin-left: 12px;
+}
+.key .size {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.key .size button {
+  padding: 0 9px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.key > :first-child {
+  margin-left: 0;
+}
+.key .typed {
+  color: #1d4ed8;
+}
+.swatch {
+  width: 14px;
+  height: 12px;
+  border-radius: 3px;
+}
+.swatch.past {
+  background: oklch(0.88 0.08 70);
+}
+.swatch.ahead {
+  background: oklch(0.88 0.08 150);
+}
+.swatch.changed {
+  width: 8px;
+  height: 8px;
+  border: 4px solid;
+  border-color: #e07b00 #e07b00 transparent transparent;
+  border-radius: 0;
 }
 
 /* ---- Google ---- */
@@ -731,7 +1196,7 @@ tr:hover .category,
   width: 76px;
   padding: 2px 8px;
 }
-.cell {
+.address {
   padding: 1px 6px;
   border-radius: 5px;
   background: var(--accent-soft);
@@ -755,6 +1220,16 @@ tr:hover .category,
 }
 .changes li {
   padding: 3px 0;
+}
+
+.plan-changes,
+.plan-news {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-changes .rows td {
+  vertical-align: middle;
 }
 
 /* ---- first use, folders ---- */
@@ -797,6 +1272,44 @@ tr:hover .category,
 }
 .start {
   justify-content: flex-end;
+}
+
+.plan-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.plan-form > label:not(.tick) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+}
+.plan-form > label > :is(input:not([type='checkbox']), select) {
+  padding: 7px 10px;
+  color: var(--text);
+}
+.plan-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.plan-form legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--muted);
+}
+.plan-form > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.plan-form .remove {
+  margin-right: auto;
+  color: var(--bad);
 }
 
 /* ---- on top of everything ---- */
@@ -853,6 +1366,12 @@ dialog::backdrop {
 }
 .toast.bad {
   background: #7f1d1d;
+}
+/* The bottom of the planning table has its totals. */
+.app:has(.planning) .toast {
+  top: 12px;
+  bottom: auto;
+  left: 340px;
 }
 .toast button {
   border-color: transparent;

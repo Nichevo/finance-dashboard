@@ -1,5 +1,5 @@
 /** A month's work: taking in new statement files, and settling the rows the tool isn't sure of. */
-import { addStatement, rowMonth, spent, type Book, type Txn } from './book';
+import { addStatement, bankColumns, rowMonth, spent, type Book, type Txn } from './book';
 import { KINDS, type Kind, type Statement } from './statements';
 import { fillIn, matcherFor } from './suggest';
 import { addUp, figure, rowCount, unplanned, type Totals } from './totals';
@@ -90,8 +90,8 @@ export interface MonthLine {
 /** The month's categories in the planning tab's order. Ones without a figure or a forecast are left out. */
 export function monthLines(book: Book, totals: Totals, month: string): MonthLine[] {
   const ahead = book.forecast[month];
-  return book.plan
-    .map((c) => ({ name: c.name, income: c.income, actual: figure(book, totals, c, month), forecast: ahead?.[catKey(c.name)] ?? null, rows: rowCount(totals, c.name, month) }))
+  return bankColumns(book)
+    .map((c) => ({ name: c.name, income: c.income, actual: figure(book, totals, c, month), forecast: ahead?.[c.key] ?? null, rows: rowCount(totals, c, month) }))
     .filter((l) => l.rows > 0 || !!l.actual || !!l.forecast);
 }
 

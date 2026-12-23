@@ -27,8 +27,8 @@ export function Settings({ state, session }: { state: State; session: Session })
           {settings.folder}\{copy.name}
         </p>
         <p className="muted">
-          Everything in here as a normal spreadsheet, with one simple formula for each monthly total. It opens in LibreOffice, Excel and Google Sheets, so you can always carry on without this tool. After a change it is made again when you leave or close the tool. If you
-          change it yourself, it stays as it is and the next copy gets another name.
+          Everything in here as a normal spreadsheet: every bank row, and your planning table with its groups, totals and forecasts as simple formulas. It opens in LibreOffice, Excel and Google Sheets, so you can always carry on without this tool. After a change it is made again
+          when you leave or close the tool. If you change it yourself, it stays as it is and the next copy gets another name.
         </p>
         <div className="actions">
           <button onClick={() => void session.checkCopy()}>Bring it up to date</button>

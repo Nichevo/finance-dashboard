@@ -5,7 +5,10 @@
  */
 import { weekStart } from './dates';
 import { memoOf, rowMonth, type Book, type SheetBlock, type Txn } from './book';
+import { withForecasts } from './figures';
 import type { GoogleCopy } from './googleCopy';
+import { keepChanges, type Clash } from './planEdit';
+import { googleNames, reshape, withOurNames } from './shape';
 import type { Kind } from './statements';
 import { catKey } from './text';
 import { nextNzd, rateKey, type WiseRates } from './wise';
@@ -19,10 +22,16 @@ export interface Merged {
   changed: { row: Txn; was: string }[];
   /** Rows the tool thought were in the sheet, but this copy doesn't have. */
   gone: number;
+  /** Planning cells that were changed here and in the sheet. The sheet's version is kept. */
+  clashes: Clash[];
+  /** The copy with the names that are used here, and the book with only what is in it, to compare the two. */
+  copy: GoogleCopy;
+  asGoogle: Book;
 }
 
 /** Loads a copy of the sheet into the book. Where they differ, the sheet wins, because it is the master. */
-export function mergeGoogle(book: Book, copy: GoogleCopy, file: string, now: string): Merged {
+export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: string): Merged {
+  const { copy, shape } = withOurNames(theirs, book.shape);
   const mine = new Map(book.rows.map((r) => [r.id, r]));
   const changed: Merged['changed'] = [];
   let added = 0;
@@ -51,20 +60,17 @@ export function mergeGoogle(book: Book, copy: GoogleCopy, file: string, now: str
     rates = next.rates;
     return { ...rest, nzd: next.nzd } as Txn;
   });
-  return {
-    book: {
-      ...book,
-      rows: [...rows, ...own],
-      memoRules: copy.memoRules.length ? copy.memoRules : book.memoRules,
-      rates,
-      google: { tab: copy.tab, blocks: copy.blocks, doubles: copy.doubles, rates: copy.rates, loaded: now, file },
-      forecast: { ...book.forecast, ...copy.forecast },
-      ...(copy.plan.length ? { plan: copy.plan, extra: copy.extra, typed: copy.typed } : {}),
-    },
-    added,
-    changed,
-    gone,
-  };
+  const { planning } = copy;
+  const google = { tab: copy.tab, blocks: copy.blocks, doubles: copy.doubles, rates: copy.rates, loaded: now, file, plan: planning.place ?? book.google?.plan };
+  const read: Book = { ...book, rows, statements: [], memoRules: copy.memoRules.length ? copy.memoRules : book.memoRules, rates, google };
+  if (planning.plan.length) {
+    const { plan, extra, typed, entered, words } = planning;
+    // The forecasts of months that are over stay, to look back at.
+    Object.assign(read, { plan, extra, typed, entered, words, changed: {}, forecast: { ...book.forecast, ...planning.forecast } });
+  }
+  // Without a planning tab in the copy, the plan is still the one from before, with everything done to it.
+  const { book: kept, clashes } = keepChanges(planning.plan.length ? reshape(read, shape) : read, book);
+  return { book: withForecasts({ ...kept, rows: [...rows, ...own], statements: book.statements }), added, changed, gone, clashes, copy, asGoogle: withForecasts(read) };
 }
 
 /** Rows that have a category and aren't in the Google sheet yet. */
@@ -76,7 +82,10 @@ export const waiting = (book: Book, kind?: Kind) => book.rows.filter((r) => r.ca
 const DATES: Record<Kind, number[]> = { card: [0, 1], account: [0], wise: [1, 2] };
 const NUMBERS: Record<Kind, number[]> = { card: [2, 4, 6], account: [1, 3, 6], wise: [3, 7, 10, 19, 20] };
 
-/** A cell to paste. Text that Google would take for a formula gets an apostrophe in front, which Google hides. */
+/** Text to paste. What Google would take for a formula gets an apostrophe in front, which Google hides. */
+export const asText = (s: string) => s.replace(/[\t\r\n]+/g, ' ').replace(/^(?=[=+\-@"'])/, "'");
+
+/** A cell of a statement file to paste. */
 function clean(s: string, kind: Kind, i: number): string {
   const t = s.replace(/[\t\r\n]+/g, ' ');
   if (DATES[kind].includes(i)) {
@@ -84,7 +93,7 @@ function clean(s: string, kind: Kind, i: number): string {
     const m = t.match(/^(\d{2})-(\d{2})-(\d{4})(.*)$/);
     return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]}` : t;
   }
-  return !NUMBERS[kind].includes(i) && /^[=+\-@"']/.test(t) ? `'${t}` : t;
+  return NUMBERS[kind].includes(i) ? t : asText(t);
 }
 
 const day = (iso: string) => iso.replace(/-/g, '/');
@@ -112,11 +121,12 @@ export function copyForGoogle(book: Book, kind: Kind, startRow?: number): Paste 
   if (!block) return null;
   const rows = readyForGoogle(book, kind);
   const start = startRow ?? block.nextRow;
-  const memos = new Map(book.memoRules.map((m) => [catKey(m.memo), m.category]));
+  const nameOf = googleNames(book.shape);
+  const memos = new Map(book.memoRules.map((m) => [catKey(m.memo), nameOf(m.category)]));
   let rates: WiseRates = book.google!.rates;
   const lines = rows.map((r, n) => {
     if (kind === 'wise') rates = nextNzd(rates, r.raw, r.amount, r.currency).rates;
-    return block.roles.map((role, c) => cellFor(role, c, r, block, start + n, rates, memos)).join('\t');
+    return block.roles.map((role, c) => cellFor(role, c, r.category ? { ...r, category: nameOf(r.category) } : r, block, start + n, rates, memos)).join('\t');
   });
   return { cell: `${colLetters(block.first)}${start}`, rows: rows.length, text: lines.join('\n') };
 }
@@ -130,7 +140,7 @@ function cellFor(role: SheetBlock['roles'][number], c: number, r: Txn, block: Sh
   const month = rowMonth(r);
   switch (role) {
     case 'category':
-      return clean(r.category ?? '', r.kind, -1);
+      return asText(r.category ?? '');
     case 'month':
       return `${day(month)}/01`;
     case 'year':

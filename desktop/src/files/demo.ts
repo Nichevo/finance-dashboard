@@ -18,10 +18,11 @@ export interface DemoComputer extends Computer {
 }
 
 export function demoComputer(options: { copyToClipboard?: (text: string) => Promise<void> } = {}): DemoComputer {
-  const rows = fakeRows();
+  const from = '2025-01';
+  const rows = fakeRows(from);
   const started = Date.now();
   const statements = statementFolder(rows).map((f, i, all) => ({ ...f, path: `${STATEMENTS}\\${f.name}`, modified: started - (all.length - i) * 60 * MINUTE }));
-  const sheet = { ...googleCopy(rows), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
+  const sheet = { ...googleCopy(rows, { from }), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
   const info = ({ path, name, modified }: FileInfo): FileInfo => ({ path, name, modified });
   let settings: Settings | null = null;
   const me: DemoComputer = {
