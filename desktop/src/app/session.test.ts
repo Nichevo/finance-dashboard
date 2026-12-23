@@ -1,0 +1,269 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { demoComputer, type DemoComputer } from '../files/demo';
+import { readBook } from '../model/book';
+import { readyForGoogle, waiting } from '../model/googleSync';
+import { makeXlsx } from '../model/makeXlsx';
+import { madeFrom } from '../model/spreadsheet';
+import { openWorkbook } from '../model/xlsx';
+import { fakeRows } from '../sample/world';
+import { Session } from './session';
+
+const SETTINGS = { folder: 'C:\\Dropbox\\Money', statements: ['C:\\Dropbox\\Money\\Statements'] };
+const december = fakeRows().filter((r) => r.date >= '2026-12-01').length;
+
+async function begun(pc: DemoComputer = demoComputer()) {
+  const s = new Session(pc);
+  await s.start();
+  await s.begin(SETTINGS, (await pc.downloads())[0]);
+  return { pc, s };
+}
+
+beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+afterEach(() => void vi.useRealTimers());
+
+describe('first use', () => {
+  it('makes the master file from a copy of the sheet, then finds the new statements', async () => {
+    const pc = demoComputer();
+    const s = new Session(pc);
+    await s.start();
+    expect(s.get().phase).toBe('first-use');
+    await expect(s.begin(SETTINGS, null)).rejects.toThrow(/Choose a copy/);
+    await s.begin(SETTINGS, (await pc.downloads())[0]);
+    expect(s.get()).toMatchObject({ phase: 'ready', busy: null, save: { is: 'saved' }, trouble: [] });
+    expect(s.get().check!.comparison.months.every((m) => !m.differences.length)).toBe(true);
+    expect(s.get().news!.fresh).toBe(december);
+    expect(pc.saved!.text).toContain('"rows"');
+  });
+
+  it('opens the master file that is there already, on a second PC', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    await s.finish();
+    const other = new Session(pc);
+    await other.start();
+    expect(other.get().phase).toBe('ready');
+    expect(other.get().book.rows).toHaveLength(s.get().book.rows.length);
+    expect(other.get().news).toBeNull();
+  });
+
+  it('asks for the folder again when the master file is gone', async () => {
+    const { pc } = await begun();
+    pc.saved = null;
+    const again = new Session(pc);
+    await again.start();
+    expect(again.get()).toMatchObject({ phase: 'first-use', why: expect.stringContaining('no master file in C:\\Dropbox\\Money') });
+  });
+
+  it('stops, and says why, when the master file can’t be read', async () => {
+    const { pc } = await begun();
+    pc.saved = { text: '{"rows": [', stamp: '9' };
+    const again = new Session(pc);
+    await again.start();
+    expect(again.get()).toMatchObject({ phase: 'stuck', why: expect.stringContaining('backups folder') });
+  });
+});
+
+describe('a month’s work', () => {
+  it('adds rows, settles them, copies them for Google and marks them pasted', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    expect(s.get().news).toBeNull();
+    const left = waiting(s.get().book);
+    expect(s.get().toast).toMatchObject({ undo: true, text: `Added ${december} rows. ${left.length} rows need a category.` });
+    for (const r of left) if (s.get().book.rows.find((x) => x.id === r.id)!.category === undefined) s.choose(r.id, 'Gifts');
+    expect(waiting(s.get().book)).toEqual([]);
+    const start = s.get().book.google!.blocks.card!.nextRow;
+    const ready = readyForGoogle(s.get().book, 'card').length;
+    expect(await s.copyRows('card', start)).toBe(true);
+    expect(pc.copied[0].split('\n')).toHaveLength(ready);
+    s.pasted('card', start);
+    expect(readyForGoogle(s.get().book, 'card')).toEqual([]);
+    expect(await s.copyRows('card', start)).toBe(false);
+  });
+
+  it('goes back a step, and finds the files again', async () => {
+    const { s } = await begun();
+    const before = s.get().book;
+    s.add();
+    const [r] = waiting(s.get().book);
+    s.choose(r.id, 'Gifts');
+    await s.undo();
+    expect(s.get().book.rows.find((x) => x.id === r.id)!.category).toBeUndefined();
+    await s.undo();
+    expect(s.get().book).toBe(before);
+    expect(s.get().news!.fresh).toBe(december);
+    expect(s.get().past).toEqual([]);
+    await s.undo();
+    expect(s.get().book).toBe(before);
+  });
+
+  it('offers a chosen file or pasted text next to what it found', async () => {
+    const { s } = await begun();
+    s.addText('Hello,World\n1,2');
+    expect(s.get().toast).toMatchObject({ bad: true, text: expect.stringContaining('isn’t a statement') });
+    s.addText('Date Processed,Date of Transaction,Unique Id,Tran Type,Reference,Description,Amount\n2027/01/03,2027/01/02,2027010301,DEBIT,1,CORNER CAFE,4.50\n');
+    expect(s.get().news!.fresh).toBe(december + 1);
+    await s.addFile();
+    expect(s.get().news!.fresh).toBe(december + 1);
+  });
+
+  it('keeps going when one file can’t be opened', async () => {
+    const pc = demoComputer();
+    const read = pc.read;
+    let first = '';
+    pc.read = async (path) => {
+      if (/091244/.test(path) && (!first || first === path)) {
+        first = path;
+        throw new Error('it is open in another program');
+      }
+      return read(path);
+    };
+    const { s } = await begun(pc);
+    expect(s.get().trouble).toEqual([expect.stringMatching(/^Export\d+\.csv: it is open in another program$/)]);
+    expect(s.get().news!.tables.map((t) => t.kind)).toEqual(['card', 'account', 'wise']);
+  });
+
+  it('keeps going when one folder isn’t there, and reads a file in two of them once', async () => {
+    const pc = demoComputer();
+    const { statementFiles, read } = pc;
+    const opened: string[] = [];
+    pc.statementFiles = async (folder) => {
+      if (folder === 'D:\\Gone') throw new Error('The folder D:\\Gone isn’t there right now.');
+      return statementFiles(SETTINGS.statements[0]);
+    };
+    pc.read = async (path) => {
+      opened.push(path);
+      return read(path);
+    };
+    const s = new Session(pc);
+    await s.begin({ ...SETTINGS, statements: ['D:\\Gone', ...SETTINGS.statements, SETTINGS.folder] }, (await pc.downloads())[0]);
+    expect(s.get().trouble).toEqual(['The folder D:\\Gone isn’t there right now.']);
+    expect(s.get().news!.fresh).toBe(december);
+    expect(new Set(opened).size).toBe(opened.length);
+  });
+});
+
+describe('the spreadsheet copy', () => {
+  const NAME = 'Finance spreadsheet.xlsx';
+
+  it('is made when you leave the tool, and again only after a change', async () => {
+    const { pc, s } = await begun();
+    const write = vi.spyOn(pc, 'writeSpreadsheet');
+    await s.finish();
+    expect([...pc.spreadsheets.keys()]).toEqual([NAME]);
+    expect(madeFrom(pc.spreadsheets.get(NAME)!)).toBe(pc.saved!.stamp);
+    expect(s.get().copy).toEqual({ name: NAME, at: expect.any(Number), why: null });
+    await s.finish();
+    expect(write).toHaveBeenCalledTimes(1);
+    pc.spreadsheets.clear();
+    await s.checkCopy();
+    expect(write).toHaveBeenCalledTimes(2);
+    s.add();
+    await s.finish();
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(openWorkbook(pc.spreadsheets.get(NAME)!).sheet('Bank rows')!.lastRow).toBe(s.get().book.rows.length + 1);
+    // Another PC finds that it is up to date.
+    const other = new Session(pc);
+    await other.start();
+    await other.finish();
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(other.get().copy.at).not.toBeNull();
+  });
+
+  it('never replaces one that was changed in another program', async () => {
+    const { pc, s } = await begun();
+    const mine = makeXlsx([{ name: 'Mine', rows: [] }], { program: 'LibreOffice', from: '' });
+    pc.spreadsheets.set(NAME, mine);
+    await s.finish();
+    expect(pc.spreadsheets.get(NAME)).toBe(mine);
+    expect([...pc.spreadsheets.keys()]).toEqual([NAME, 'Finance spreadsheet 2.xlsx']);
+    expect(s.get().copy.name).toBe('Finance spreadsheet 2.xlsx');
+  });
+
+  it('says why it couldn’t be saved, and tries again next time', async () => {
+    const { pc, s } = await begun();
+    const write = pc.writeSpreadsheet;
+    pc.writeSpreadsheet = async () => Promise.reject(new Error('It is open in another program.'));
+    await s.finish();
+    expect(s.get().copy).toEqual({ name: NAME, at: null, why: 'It is open in another program.' });
+    // The master file is safe, so this isn't worth an alarm.
+    expect(s.get()).toMatchObject({ save: { is: 'saved' }, toast: null });
+    pc.writeSpreadsheet = write;
+    await s.finish();
+    expect(s.get().copy.why).toBeNull();
+  });
+
+  it('isn’t made from something that couldn’t be saved', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    pc.saved = { text: pc.saved!.text, stamp: 'theirs' };
+    await s.finish();
+    expect(s.get().save.is).toBe('elsewhere');
+    expect(pc.spreadsheets.size).toBe(0);
+  });
+});
+
+describe('saving', () => {
+  it('waits a moment, then saves once', async () => {
+    const { pc, s } = await begun();
+    const stamp = pc.saved!.stamp;
+    s.add();
+    s.choose(waiting(s.get().book)[0].id, 'Gifts');
+    expect(s.get().save.is).toBe('waiting');
+    expect(pc.saved!.stamp).toBe(stamp);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.get().save.is).toBe('saved');
+    expect(Number(pc.saved!.stamp)).toBe(Number(stamp) + 1);
+  });
+
+  it('never saves over a change from another PC by itself', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    const theirs = { text: pc.saved!.text, stamp: 'theirs' };
+    pc.saved = theirs;
+    await s.finish();
+    expect(s.get().save.is).toBe('elsewhere');
+    expect(pc.saved).toBe(theirs);
+    // Keep mine:
+    await s.save(true);
+    expect(s.get().save.is).toBe('saved');
+    expect(pc.saved.stamp).not.toBe('theirs');
+  });
+
+  it('can open the other version instead', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    pc.saved = { text: pc.saved!.text, stamp: 'theirs' };
+    await s.finish();
+    const mine = s.get().book.rows.length;
+    await s.takeTheirs();
+    expect(s.get()).toMatchObject({ save: { is: 'saved' }, past: [] });
+    expect(s.get().book.rows.every((r) => r.sheetRow)).toBe(true);
+    // Mine isn't lost: it's in the backups folder.
+    expect(pc.aside.map((text) => readBook(text).rows.length)).toEqual([mine]);
+  });
+
+  it('opens a newer version by itself when there is nothing to lose', async () => {
+    const { pc, s } = await begun();
+    const other = new Session(pc);
+    await other.start();
+    other.add();
+    await other.finish();
+    await s.refresh();
+    expect(s.get().book.rows).toHaveLength(other.get().book.rows.length);
+    expect(pc.aside).toEqual([]);
+    expect(s.get().toast!.text).toMatch(/newest version/);
+  });
+
+  it('says why it couldn’t save, and tries again', async () => {
+    const { pc, s } = await begun();
+    const write = pc.writeBook;
+    pc.writeBook = async () => Promise.reject(new Error('The disk is full.'));
+    s.add();
+    await s.finish();
+    expect(s.get().save).toEqual({ is: 'failed', why: 'The disk is full.' });
+    pc.writeBook = write;
+    await s.save();
+    expect(s.get().save.is).toBe('saved');
+  });
+});

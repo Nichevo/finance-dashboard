@@ -8,6 +8,9 @@ in a private Google Sheet and are read directly by each device after Google sign
 See [SECURITY.md](SECURITY.md) for the rules that keep personal data out of this repo,
 and [docs/setup.md](docs/setup.md) to set up Google, hosting and install the app.
 
+`desktop/` holds a second app, the **Finance Tool** for Windows: bank statements and monthly totals, kept in
+your own file. It has its own [README](desktop/README.md).
+
 ## How it fits together
 
 - The sheet has an **AppConfig** tab that lists which columns the app reads, found by

@@ -1,0 +1,229 @@
+//! The window around the screens. It finds, reads and saves files for them, and shows the dialogs that ask for
+//! a file or a folder. It never goes online.
+//!
+//! Every command here has its other half in `src/files/tauri.ts`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod copies;
+mod files;
+mod master;
+mod settings;
+
+use std::{
+    collections::HashSet,
+    env,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use chrono::Local;
+use files::{FileInfo, FoundFolder};
+use master::SavedBook;
+use settings::{Settings, SettingsFile};
+use tauri::{
+    AppHandle, Manager, State, WebviewWindow,
+    ipc::{InvokeBody, Request, Response},
+};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+
+/// Looking through a big Dropbox folder stops after this long, with what it has by then.
+const SEARCH_TIME: Duration = Duration::from_secs(15);
+
+type Answer<T> = Result<T, String>;
+
+/// The files that the screens may read: the ones that were listed for them, and the ones you chose.
+#[derive(Default)]
+struct Offered(Mutex<HashSet<String>>);
+
+impl Offered {
+    fn add(&self, files: &[FileInfo]) {
+        self.0
+            .lock()
+            .unwrap()
+            .extend(files.iter().map(|f| f.path.clone()));
+    }
+}
+
+fn settings_file(app: &AppHandle) -> Answer<SettingsFile> {
+    app.path()
+        .app_config_dir()
+        .map(|dir| SettingsFile::in_folder(&dir))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn settings(app: AppHandle) -> Answer<Option<Settings>> {
+    Ok(settings_file(&app)?.settings())
+}
+
+#[tauri::command(async)]
+fn save_settings(app: AppHandle, settings: Settings) -> Answer<()> {
+    settings_file(&app)?.save(settings)
+}
+
+#[tauri::command(async)]
+fn dropbox() -> Option<String> {
+    ["APPDATA", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|place| {
+            std::fs::read_to_string(Path::new(&env::var_os(place)?).join("Dropbox/info.json")).ok()
+        })
+        .find_map(|info| files::dropbox_folder(&info))
+        .filter(|folder| folder.is_dir())
+        .map(text)
+}
+
+#[tauri::command(async)]
+fn find_statements(under: PathBuf) -> Vec<FoundFolder> {
+    files::find_statement_folders(&under, Instant::now() + SEARCH_TIME)
+}
+
+#[tauri::command(async)]
+fn statement_files(folder: PathBuf, offered: State<Offered>) -> Answer<Vec<FileInfo>> {
+    let found = files::statement_files(&folder)?;
+    offered.add(&found);
+    Ok(found)
+}
+
+#[tauri::command(async)]
+fn downloads(app: AppHandle, offered: State<Offered>) -> Answer<Vec<FileInfo>> {
+    let mut folders: Vec<PathBuf> = app.path().download_dir().into_iter().collect();
+    folders.extend(settings_file(&app)?.sheets());
+    let found = files::spreadsheets(&folders);
+    offered.add(&found);
+    Ok(found)
+}
+
+#[tauri::command(async)]
+fn read_file(path: String, offered: State<Offered>) -> Answer<Response> {
+    if !offered.0.lock().unwrap().contains(&path) {
+        return Err(format!("{path} wasn’t chosen."));
+    }
+    files::read(Path::new(&path)).map(Response::new)
+}
+
+fn text(path: PathBuf) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn chosen(path: Option<FilePath>) -> Option<PathBuf> {
+    path?.into_path().ok()
+}
+
+/// A dialog in front of the window, which waits for it.
+fn dialog(window: &WebviewWindow, title: String) -> FileDialogBuilder<tauri::Wry> {
+    window.dialog().file().set_title(title).set_parent(window)
+}
+
+#[tauri::command(async)]
+fn choose_folder(window: WebviewWindow, title: String, start: Option<PathBuf>) -> Option<String> {
+    let mut ask = dialog(&window, title);
+    if let Some(start) = start.filter(|s| s.is_dir()) {
+        ask = ask.set_directory(start);
+    }
+    chosen(ask.blocking_pick_folder()).map(text)
+}
+
+#[tauri::command(async)]
+fn choose_file(
+    app: AppHandle,
+    window: WebviewWindow,
+    title: String,
+    kind: &str,
+    offered: State<Offered>,
+) -> Answer<Option<FileInfo>> {
+    let sheet = kind == "spreadsheet";
+    let ask = dialog(&window, title);
+    let ask = if sheet {
+        ask.add_filter("Spreadsheet", &["xlsx"])
+    } else {
+        ask.add_filter("Bank statement", &["csv", "zip"])
+    };
+    let Some(path) = chosen(ask.blocking_pick_file()) else {
+        return Ok(None);
+    };
+    let file = files::info(&path)
+        .map_err(|e| format!("That file couldn’t be opened: {}", files::reason(&e)))?;
+    offered.add(std::slice::from_ref(&file));
+    if sheet && let Some(folder) = path.parent() {
+        // The browser may save downloads somewhere else, so the tool looks here too from now on.
+        settings_file(&app)?.remember_sheets(folder)?;
+    }
+    Ok(Some(file))
+}
+
+#[tauri::command(async)]
+fn read_book(folder: PathBuf) -> Answer<Option<SavedBook>> {
+    master::read(&folder)
+}
+
+#[tauri::command(async)]
+fn book_stamp(folder: PathBuf) -> Answer<Option<String>> {
+    master::stamp(&folder)
+}
+
+#[tauri::command(async)]
+fn write_book(folder: PathBuf, text: &str, was: Option<&str>) -> Answer<String> {
+    master::write(&folder, text, was, Local::now().naive_local())
+}
+
+#[tauri::command(async)]
+fn set_aside(folder: PathBuf, text: &str) -> Answer<()> {
+    master::set_aside(&folder, text, Local::now().naive_local())
+}
+
+/// The copies are always next to the master file.
+fn copies_folder(app: &AppHandle) -> Answer<PathBuf> {
+    settings_file(app)?
+        .settings()
+        .map(|s| s.folder.into())
+        .ok_or_else(|| "No folder was chosen yet.".into())
+}
+
+#[tauri::command(async)]
+fn read_spreadsheet(app: AppHandle, name: &str) -> Answer<Response> {
+    copies::read(&copies_folder(&app)?, name).map(Response::new)
+}
+
+/// The file itself is the whole message, so its name comes in a header.
+#[tauri::command(async)]
+fn write_spreadsheet(app: AppHandle, request: Request<'_>) -> Answer<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The spreadsheet didn’t arrive as a file.".into());
+    };
+    let name = request.headers().get("name").and_then(|n| n.to_str().ok());
+    copies::write(&copies_folder(&app)?, name.unwrap_or_default(), bytes)
+}
+
+fn main() {
+    tauri::Builder::default()
+        // A second start brings the window forward, so that two of them never save over each other.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _folder| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Offered::default())
+        .invoke_handler(tauri::generate_handler![
+            settings,
+            save_settings,
+            dropbox,
+            find_statements,
+            statement_files,
+            downloads,
+            read_file,
+            choose_folder,
+            choose_file,
+            read_book,
+            book_stamp,
+            write_book,
+            set_aside,
+            read_spreadsheet,
+            write_spreadsheet
+        ])
+        .run(tauri::generate_context!())
+        .expect("the window couldn’t be opened");
+}

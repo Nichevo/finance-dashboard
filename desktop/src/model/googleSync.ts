@@ -1,0 +1,177 @@
+/**
+ * Keeps the tool and the Google sheet in step while the sheet is still the
+ * master: loading a fresh copy of it, and "Copy for Google", which writes rows
+ * that can be pasted straight under the ones that are there.
+ */
+import { weekStart } from './dates';
+import { memoOf, rowMonth, type Book, type SheetBlock, type Txn } from './book';
+import type { GoogleCopy } from './googleCopy';
+import type { Kind } from './statements';
+import { catKey } from './text';
+import { nextNzd, rateKey, type WiseRates } from './wise';
+import { colLetters } from './xlsx';
+
+export interface Merged {
+  book: Book;
+  /** Rows the sheet had and the tool didn't. */
+  added: number;
+  /** Rows whose category or month was changed in the sheet since. The sheet's version is kept. */
+  changed: { row: Txn; was: string }[];
+  /** Rows the tool thought were in the sheet, but this copy doesn't have. */
+  gone: number;
+}
+
+/** Loads a copy of the sheet into the book. Where they differ, the sheet wins, because it is the master. */
+export function mergeGoogle(book: Book, copy: GoogleCopy, file: string, now: string): Merged {
+  const mine = new Map(book.rows.map((r) => [r.id, r]));
+  const changed: Merged['changed'] = [];
+  let added = 0;
+  const rows = copy.rows.map((g) => {
+    const m = mine.get(g.id);
+    if (!m) {
+      added++;
+      return g;
+    }
+    mine.delete(g.id);
+    const same = m.category !== undefined && catKey(m.category) === catKey(g.category ?? '') && rowMonth(m) === rowMonth(g);
+    if (!same && m.category !== undefined) changed.push({ row: g, was: m.category });
+    // The statement file's own text is better than what the sheet made of it.
+    const { month: _month, ...rest } = m;
+    const kept: Txn = { ...rest, category: g.category, by: same ? m.by : 'google', sheetRow: g.sheetRow, nzd: g.nzd ?? m.nzd };
+    if (g.month) kept.month = g.month;
+    return kept;
+  });
+  let gone = 0;
+  let rates = copy.rates;
+  const own = [...mine.values()].map((r) => {
+    const { sheetRow, ...rest } = r;
+    if (sheetRow) gone++;
+    if (r.kind !== 'wise') return rest as Txn;
+    const next = nextNzd(rates, r.raw, r.amount, r.currency);
+    rates = next.rates;
+    return { ...rest, nzd: next.nzd } as Txn;
+  });
+  return {
+    book: {
+      ...book,
+      rows: [...rows, ...own],
+      memoRules: copy.memoRules.length ? copy.memoRules : book.memoRules,
+      rates,
+      google: { tab: copy.tab, blocks: copy.blocks, doubles: copy.doubles, rates: copy.rates, loaded: now, file },
+      forecast: { ...book.forecast, ...copy.forecast },
+      ...(copy.plan.length ? { plan: copy.plan, extra: copy.extra, typed: copy.typed } : {}),
+    },
+    added,
+    changed,
+    gone,
+  };
+}
+
+/** Rows that have a category and aren't in the Google sheet yet. */
+export const readyForGoogle = (book: Book, kind: Kind) => book.rows.filter((r) => r.kind === kind && !r.sheetRow && r.category !== undefined);
+
+/** Rows that can't go to Google yet because they have no category. */
+export const waiting = (book: Book, kind?: Kind) => book.rows.filter((r) => r.category === undefined && (!kind || r.kind === kind));
+
+const DATES: Record<Kind, number[]> = { card: [0, 1], account: [0], wise: [1, 2] };
+const NUMBERS: Record<Kind, number[]> = { card: [2, 4, 6], account: [1, 3, 6], wise: [3, 7, 10, 19, 20] };
+
+/** A cell to paste. Text that Google would take for a formula gets an apostrophe in front, which Google hides. */
+function clean(s: string, kind: Kind, i: number): string {
+  const t = s.replace(/[\t\r\n]+/g, ' ');
+  if (DATES[kind].includes(i)) {
+    // Year first, so that no country setting can swap the day and the month.
+    const m = t.match(/^(\d{2})-(\d{2})-(\d{4})(.*)$/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]}` : t;
+  }
+  return !NUMBERS[kind].includes(i) && /^[=+\-@"']/.test(t) ? `'${t}` : t;
+}
+
+const day = (iso: string) => iso.replace(/-/g, '/');
+const plain = (n: number) => String(Math.round(n * 1e6) / 1e6);
+
+/** How many rows can be pasted from this row down before they cover something else in the sheet. */
+export const roomAt = (block: SheetBlock, start: number) => (block.below && block.below >= start ? block.below - start : Infinity);
+
+export interface Paste {
+  /** The cell to click before pasting, such as "B5595". */
+  cell: string;
+  rows: number;
+  /** Tab-separated text for the clipboard. */
+  text: string;
+}
+
+/**
+ * The rows that aren't in the sheet yet, in the sheet's own column order. They
+ * are plain values, so nothing depends on where they are pasted, except the
+ * running balance: that column stays a formula, because it changes with every
+ * row added below it.
+ */
+export function copyForGoogle(book: Book, kind: Kind, startRow?: number): Paste | null {
+  const block = book.google?.blocks[kind];
+  if (!block) return null;
+  const rows = readyForGoogle(book, kind);
+  const start = startRow ?? block.nextRow;
+  const memos = new Map(book.memoRules.map((m) => [catKey(m.memo), m.category]));
+  let rates: WiseRates = book.google!.rates;
+  const lines = rows.map((r, n) => {
+    if (kind === 'wise') rates = nextNzd(rates, r.raw, r.amount, r.currency).rates;
+    return block.roles.map((role, c) => cellFor(role, c, r, block, start + n, rates, memos)).join('\t');
+  });
+  return { cell: `${colLetters(block.first)}${start}`, rows: rows.length, text: lines.join('\n') };
+}
+
+function cellFor(role: SheetBlock['roles'][number], c: number, r: Txn, block: SheetBlock, row: number, rates: WiseRates, memos: Map<string, string>): string {
+  if (role.startsWith('raw:')) return clean(r.raw[Number(role.slice(4))] ?? '', r.kind, Number(role.slice(4)));
+  if (role.startsWith('rate:')) {
+    const rate = rates.rate[role.slice(5)];
+    return rate ? String(rate) : '';
+  }
+  const month = rowMonth(r);
+  switch (role) {
+    case 'category':
+      return clean(r.category ?? '', r.kind, -1);
+    case 'month':
+      return `${day(month)}/01`;
+    case 'year':
+      return month.slice(0, 4);
+    case 'week':
+      return day(weekStart(r.date));
+    case 'details':
+      return memos.get(catKey(memoOf(r))) ?? '';
+    case 'nzd':
+      return r.category ? plain(r.nzd ?? 0) : '0';
+    case 'rateKey':
+      return rateKey(r.raw);
+    case 'balance': {
+      const amount = colLetters(block.first + block.roles.indexOf('raw:6'));
+      return `=${colLetters(block.first + c)}${row + 1}${r.kind === 'card' ? '+' : '-'}${amount}${row}`;
+    }
+    default:
+      return '';
+  }
+}
+
+/** Remembers that the rows are in the sheet now, starting at this row. */
+export function markPasted(book: Book, kind: Kind, startRow?: number): Book {
+  const block = book.google?.blocks[kind];
+  if (!block) return book;
+  const start = startRow ?? block.nextRow;
+  const ids = new Map(readyForGoogle(book, kind).map((r, i) => [r.id, start + i]));
+  let rates = book.google!.rates;
+  const rows = book.rows.map((r) => {
+    const at = ids.get(r.id);
+    if (!at) return r;
+    if (kind === 'wise') rates = nextNzd(rates, r.raw, r.amount, r.currency).rates;
+    return { ...r, sheetRow: at };
+  });
+  return { ...book, rows, google: { ...book.google!, rates, blocks: { ...book.google!.blocks, [kind]: { ...block, nextRow: start + ids.size } } } };
+}
+
+/** The month most of the rows that aren't in the sheet are in, or the newest month when they all are. */
+export function workingMonth(book: Book): string {
+  const n = new Map<string, number>();
+  for (const r of book.rows) if (!r.sheetRow) n.set(rowMonth(r), (n.get(rowMonth(r)) ?? 0) + 1);
+  const most = [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0]?.[0];
+  return most ?? book.rows.reduce((m, r) => (rowMonth(r) > m ? rowMonth(r) : m), '');
+}
