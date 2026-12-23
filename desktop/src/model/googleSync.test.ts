@@ -3,7 +3,7 @@ import { googleCopy, statementFolder } from '../sample/files';
 import { fakeRows } from '../sample/world';
 import { addStatement, emptyBook, makeTxn, type Book, type Txn } from './book';
 import { readGoogleCopy } from './googleCopy';
-import { copyForGoogle, markPasted, mergeGoogle, readyForGoogle, waiting, workingMonth } from './googleSync';
+import { copyForGoogle, markPasted, mergeGoogle, readyForGoogle, roomAt, waiting, workingMonth } from './googleSync';
 import { KINDS, readFile } from './statements';
 import { colNumber, openWorkbook, type Grid, type Workbook } from './xlsx';
 
@@ -116,6 +116,15 @@ describe('copy for Google', () => {
     }
     // Rows that were marked as pasted are where the tool said they'd be.
     expect(new Map(copy.rows.map((r) => [r.id, r.sheetRow]))).toEqual(new Map(m.book.rows.map((r) => [r.id, r.sheetRow])));
+  });
+
+  it('knows how many rows fit when there is something else further down', () => {
+    const { card, account } = readGoogleCopy(open()).blocks;
+    const { nextRow } = account!;
+    expect(account!.below).toBe(nextRow + 100);
+    expect([nextRow, nextRow + 100, nextRow + 101].map((start) => roomAt(account!, start))).toEqual([100, 0, Infinity]);
+    // It is in the main bank's columns, so the card rows next to it have all the room they want.
+    expect(roomAt(card!, card!.nextRow)).toBe(Infinity);
   });
 
   it('keeps text that looks like a formula as text', () => {

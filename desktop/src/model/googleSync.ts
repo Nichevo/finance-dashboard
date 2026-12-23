@@ -90,6 +90,9 @@ function clean(s: string, kind: Kind, i: number): string {
 const day = (iso: string) => iso.replace(/-/g, '/');
 const plain = (n: number) => String(Math.round(n * 1e6) / 1e6);
 
+/** How many rows can be pasted from this row down before they cover something else in the sheet. */
+export const roomAt = (block: SheetBlock, start: number) => (block.below && block.below >= start ? block.below - start : Infinity);
+
 export interface Paste {
   /** The cell to click before pasting, such as "B5595". */
   cell: string;

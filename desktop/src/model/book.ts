@@ -50,6 +50,8 @@ export interface SheetBlock {
   roles: Role[];
   /** The first empty row below the table. */
   nextRow: number;
+  /** The first row further down that has something else in these columns. Not set when there is nothing. */
+  below?: number;
 }
 
 /** A transaction the Google sheet has twice. */

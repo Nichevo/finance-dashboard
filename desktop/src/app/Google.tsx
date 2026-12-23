@@ -3,7 +3,7 @@ import type { FileInfo } from '../files/computer';
 import type { Book } from '../model/book';
 import type { Difference } from '../model/compare';
 import { dayLabel, monthLabel } from '../model/dates';
-import { readyForGoogle, waiting } from '../model/googleSync';
+import { readyForGoogle, roomAt, waiting } from '../model/googleSync';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { colLetters } from '../model/xlsx';
 import { categoryLabel } from './categories';
@@ -23,6 +23,7 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
   if (!block) return null;
   const start = /^\d+$/.test(row) && Number(row) > 1 ? Number(row) : block.nextRow;
   const cell = `${colLetters(block.first)}${start}`;
+  const room = roomAt(block, start);
   const copy = async () => {
     if (await session.copyRows(kind, start)) setCopied(start);
   };
@@ -41,6 +42,14 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
               <span aria-hidden="true">!</span>
               <span>
                 {plural(left, 'more row')} {left === 1 ? 'needs' : 'need'} a category first, so that the rows stay in order.
+              </span>
+            </p>
+          )}
+          {ready > room && (
+            <p className="mark warn">
+              <span aria-hidden="true">!</span>
+              <span>
+                Row {block.below} has something else in it, so there’s only room for {plural(room, 'row')}. Move it further down in the sheet first.
               </span>
             </p>
           )}

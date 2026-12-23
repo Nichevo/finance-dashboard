@@ -161,6 +161,16 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
       put(i + 1, MEMO_TABLE, memo);
       put(i + 1, MEMO_TABLE + 1, category);
     });
+    // A small table by year, further down in the main bank's columns.
+    const last = tables.account.length + 1;
+    const range = (c: number) => `$${colLetters(c)}$2:$${colLetters(c)}$${last}`;
+    put(last + 101, AT.account + 1, 'In and out');
+    [...new Set(tables.account.map((r) => r.date.slice(0, 4)))].forEach((year, i) => {
+      const row = last + 102 + i;
+      const sum = tables.account.reduce((n, r) => (r.date.startsWith(year) ? n + Number(r.raw[6]) : n), 0);
+      put(row, AT.account, Number(year));
+      put(row, AT.account + 1, sum, `SUMIF(${range(AT.account + 12)},${colLetters(AT.account)}${row},${range(AT.account + 6)})`);
+    });
   };
 
   const plan = (put: Put) => {

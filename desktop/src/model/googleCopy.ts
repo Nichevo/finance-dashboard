@@ -145,6 +145,14 @@ export function readGoogleCopy(wb: Workbook): GoogleCopy {
   return out;
 }
 
+/** The first row from here down with anything in these columns, or 0. */
+function nextFilled(grid: Grid, from: number, first: number, last: number): number {
+  for (let r = from; r <= grid.lastRow; r++) {
+    for (let c = first; c <= last; c++) if (grid.text(r, c) !== '' || grid.formula(r, c)) return r;
+  }
+  return 0;
+}
+
 function readBlock(grid: Grid, b: FoundBlock, out: GoogleCopy) {
   const { kind, file, first, last, lastRow, headerRow } = b;
   const width = COLUMNS[kind].length;
@@ -161,6 +169,8 @@ function readBlock(grid: Grid, b: FoundBlock, out: GoogleCopy) {
     if (roles[roles.length - 1] === 'details') readMemoTable(grid, f, out);
   }
   out.blocks[kind] = { first, roles, nextRow: lastRow + 1 };
+  const below = nextFilled(grid, lastRow + 1, first, last);
+  if (below) out.blocks[kind].below = below;
   const colOf = (role: Role) => (roles.includes(role) ? first + roles.indexOf(role) : 0);
   const category = colOf('category');
   const month = colOf('month');
