@@ -706,9 +706,23 @@ select {
   border-color: var(--bad);
 }
 .cell-bar .says {
+  display: flex;
   flex: 1 1 200px;
+  flex-direction: column;
   min-width: 0;
   line-height: 1.3;
+}
+.cell-bar .cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cell-bar small strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.cell-bar small strong.bad {
+  color: var(--bad);
 }
 .cell-bar .ways {
   display: flex;
@@ -718,17 +732,6 @@ select {
 .cell-bar .ways button {
   padding: 4px 10px;
   font-size: 13px;
-}
-.cell-bar .sums {
-  flex: none;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.cell-bar .sums strong {
-  color: var(--text);
-}
-.cell-bar .sums strong.bad {
-  color: var(--bad);
 }
 
 .sheet {
@@ -1367,11 +1370,19 @@ dialog::backdrop {
 .toast.bad {
   background: #7f1d1d;
 }
-/* The bottom of the planning table has its totals. */
+/* The planning table fills its side of the window, so there a message goes below the menu. */
 .app:has(.planning) .toast {
-  top: 12px;
-  bottom: auto;
-  left: 340px;
+  bottom: 116px;
+  left: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 4px;
+  width: 175px;
+  padding: 10px 8px 8px 12px;
+}
+.app:has(.planning) .toast > span {
+  flex: 1 0 100%;
+  overflow-wrap: anywhere;
 }
 .toast button {
   border-color: transparent;
@@ -1391,6 +1402,46 @@ dialog::backdrop {
   }
   .month-panel {
     position: static;
+  }
+}
+/* In a narrower window, such as half a screen, the ways to fill a cell go below it. The room for them
+   stays, so that the table doesn't jump from one cell to the next. */
+@media (max-width: 1340px) {
+  .cell-bar {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    min-height: 86px;
+  }
+  .cell-bar .says {
+    flex-basis: calc(100% - 370px);
+  }
+  .cell-bar .where + .says {
+    flex-basis: calc(100% - 170px);
+  }
+}
+@media (max-width: 1240px) {
+  .planning .screen-head {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .planning .screen-head h1 {
+    flex: 1 0 calc(100% - 140px);
+  }
+  .planning .screen-head .actions {
+    display: contents;
+  }
+  .planning .screen-head .actions > * {
+    order: 2;
+  }
+  .planning .screen-head .actions > :last-child {
+    order: 1;
+  }
+  .planning .zoom button {
+    padding: 4px 8px;
+  }
+  .planning .ticks {
+    gap: 10px;
+    margin: 0 0 0 4px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

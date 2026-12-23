@@ -60,6 +60,7 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
     onDone();
   };
   const left = row.is === 'month' ? book.plan.find((c) => c.holds === 'total' && c.takes && c.adds?.some((k) => book.plan.find((x) => x.key === k)?.income)) : undefined;
+  const leftOver = left ? (figures.at(row.when, left.key) ?? 0) : 0;
   const sum = picked.reduce((a, b) => a + b, 0);
   return (
     <div className="card cell-bar">
@@ -89,7 +90,20 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
           <span className="bad">{help}</span>
         ) : (
           <>
-            {v !== undefined && <strong className="amount">{money(v)}</strong>} <span className="muted">{says()}</span>
+            <span className="cut" title={says()}>
+              {v !== undefined && <strong className="amount">{money(v)}</strong>} <span className="muted">{says()}</span>
+            </span>
+            <small className="cut muted">
+              {picked.length > 1 ? (
+                `Sum ${money(sum)} · Average ${money(sum / picked.length)} · ${picked.length} cells`
+              ) : row.is === 'year' && text !== null ? (
+                'Type another total to spread it over the months ahead'
+              ) : left && left.key !== column.key ? (
+                <>
+                  {left.name} this month: <strong className={leftOver < 0 ? 'bad' : undefined}>{dollars(leftOver)}</strong>
+                </>
+              ) : null}
+            </small>
           </>
         )}
       </span>
@@ -98,7 +112,6 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
           Show the rows
         </button>
       )}
-      {row.is === 'year' && text !== null && !bad && <small className="muted">Type another total to spread it over the months ahead</small>}
       {ahead && text !== null && !column.words && (
         <span className="ways">
           <button onClick={() => send('=last year')}>Same as last year</button>
@@ -110,19 +123,6 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
           )}
         </span>
       )}
-      <span className="sums muted">
-        {picked.length > 1 ? (
-          <>
-            Sum {money(sum)} · Average {money(sum / picked.length)} · {picked.length} cells
-          </>
-        ) : (
-          left && left.key !== column.key && (
-            <>
-              {left.name} this month: <strong className={(figures.at(row.when, left.key) ?? 0) < 0 ? 'bad' : undefined}>{dollars(figures.at(row.when, left.key) ?? 0)}</strong>
-            </>
-          )
-        )}
-      </span>
     </div>
   );
 }

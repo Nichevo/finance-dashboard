@@ -91,10 +91,13 @@ async function close(app: ChildProcess) {
   await until('the window closes', () => app.exitCode !== null);
 }
 
+/** Takes a picture of the screen, and makes sure that it fits: this window is smaller than most. */
 async function picture(page: Page, name: string) {
   const jpeg = await page.screenshot({ path: join(pictures, `${name}.jpg`), type: 'jpeg', quality: 60 });
   // Also in the log, for whoever can't download the pictures from GitHub.
   console.log(`::group::Picture: ${name}\n${jpeg.toString('base64')}\n::endgroup::`);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (over > 0) throw new Error(`In picture "${name}", something sticks out of the window by ${over} pixels.`);
 }
 
 /** The cell of the planning table in this row and column. */
