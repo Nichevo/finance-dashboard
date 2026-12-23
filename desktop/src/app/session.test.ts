@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demoComputer, type DemoComputer } from '../files/demo';
+import { readBook } from '../model/book';
 import { readyForGoogle, waiting } from '../model/googleSync';
 import { fakeRows } from '../sample/world';
 import { Session } from './session';
@@ -118,6 +119,25 @@ describe('a month’s work', () => {
     expect(s.get().trouble).toEqual([expect.stringMatching(/^Export\d+\.csv: it is open in another program$/)]);
     expect(s.get().news!.tables.map((t) => t.kind)).toEqual(['card', 'account', 'wise']);
   });
+
+  it('keeps going when one folder isn’t there, and reads a file in two of them once', async () => {
+    const pc = demoComputer();
+    const { statementFiles, read } = pc;
+    const opened: string[] = [];
+    pc.statementFiles = async (folder) => {
+      if (folder === 'D:\\Gone') throw new Error('The folder D:\\Gone isn’t there right now.');
+      return statementFiles(SETTINGS.statements[0]);
+    };
+    pc.read = async (path) => {
+      opened.push(path);
+      return read(path);
+    };
+    const s = new Session(pc);
+    await s.begin({ ...SETTINGS, statements: ['D:\\Gone', ...SETTINGS.statements, SETTINGS.folder] }, (await pc.downloads())[0]);
+    expect(s.get().trouble).toEqual(['The folder D:\\Gone isn’t there right now.']);
+    expect(s.get().news!.fresh).toBe(december);
+    expect(new Set(opened).size).toBe(opened.length);
+  });
 });
 
 describe('saving', () => {
@@ -152,9 +172,12 @@ describe('saving', () => {
     s.add();
     pc.saved = { text: pc.saved!.text, stamp: 'theirs' };
     await s.finish();
+    const mine = s.get().book.rows.length;
     await s.takeTheirs();
     expect(s.get()).toMatchObject({ save: { is: 'saved' }, past: [] });
     expect(s.get().book.rows.every((r) => r.sheetRow)).toBe(true);
+    // Mine isn't lost: it's in the backups folder.
+    expect(pc.aside.map((text) => readBook(text).rows.length)).toEqual([mine]);
   });
 
   it('opens a newer version by itself when there is nothing to lose', async () => {
@@ -165,6 +188,7 @@ describe('saving', () => {
     await other.finish();
     await s.refresh();
     expect(s.get().book.rows).toHaveLength(other.get().book.rows.length);
+    expect(pc.aside).toEqual([]);
     expect(s.get().toast!.text).toMatch(/newest version/);
   });
 

@@ -37,9 +37,9 @@ export interface Computer {
   dropbox(): Promise<string | null>;
   /** Folders inside this one, or itself, with files that look like statements. */
   findStatements(under: string): Promise<FoundFolder[]>;
-  /** The files in these folders that could be statements. */
-  statementFiles(folders: string[]): Promise<FileInfo[]>;
-  /** Spreadsheets in the Downloads folder, newest first. */
+  /** The files in this folder that could be statements, oldest first. */
+  statementFiles(folder: string): Promise<FileInfo[]>;
+  /** Spreadsheets in the Downloads folder, and where one was last chosen, newest first. */
   downloads(): Promise<FileInfo[]>;
   read(path: string): Promise<Uint8Array>;
   /** These ask the person. Null means they closed the window without choosing. */
@@ -54,6 +54,8 @@ export interface Computer {
    * when there was no file, or null to replace whatever is there. If it doesn't fit, this throws ChangedElsewhere.
    */
   writeBook(folder: string, text: string, was: string | null): Promise<string>;
+  /** Keeps a version that was given up, in the backups folder. */
+  setAside(folder: string, text: string): Promise<void>;
   copy(text: string): Promise<void>;
   /** Runs this before the window closes. */
   beforeClose(finish: () => Promise<void>): void;

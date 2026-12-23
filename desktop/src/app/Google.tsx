@@ -1,0 +1,223 @@
+import { useEffect, useState } from 'react';
+import type { FileInfo } from '../files/computer';
+import type { Book } from '../model/book';
+import { dayLabel, monthLabel } from '../model/dates';
+import { readyForGoogle, waiting } from '../model/googleSync';
+import { KINDS, type Kind } from '../model/statements';
+import { colLetters } from '../model/xlsx';
+import { categoryLabel } from './categories';
+import { money, plural, TABLE_NAMES, when } from './format';
+import { Mark } from './parts';
+import type { Session, SheetCheck, State } from './session';
+
+/** One bank table's new rows, and the three steps that take them to the sheet. */
+function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kind; session: Session; toStatements: () => void }) {
+  const block = book.google?.blocks[kind];
+  const [row, setRow] = useState('');
+  const [copied, setCopied] = useState<number | null>(null);
+  const ready = readyForGoogle(book, kind).length;
+  const left = waiting(book, kind).length;
+  // The clipboard is out of date once the rows or the place change.
+  useEffect(() => setCopied(null), [book]);
+  if (!block) return null;
+  const start = /^\d+$/.test(row) && Number(row) > 1 ? Number(row) : block.nextRow;
+  const cell = `${colLetters(block.first)}${start}`;
+  const copy = async () => {
+    if (await session.copyRows(kind, start)) setCopied(start);
+  };
+  return (
+    <section className="card copy-card" aria-label={TABLE_NAMES[kind]}>
+      <h2>{TABLE_NAMES[kind]}</h2>
+      {!ready && !left ? (
+        <Mark ok>Every row is in Google.</Mark>
+      ) : (
+        <>
+          <p>
+            <strong>{plural(ready, 'row')}</strong> ready to copy
+          </p>
+          {left > 0 && (
+            <p className="mark warn">
+              <span aria-hidden="true">!</span>
+              <span>
+                {plural(left, 'more row')} {left === 1 ? 'needs' : 'need'} a category first, so that the rows stay in order.
+              </span>
+            </p>
+          )}
+          <ol className="steps">
+            <li className={copied === null ? 'now' : undefined}>
+              {left > 0 ? (
+                <>
+                  <button className="primary" onClick={toStatements}>
+                    Finish the categories
+                  </button>
+                  {ready > 0 && (
+                    <button className="link small" onClick={() => void copy()}>
+                      Copy these anyway
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button className={copied === null ? 'primary' : ''} onClick={() => void copy()}>
+                  {copied === null ? `Copy ${plural(ready, 'row')}` : 'Copy again'}
+                </button>
+              )}
+            </li>
+            <li className={copied === null ? 'later' : 'now'}>
+              In the <strong>{book.google!.tab}</strong> tab, click cell <strong className="cell">{cell}</strong> and press <kbd>Ctrl</kbd> <kbd>V</kbd>.
+              <label className="small">
+                First empty row
+                <input
+                  className="row-number"
+                  inputMode="numeric"
+                  value={row}
+                  placeholder={String(block.nextRow)}
+                  onChange={(e) => {
+                    setRow(e.target.value.trim());
+                    setCopied(null);
+                  }}
+                />
+              </label>
+            </li>
+            <li className={copied === null ? 'later' : 'now'}>
+              <button
+                className={copied === null ? '' : 'primary'}
+                disabled={copied === null}
+                onClick={() => {
+                  session.pasted(kind, start);
+                  setRow('');
+                }}
+              >
+                They’re in the sheet
+              </button>
+            </li>
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+function CheckResult({ check }: { check: SheetCheck }) {
+  const { months } = check.comparison;
+  const totals = months.reduce((n, m) => n + m.checked, 0);
+  const off = months.flatMap((m) => m.differences);
+  return (
+    <div className="check">
+      <p>
+        {off.length ? (
+          <Mark ok={false}>
+            {plural(off.length, 'monthly total')} of {totals.toLocaleString('en-NZ')} {off.length === 1 ? 'is' : 'are'} different in Google.
+          </Mark>
+        ) : (
+          <Mark ok>
+            All {totals.toLocaleString('en-NZ')} monthly totals are the same as in Google.
+          </Mark>
+        )}
+      </p>
+      {off.length > 0 && (
+        <table className="rows">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th>Category</th>
+              <th className="number">Google</th>
+              <th className="number">This tool</th>
+              <th>Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            {off.map((d) => (
+              <tr key={d.cell}>
+                <td>{monthLabel(d.month)}</td>
+                <td>
+                  {d.name} <small className="muted">cell {d.cell}</small>
+                </td>
+                <td className="number">{money(d.google)}</td>
+                <td className="number">{money(d.tool)}</td>
+                <td>{d.doubledRows ? `Google has ${d.doubledRows.length === 1 ? 'a row' : 'rows'} twice: ${d.doubledRows.join(', ')}` : 'Check the formula in that cell, and the rows behind it.'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {check.doubles.length > 0 && !off.length && <p className="muted">{plural(check.doubles.length, 'row')} in the sheet {check.doubles.length === 1 ? 'is' : 'are'} there twice, but no total counts them twice: {check.doubles.map((d) => d.row).join(', ')}.</p>}
+      {check.gone > 0 && (
+        <p>
+          <Mark ok={false}>{plural(check.gone, 'row')} that you marked as pasted {check.gone === 1 ? 'isn’t' : 'aren’t'} in this copy, so {check.gone === 1 ? 'it is' : 'they are'} ready to copy again.</Mark>
+        </p>
+      )}
+      {check.changed.length > 0 && (
+        <>
+          <p>{plural(check.changed.length, 'row')} had another category in Google. The tool uses Google’s now.</p>
+          <ul className="changes">
+            {check.changed.slice(0, 100).map(({ row, was }) => (
+              <li key={row.id}>
+                {dayLabel(row.date)} {row.date.slice(0, 4)}, {row.who}: {categoryLabel(was)} is now <strong>{categoryLabel(row.category)}</strong>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {check.added > 0 && <p className="muted">{plural(check.added, 'row')} in Google {check.added === 1 ? 'was' : 'were'} new to the tool.</p>}
+    </div>
+  );
+}
+
+export function Google({ state, session, toStatements }: { state: State; session: Session; toStatements: () => void }) {
+  const { book, check, busy } = state;
+  const [newest, setNewest] = useState<FileInfo | null>(null);
+  useEffect(() => {
+    const find = () => session.computer.downloads().then((f) => setNewest(f[0] ?? null), () => setNewest(null));
+    void find();
+    window.addEventListener('focus', find);
+    return () => window.removeEventListener('focus', find);
+  }, [session]);
+  const loaded = book.google ? Date.parse(book.google.loaded) : 0;
+  const isNew = newest && newest.modified > loaded;
+
+  return (
+    <div className="screen google">
+      <header className="screen-head">
+        <h1>Google</h1>
+      </header>
+      <p className="muted">Google Sheets is still your master. New rows go there, and a fresh copy comes back so the two can be compared.</p>
+
+      <h2 className="section">1. Copy the new rows into your sheet</h2>
+      {book.google ? (
+        <div className="table-cards">
+          {KINDS.map((k) => (
+            <CopyCard key={k} book={book} kind={k} session={session} toStatements={toStatements} />
+          ))}
+        </div>
+      ) : (
+        <p>Load a copy of your sheet first, so the tool knows its columns.</p>
+      )}
+
+      <h2 className="section">2. Load a fresh copy and compare</h2>
+      <section className="card">
+        <p>
+          In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.
+          {book.google && <span className="muted"> The copy in use is {book.google.file}, loaded {when(loaded)}.</span>}
+        </p>
+        <div className="actions">
+          {isNew && (
+            <button className="primary" disabled={!!busy} onClick={() => void session.loadSheet(newest)}>
+              Load {newest.name}, saved {when(newest.modified)}
+            </button>
+          )}
+          <button
+            disabled={!!busy}
+            onClick={async () => {
+              const f = await session.computer.chooseFile('Choose a copy of your Google sheet', 'spreadsheet');
+              if (f) await session.loadSheet(f);
+            }}
+          >
+            {isNew ? 'Choose another file' : 'Choose the file'}
+          </button>
+          {busy && <span className="muted">{busy}</span>}
+        </div>
+        {check && <CheckResult check={check} />}
+      </section>
+    </div>
+  );
+}

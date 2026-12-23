@@ -134,7 +134,7 @@ export class Matcher {
     const all = votes(same);
     let pick = all;
     let size = same.length;
-    let how = `Same as ${same.length === 1 ? 'once' : `${same.length} times`} before`;
+    let how = same.length === 1 ? 'Same as last time' : `Same as ${same.length} times before`;
     if (all.length > 1 && t.kind === 'account') {
       const memo = t.note ? same.filter((r) => catKey(r.note) === catKey(t.note)) : [];
       const near = same.filter((r) => Math.sign(r.amount) === Math.sign(t.amount) && Math.abs(r.amount - t.amount) <= 0.15 * Math.abs(t.amount));

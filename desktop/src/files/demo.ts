@@ -11,6 +11,8 @@ export interface DemoComputer extends Computer {
   /** Everything copied to the clipboard, newest last. */
   copied: string[];
   saved: SavedBook | null;
+  /** Versions that were given up. */
+  aside: string[];
 }
 
 export function demoComputer(options: { copyToClipboard?: (text: string) => Promise<void> } = {}): DemoComputer {
@@ -23,13 +25,14 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
   const me: DemoComputer = {
     copied: [],
     saved: null,
+    aside: [],
     settings: async () => settings,
     saveSettings: async (s) => {
       settings = s;
     },
     dropbox: async () => 'C:\\Dropbox',
     findStatements: async () => [{ path: STATEMENTS, files: statements.length, newest: statements[statements.length - 1].modified }],
-    statementFiles: async (folders) => (folders.includes(STATEMENTS) ? statements.map(info) : []),
+    statementFiles: async (folder) => (folder === STATEMENTS ? statements.map(info) : []),
     downloads: async () => [info(sheet)],
     read: async (path) => {
       const f = [...statements, sheet].find((x) => x.path === path);
@@ -44,6 +47,9 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
       if (was !== null && (me.saved?.stamp ?? '') !== was) throw new ChangedElsewhere();
       me.saved = { text, stamp: String(Number(me.saved?.stamp ?? 0) + 1) };
       return me.saved.stamp;
+    },
+    setAside: async (_folder, text) => {
+      me.aside.push(text);
     },
     copy: async (text) => {
       me.copied.push(text);

@@ -1,0 +1,155 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
+import { KINDS } from '../model/statements';
+import { clock } from './format';
+import { Google } from './Google';
+import { Settings } from './Settings';
+import type { Session, State, Toast } from './session';
+import { Statements } from './Statements';
+import { Totals } from './Totals';
+import { Welcome } from './Welcome';
+
+type Screen = 'statements' | 'totals' | 'google' | 'settings';
+
+function SaveStatus({ state, session }: { state: State; session: Session }) {
+  const { save, past } = state;
+  const last = past[past.length - 1];
+  return (
+    <div className="save">
+      <button className="plain undo" disabled={!last} onClick={() => void session.undo()} title={last ? `Undo ${last.label} (Ctrl+Z)` : 'Nothing to undo'}>
+        ↶ Undo
+      </button>
+      <span role="status" className={save.is === 'failed' || save.is === 'elsewhere' ? 'bad' : 'muted'}>
+        {save.is === 'saved' ? (save.at ? `Saved ${clock(save.at)}` : 'Saved') : save.is === 'failed' || save.is === 'elsewhere' ? 'Not saved' : 'Saving…'}
+      </span>
+    </div>
+  );
+}
+
+function SaveProblem({ state, session }: { state: State; session: Session }) {
+  const { save } = state;
+  if (save.is === 'elsewhere') {
+    return (
+      <div className="notice warn" role="alert">
+        <span>
+          <strong>Your master file was changed by another PC.</strong> Nothing here is saved until you choose which one to keep. The other one goes into the backups folder.
+        </span>
+        <button onClick={() => void session.takeTheirs()}>Open the other one</button>
+        <button className="primary" onClick={() => void session.save(true)}>
+          Keep this one
+        </button>
+      </div>
+    );
+  }
+  if (save.is === 'failed') {
+    return (
+      <div className="notice warn" role="alert">
+        <span>
+          <strong>Your last change isn’t saved.</strong> {save.why}
+        </span>
+        <button className="primary" onClick={() => void session.save()}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return null;
+}
+
+function ToastView({ toast, session }: { toast: Toast; session: Session }) {
+  useEffect(() => {
+    const t = setTimeout(() => session.dismiss(toast.id), toast.bad ? 12_000 : 6_000);
+    return () => clearTimeout(t);
+  }, [toast, session]);
+  return (
+    <div className={toast.bad ? 'toast bad' : 'toast'} role={toast.bad ? 'alert' : 'status'}>
+      <span>{toast.text}</span>
+      {toast.undo && <button onClick={() => void session.undo()}>Undo</button>}
+      <button className="plain" aria-label="Close" onClick={() => session.dismiss(toast.id)}>
+        ✕
+      </button>
+    </div>
+  );
+}
+
+export function App({ session }: { session: Session }) {
+  const state = useSyncExternalStore(session.subscribe, session.get);
+  const [screen, setScreen] = useState<Screen>('statements');
+  const [month, setMonth] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onFocus = () => void session.refresh();
+    const onBlur = () => void session.finish();
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      // In a box with something typed in it, Ctrl+Z belongs to the box.
+      const el = document.activeElement;
+      if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value) return;
+      e.preventDefault();
+      void session.undo();
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [session]);
+
+  if (state.phase === 'starting') return <main className="welcome muted">Opening your master file…</main>;
+  if (state.phase === 'first-use') return <Welcome state={state} session={session} />;
+  if (state.phase === 'stuck') {
+    return (
+      <main className="welcome">
+        <h1>Your master file can’t be opened</h1>
+        <div className="notice warn" role="alert">
+          {state.why}
+        </div>
+        <p>
+          It is in <span className="path">{state.settings?.folder}</span>. Nothing was changed.
+        </p>
+        <button className="primary" onClick={() => void session.start()}>
+          Try again
+        </button>
+      </main>
+    );
+  }
+
+  const left = waiting(state.book).length;
+  const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
+  const menu: [Screen, string, number, boolean][] = [
+    ['statements', 'Statements', state.news?.fresh ?? left, true],
+    ['totals', 'Monthly totals', 0, false],
+    ['google', 'Google', ready, false],
+  ];
+  return (
+    <div className="app">
+      <nav className="menu" aria-label="Screens">
+        <p className="brand">Finance Tool</p>
+        {menu.map(([id, label, n, hot]) => (
+          <button key={id} aria-current={screen === id ? 'page' : undefined} onClick={() => setScreen(id)}>
+            {label}
+            {n > 0 && <span className={hot ? 'count hot' : 'count'}>{n.toLocaleString('en-NZ')}</span>}
+          </button>
+        ))}
+        <span className="grow" />
+        <SaveStatus state={state} session={session} />
+        <button aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => setScreen('settings')}>
+          Files and folders
+        </button>
+      </nav>
+      <main>
+        <SaveProblem state={state} session={session} />
+        {screen === 'statements' && (
+          <Statements state={state} session={session} month={month ?? workingMonth(state.book)} setMonth={setMonth} toGoogle={() => setScreen('google')} />
+        )}
+        {screen === 'totals' && <Totals state={state} session={session} />}
+        {screen === 'google' && <Google state={state} session={session} toStatements={() => setScreen('statements')} />}
+        {screen === 'settings' && <Settings state={state} session={session} />}
+      </main>
+      {state.toast && <ToastView key={state.toast.id} toast={state.toast} session={session} />}
+    </div>
+  );
+}

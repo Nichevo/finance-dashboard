@@ -52,9 +52,9 @@ const ONCE: [string, string, string, number][] = [
 ];
 const NEWEST: [string, string, string, number][] = [
   ['HARBOUR DENTAL', 'RIVERTON', 'Health', 160],
-  ['PAPER LANTERN RESTAURANT', 'PORT ALMA', 'Lunches', 74.5],
+  ['PAPER LANTERN KITCHEN', 'PORT ALMA', 'Lunches', 74.5],
   ['TIDEWATER GARDEN CENTRE', 'LAKESIDE', 'House', 58.9],
-  ['PAPER LANTERN RESTAURANT', 'PORT ALMA', 'Lunches', 31],
+  ['PAPER LANTERN KITCHEN', 'PORT ALMA', 'Lunches', 31],
   ['MOSSGROVE GOODS', 'LAKESIDE', 'Gifts', 49.95],
   ['SPARROW & FINCH', 'RIVERTON', 'Gifts', 120],
   ['NORTHGATE PHARMACY', 'RIVERTON', 'Health', 18.4],

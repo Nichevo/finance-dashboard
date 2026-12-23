@@ -69,7 +69,9 @@ function readSheet(book: Book, bytes: Uint8Array, file: string, now: string): { 
   const wb = openWorkbook(bytes);
   const copy = readGoogleCopy(wb);
   const { book: next, ...merged } = mergeGoogle(book, copy, file, now);
-  return { book: next, check: { file, ...merged, doubles: copy.doubles, comparison: compareWithGoogle(next, wb, copy) } };
+  // The first time every row is new, which is nothing to report.
+  const added = book.rows.length ? merged.added : 0;
+  return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(next, wb, copy) } };
 }
 
 export class Session {
@@ -166,12 +168,20 @@ export class Session {
     if (!this.state.settings || this.state.looking) return;
     this.set({ looking: true });
     try {
-      const files = await this.computer.statementFiles(this.state.settings.statements);
+      const trouble: string[] = [];
+      const files = new Map<string, FileInfo>();
+      for (const folder of this.state.settings.statements) {
+        try {
+          // One folder can be inside another, so a file may turn up twice.
+          for (const f of await this.computer.statementFiles(folder)) files.set(f.path, f);
+        } catch (e) {
+          trouble.push(messageOf(e));
+        }
+      }
       const added = new Map(this.state.book.statements.map((s) => [diskName(s.file), Date.parse(s.added)]));
       const oldest = this.now().getTime() - LOOK_BACK;
       const statements: Statement[] = [];
-      const trouble: string[] = [];
-      for (const f of files) {
+      for (const f of files.values()) {
         const key = `${f.path}|${f.modified}`;
         // A file that was saved again after it was added may have more rows in it now.
         if (f.modified < oldest || (added.get(f.name) ?? -1) >= f.modified || this.notStatements.has(key)) continue;
@@ -185,8 +195,6 @@ export class Session {
       }
       this.set({ trouble });
       this.offer(statements);
-    } catch (e) {
-      this.set({ trouble: [messageOf(e)] });
     } finally {
       this.set({ looking: false });
     }
@@ -328,11 +336,13 @@ export class Session {
     if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
   }
 
-  /** Drops the changes since the last save and opens the version that is in the folder now. */
+  /** Opens the version that is in the folder now. Changes here that couldn't be saved go to the backups folder. */
   async takeTheirs() {
     clearTimeout(this.timer);
+    const { settings, save, book } = this.state;
     try {
-      await this.open(this.state.settings!);
+      if (save.is !== 'saved') await this.computer.setAside(settings!.folder, writeBook(book));
+      await this.open(settings!);
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
     }
