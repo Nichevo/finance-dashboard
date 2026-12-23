@@ -1,8 +1,11 @@
+import { when } from './format';
+import { Mark } from './parts';
 import type { Session, State } from './session';
 import { version } from '../../package.json';
 
 /** Where everything is kept, and which folders are searched for statements. */
 export function Settings({ state, session }: { state: State; session: Session }) {
+  const { copy } = state;
   const settings = state.settings!;
   const add = async () => {
     const path = await session.computer.chooseFolder('Choose a folder with bank statements', settings.statements[0] ?? settings.folder);
@@ -17,6 +20,24 @@ export function Settings({ state, session }: { state: State; session: Session })
         <h2>Your master file</h2>
         <p className="path">{settings.folder}\Finance master.json</p>
         <p className="muted">It is saved a second after every change. The version from the start of each day is kept in the backups folder next to it.</p>
+      </section>
+      <section className="card">
+        <h2>Your spreadsheet copy</h2>
+        <p className="path">
+          {settings.folder}\{copy.name}
+        </p>
+        <p className="muted">
+          Everything in here as a normal spreadsheet, with one simple formula for each monthly total. It opens in LibreOffice, Excel and Google Sheets, so you can always carry on without this tool. After a change it is made again when you leave or close the tool. If you
+          change it yourself, it stays as it is and the next copy gets another name.
+        </p>
+        <div className="actions">
+          <button onClick={() => void session.checkCopy()}>Bring it up to date</button>
+          {copy.why ? (
+            <Mark ok={false}>{copy.why} The tool tries again when you leave it.</Mark>
+          ) : (
+            copy.at && <Mark ok>Up to date, checked {when(copy.at)}</Mark>
+          )}
+        </div>
       </section>
       <section className="card">
         <h2>Statement folders</h2>

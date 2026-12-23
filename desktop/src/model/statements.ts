@@ -12,6 +12,8 @@ import { cents, parseDelimited, squash, toAmount } from './text';
 
 export type Kind = 'card' | 'account' | 'wise';
 export const KINDS: Kind[] = ['card', 'account', 'wise'];
+/** What the tool calls them. */
+export const TABLE_NAMES: Record<Kind, string> = { card: 'Visa', account: 'Main bank', wise: 'Wise' };
 
 /** The banks' own column names, in the order the files and the spreadsheet have them. */
 export const COLUMNS: Record<Kind, string[]> = {

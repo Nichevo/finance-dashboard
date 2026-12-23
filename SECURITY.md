@@ -22,6 +22,7 @@ anyone. **It holds code and made-up sample data only.**
 | Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). Only those stores go to Dropbox, never sheet data, the sheet ID or the Google token. |
 | Dropbox app key | Cloudflare Pages environment variable `VITE_DROPBOX_APP_KEY` (optional). No app secret is used (PKCE). |
 | Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it. The tool never goes online: Dropbox does the syncing. |
+| Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows in it. |
 | Finance Tool's folders | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
 

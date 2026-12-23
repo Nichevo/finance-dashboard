@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { addMonths, monthLabel, monthRange, monthShort } from '../model/dates';
-import { addUp, total, unplanned } from '../model/totals';
+import { addUp, figure, unplanned } from '../model/totals';
 import { catKey } from '../model/text';
 import { monthSpan } from '../model/work';
 import { allNames } from './categories';
@@ -30,7 +30,7 @@ export function Totals({ state, session }: { state: State; session: Session }) {
     const totals = addUp(book.rows);
     const isAhead = (m: string) => !!span && m > span.lastWithRows;
     const line = (c: { name: string; income: boolean }): Line => {
-      const figures = months.map((m) => (isAhead(m) ? (book.forecast[m]?.[catKey(c.name)] ?? 0) : total(totals, c, m)));
+      const figures = months.map((m) => (isAhead(m) ? (book.forecast[m]?.[catKey(c.name)] ?? 0) : figure(book, totals, c, m)));
       return { name: c.name, months: figures, sum: figures.reduce((a, b) => a + b, 0) };
     };
     const used = (l: Line) => l.months.some((n) => Math.abs(n) >= 0.005);
@@ -126,7 +126,7 @@ export function Totals({ state, session }: { state: State; session: Session }) {
           </thead>
           {body('Spending', spending, 'All spending')}
           {body('Income', income, income.length > 1 ? 'All income' : undefined)}
-          {body('Not in your Planning tab', others)}
+          {body('Not added up in your Planning tab', others)}
         </table>
       </div>
       {open && <RowsDialog book={book} category={open.category} month={open.month} names={names} onChoose={(id, c) => session.choose(id, c)} onClose={() => setOpen(null)} />}

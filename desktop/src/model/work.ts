@@ -2,7 +2,7 @@
 import { addStatement, rowMonth, spent, type Book, type Txn } from './book';
 import { KINDS, type Kind, type Statement } from './statements';
 import { fillIn, matcherFor } from './suggest';
-import { addUp, rowCount, total, unplanned, type Totals } from './totals';
+import { addUp, figure, rowCount, unplanned, type Totals } from './totals';
 import { catKey } from './text';
 
 /** What a batch of statement files holds for one table. */
@@ -91,8 +91,8 @@ export interface MonthLine {
 export function monthLines(book: Book, totals: Totals, month: string): MonthLine[] {
   const ahead = book.forecast[month];
   return book.plan
-    .map((c) => ({ name: c.name, income: c.income, actual: total(totals, c, month), forecast: ahead?.[catKey(c.name)] ?? null, rows: rowCount(totals, c.name, month) }))
-    .filter((l) => l.rows > 0 || (l.forecast !== null && l.forecast !== 0));
+    .map((c) => ({ name: c.name, income: c.income, actual: figure(book, totals, c, month), forecast: ahead?.[catKey(c.name)] ?? null, rows: rowCount(totals, c.name, month) }))
+    .filter((l) => l.rows > 0 || !!l.actual || !!l.forecast);
 }
 
 export interface MonthSummary {
@@ -119,7 +119,7 @@ export function monthSummary(book: Book, month: string, totals: Totals = addUp(b
 export const rowsOf = (book: Book, category: string, month: string) =>
   book.rows.filter((r) => r.category && catKey(r.category) === catKey(category) && rowMonth(r) === month).sort((a, b) => Math.abs(spent(b)) - Math.abs(spent(a)));
 
-/** The first and last month with rows or a forecast. */
+/** The first and last month with a figure. */
 export function monthSpan(book: Book): { first: string; last: string; lastWithRows: string } | null {
   let first = '';
   let lastWithRows = '';
@@ -130,5 +130,5 @@ export function monthSpan(book: Book): { first: string; last: string; lastWithRo
   }
   if (!first) return null;
   const last = Object.keys(book.forecast).reduce((a, b) => (b > a ? b : a), lastWithRows);
-  return { first, last, lastWithRows };
+  return { first: Object.keys(book.typed).reduce((a, b) => (b < a ? b : a), first), last, lastWithRows };
 }

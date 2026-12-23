@@ -6,20 +6,16 @@ use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
-    thread::sleep,
-    time::Duration,
 };
 
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::Serialize;
 
-use crate::files::reason;
+use crate::files::{reason, swap_in};
 
 const FILE: &str = "Finance master.json";
 const STEM: &str = "Finance master";
 const BACKUPS: &str = "backups";
-/// Dropbox leaves files with names like this one alone.
-const HALF_WRITTEN: &str = "~Finance master.tmp";
 /// This many daily backups are kept, and after that the first one of each month.
 const DAILY: usize = 30;
 
@@ -97,7 +93,7 @@ pub fn write(
             prune(&folder.join(BACKUPS));
         }
     }
-    swap_in(folder, text.as_bytes())
+    swap_in(folder, FILE, text.as_bytes(), 20)
         .map_err(|e| format!("{FILE} couldn’t be saved: {}", reason(&e)))?;
     Ok(stamp)
 }
@@ -125,30 +121,6 @@ fn back_up(folder: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
                 reason(&e)
             )
         })
-}
-
-/// Writes next to the file first and then renames, so that there is always one whole file. Dropbox and virus
-/// scanners hold a file for a moment after it changes, so the rename is tried for two seconds.
-fn swap_in(folder: &Path, bytes: &[u8]) -> io::Result<()> {
-    let half = folder.join(HALF_WRITTEN);
-    let mut tries = 0;
-    let done = io::Write::write_all(&mut fs::File::create(&half)?, bytes)
-        .and_then(|()| fs::File::options().write(true).open(&half)?.sync_all())
-        .and_then(|()| {
-            loop {
-                match fs::rename(&half, folder.join(FILE)) {
-                    Err(_) if tries < 20 => {
-                        tries += 1;
-                        sleep(Duration::from_millis(100));
-                    }
-                    result => return result,
-                }
-            }
-        });
-    if done.is_err() {
-        let _ = fs::remove_file(&half);
-    }
-    done
 }
 
 /// The day a daily backup is from. Any other file in the folder isn't one, and is left alone.

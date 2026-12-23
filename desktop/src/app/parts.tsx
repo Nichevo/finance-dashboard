@@ -2,11 +2,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Book, Txn } from '../model/book';
 import { dateLabel, dayLabel, monthLabel } from '../model/dates';
+import { TABLE_NAMES } from '../model/statements';
 import { matcherFor } from '../model/suggest';
+import { catKey } from '../model/text';
+import { addUp, figure } from '../model/totals';
 import { rowsOf } from '../model/work';
 import { categoryLabel } from './categories';
 import { CategoryInput } from './CategoryInput';
-import { foreign, money, plural, rowMoney, TABLE_NAMES } from './format';
+import { foreign, money, plural, rowMoney } from './format';
 
 export function Amount({ row }: { row: Txn }) {
   const m = rowMoney(row);
@@ -153,6 +156,27 @@ export function placeOf(r: Txn): string {
   return `${table}, ${r.by === 'you' ? 'your choice' : 'filled in for you'}`;
 }
 
+/** What the planning tab does to a figure, when it isn't the bank rows alone. */
+function FromPlanning({ book, category, month, rows }: { book: Book; category: string; month: string; rows: Txn[] }) {
+  const k = catKey(category);
+  const typed = book.typed[month]?.[k];
+  const extra = book.extra[month]?.[k];
+  if (typed !== undefined) {
+    return (
+      <p>
+        Your Planning tab has <strong>{money(typed)}</strong> typed in for this month{rows.length ? ', and that is what counts instead of these rows' : ''}.
+      </p>
+    );
+  }
+  const column = book.plan.find((c) => catKey(c.name) === k);
+  if (!extra || !column) return null;
+  return (
+    <p>
+      The formula in your Planning tab {extra < 0 ? 'takes off' : 'adds'} {money(Math.abs(extra))}, so the total is <strong>{money(figure(book, addUp(rows), column, month))}</strong>.
+    </p>
+  );
+}
+
 /** The rows behind one figure. */
 export function RowsDialog({ book, category, month, names, onChoose, onClose }: { book: Book; category: string; month: string; names: string[]; onChoose: (id: string, category: string) => void; onClose: () => void }) {
   const rows = rowsOf(book, category, month);
@@ -160,6 +184,7 @@ export function RowsDialog({ book, category, month, names, onChoose, onClose }: 
   return (
     <Dialog title={`${category}, ${monthLabel(month)}`} onClose={onClose} wide>
       <p className="muted">{rows.length ? `${plural(rows.length, 'row')}, ${sum < 0 ? `${money(-sum)} in` : `${money(sum)} out`}` : 'No rows this month.'}</p>
+      <FromPlanning book={book} category={category} month={month} rows={rows} />
       {rows.length > 0 && (
         <div className="scroll">
           <RowTable book={book} rows={rows} names={names} onChoose={onChoose} last="Where" lastFor={placeOf} />

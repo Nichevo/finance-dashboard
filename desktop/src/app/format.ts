@@ -1,9 +1,6 @@
 /** How figures and times look on the screen. */
 import { spent, type Txn } from '../model/book';
 import { dayLabel } from '../model/dates';
-import type { Kind } from '../model/statements';
-
-export const TABLE_NAMES: Record<Kind, string> = { card: 'Visa', account: 'Main bank', wise: 'Wise' };
 
 const two = new Intl.NumberFormat('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const none = new Intl.NumberFormat('en-NZ', { maximumFractionDigits: 0 });

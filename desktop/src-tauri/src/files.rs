@@ -1,10 +1,11 @@
-//! Finding statement files and spreadsheets, and reading them. None of this ever changes a file.
+//! Finding statement files and spreadsheets, and reading them, which never changes one. And the one way to save.
 use std::{
     collections::VecDeque,
     fs::{self, DirEntry, Metadata},
     io,
     path::{Path, PathBuf},
-    time::{Instant, UNIX_EPOCH},
+    thread::sleep,
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 use serde::Serialize;
@@ -35,6 +36,10 @@ pub struct FoundFolder {
 
 /// An error in words that help.
 pub fn reason(e: &io::Error) -> String {
+    // Windows has two of these: for a file that another program holds, and for one it has locked a part of.
+    if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) {
+        return "it is open in another program.".into();
+    }
     match e.kind() {
         io::ErrorKind::NotFound => "it isn’t there any more.".into(),
         io::ErrorKind::PermissionDenied => {
@@ -43,6 +48,30 @@ pub fn reason(e: &io::Error) -> String {
         io::ErrorKind::StorageFull => "the disk is full.".into(),
         _ => format!("{e}."),
     }
+}
+
+/// Writes next to the file first and then renames, so that there is always one whole file. Dropbox and virus
+/// scanners hold a file for a moment after it changes, so the rename is tried this many times, 0.1 s apart.
+pub fn swap_in(folder: &Path, name: &str, bytes: &[u8], tries: u32) -> io::Result<()> {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    // Dropbox leaves files with names like this one alone.
+    let half = folder.join(format!("~{stem}.tmp"));
+    let mut left = tries;
+    let done = io::Write::write_all(&mut fs::File::create(&half)?, bytes)
+        .and_then(|()| fs::File::options().write(true).open(&half)?.sync_all())
+        .and_then(|()| {
+            loop {
+                left = left.saturating_sub(1);
+                match fs::rename(&half, folder.join(name)) {
+                    Err(_) if left > 0 => sleep(Duration::from_millis(100)),
+                    result => return result,
+                }
+            }
+        });
+    if done.is_err() {
+        let _ = fs::remove_file(&half);
+    }
+    done
 }
 
 fn modified(m: &Metadata) -> u64 {

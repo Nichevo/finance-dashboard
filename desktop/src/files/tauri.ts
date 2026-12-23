@@ -1,5 +1,5 @@
 /** The real computer: every call goes to a command in `src-tauri/src/main.rs`. */
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ChangedElsewhere, type Computer } from './computer';
 
@@ -7,9 +7,9 @@ import { ChangedElsewhere, type Computer } from './computer';
 const CHANGED = 'changed-elsewhere';
 
 /** Commands fail with plain text. Screens expect an Error. */
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(command: string, args?: InvokeArgs, headers?: Record<string, string>): Promise<T> {
   try {
-    return await invoke<T>(command, args);
+    return await invoke<T>(command, args, headers && { headers });
   } catch (e) {
     throw e === CHANGED ? new ChangedElsewhere(String(e)) : new Error(String(e));
   }
@@ -42,6 +42,11 @@ export function tauriComputer(): Computer {
     stamp: (folder) => call('book_stamp', { folder }),
     writeBook: (folder, text, was) => call('write_book', { folder, text, was }),
     setAside: (folder, text) => call('set_aside', { folder, text }),
+    readSpreadsheet: async (name) => {
+      const bytes = new Uint8Array(await call<ArrayBuffer>('read_spreadsheet', { name }));
+      return bytes.length ? bytes : null;
+    },
+    writeSpreadsheet: (name, bytes) => call('write_spreadsheet', bytes, { name }),
     copy: (text) => navigator.clipboard.writeText(text),
     beforeClose: (finish) => {
       const win = getCurrentWindow();

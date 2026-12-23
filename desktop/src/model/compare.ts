@@ -1,24 +1,21 @@
-/**
- * Checks the tool against the Google sheet: works out every planning total that
- * adds up bank rows from the tool's own rows, and compares it with the figure
- * Google shows in the same cell.
- */
-import { fromSerial, monthOf } from './dates';
-import { rowMonth, type Book, type Txn } from './book';
-import { bankTerms, findPlanTab, kindByColumn, readGoogleCopy, type GoogleCopy } from './googleCopy';
-import { addUp, bankTotal } from './totals';
-import { catKey, squash } from './text';
-import { colLetters, colNumber, type Grid, type Workbook } from './xlsx';
+/** Checks the tool against the Google sheet: every planning total that adds up bank rows, next to the tool's own figure. */
+import { rowMonth, spent, type Book, type Txn } from './book';
+import type { GoogleCopy, SheetTotal } from './googleCopy';
+import { addUp, bankTotal, figure } from './totals';
+import { catKey } from './text';
 
 export interface Difference {
   /** The planning cell, such as "EG201". */
   cell: string;
   name: string;
   month: string;
-  google: number;
+  /** Null when the cell is empty. */
+  google: number | null;
   tool: number;
   /** Google rows counted twice, when they are the whole difference. */
   doubledRows?: number[];
+  /** Set when the whole difference is money paid by card, which the sheet counts as money in. */
+  paidByCard?: boolean;
 }
 
 export interface MonthCheck {
@@ -30,46 +27,11 @@ export interface MonthCheck {
 export interface Comparison {
   /** Newest month first. */
   months: MonthCheck[];
-  /** Totals whose formula does something else as well, so they can't be checked this way. */
-  skipped: number;
+  /** Cells with a formula the tool can't follow, so they weren't compared. */
+  unread: string[];
 }
 
-/** Adds and subtracts numbers and cells. Null when the formula does anything else. */
-export function evaluate(formula: string, cell: (row: number, col: number) => number): number | null {
-  const parts = formula.replace(/\s/g, '').match(/\$?[A-Z]{1,3}\$?\d+|\d+\.?\d*(?:E[+-]?\d+)?|[-+()]|./gi) ?? [];
-  let i = 0;
-  const one = (): number | null => {
-    const p = parts[i++];
-    if (p === undefined) return null;
-    if (p === '-' || p === '+') {
-      const v = one();
-      return v === null ? null : p === '-' ? -v : v;
-    }
-    if (p === '(') {
-      const v = sum();
-      return parts[i++] === ')' ? v : null;
-    }
-    if (/^\d/.test(p)) return Number(p);
-    const m = p.match(/^\$?([A-Z]{1,3})\$?(\d+)$/i);
-    return m ? cell(Number(m[2]), colNumber(m[1].toUpperCase())) : null;
-  };
-  const sum = (): number | null => {
-    let v = one();
-    while (v !== null && (parts[i] === '+' || parts[i] === '-')) {
-      const op = parts[i++];
-      const next = one();
-      v = next === null ? null : op === '-' ? v - next : v + next;
-    }
-    return v;
-  };
-  const v = sum();
-  return i === parts.length ? v : null;
-}
-
-const cellMonth = (grid: Grid, row: number, col: number) => {
-  const v = grid.number(row, col);
-  return v !== null && v > 30000 ? monthOf(fromSerial(v)) : null;
-};
+const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
 /** The rows Google counts a second time, by category and month. */
 function doubledRows(copy: GoogleCopy, book: Book): Map<string, Txn[]> {
@@ -84,45 +46,26 @@ function doubledRows(copy: GoogleCopy, book: Book): Map<string, Txn[]> {
   return out;
 }
 
-export function compareWithGoogle(book: Book, wb: Workbook, copy: GoogleCopy = readGoogleCopy(wb)): Comparison {
-  const plan = findPlanTab(wb, copy.tab);
-  if (!plan) return { months: [], skipped: 0 };
-  const kindOf = kindByColumn(copy.blocks);
+export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
   const totals = addUp(book.rows);
   const doubled = doubledRows(copy, book);
+  const columns = new Map(book.plan.map((c) => [catKey(c.name), c]));
   const months = new Map<string, MonthCheck>();
-  let skipped = 0;
-  for (const c of plan.cells) {
-    const terms = bankTerms(c.formula, copy.tab, kindOf);
-    const month = terms.length ? cellMonth(plan.grid, terms[0].term.month.row, terms[0].term.month.col) : null;
-    // Swap each bank part for the tool's own total, then do the sum.
-    let text = '';
-    let from = 0;
-    let twice = '';
-    for (const t of terms) {
-      const m = cellMonth(plan.grid, t.term.month.row, t.term.month.col);
-      const name = plan.grid.text(t.term.category.row, t.term.category.col);
-      const extra = (doubled.get(`${catKey(name)}|${m}`) ?? []).filter((r) => r.kind === t.term.kind).reduce((n, r) => n + (r.kind === 'wise' ? (r.nzd ?? 0) : r.amount), 0);
-      const between = c.formula.slice(from, t.at);
-      text += `${between}(${m ? bankTotal(totals, name, m, t.term.kind).toFixed(9) : 0})`;
-      twice += `${between}(${(m ? bankTotal(totals, name, m, t.term.kind) + extra : 0).toFixed(9)})`;
-      from = t.at + t.length;
-    }
-    const rest = c.formula.slice(from);
-    const cell = (r: number, col: number) => plan.grid.number(r, col) ?? 0;
-    const tool = month ? evaluate(text + rest, cell) : null;
-    if (!month || tool === null) {
-      skipped++;
-      continue;
-    }
-    let check = months.get(month);
-    if (!check) months.set(month, (check = { month, checked: 0, differences: [] }));
+  const why = (t: SheetTotal, tool: number, income: boolean): Partial<Difference> => {
+    if (t.value === null) return {};
+    const twice = doubled.get(`${catKey(t.name)}|${t.month}`) ?? [];
+    const more = twice.reduce((n, r) => n + spent(r), 0) * (income ? -1 : 1);
+    if (twice.length && same(t.value - more, tool)) return { doubledRows: twice.map((r) => r.sheetRow!) };
+    const paid = bankTotal(totals, t.name, t.month, 'card');
+    return income && paid && same(t.value - 2 * paid, tool) ? { paidByCard: true } : {};
+  };
+  for (const t of copy.totals) {
+    const column = columns.get(catKey(t.name))!;
+    const tool = figure(book, totals, column, t.month);
+    let check = months.get(t.month);
+    if (!check) months.set(t.month, (check = { month: t.month, checked: 0, differences: [] }));
     check.checked++;
-    if (Math.abs(tool - c.value) < 0.005) continue;
-    const name = squash(plan.grid.text(terms[0].term.category.row, terms[0].term.category.col));
-    const same = evaluate(twice + rest, cell);
-    const rows = same !== null && Math.abs(same - c.value) < 0.005 ? (doubled.get(`${catKey(name)}|${month}`) ?? []).map((r) => r.sheetRow!) : undefined;
-    check.differences.push({ cell: `${colLetters(c.col)}${c.row}`, name, month, google: c.value, tool, ...(rows?.length ? { doubledRows: rows } : {}) });
+    if (!same(tool, t.value ?? 0)) check.differences.push({ cell: t.cell, name: t.name, month: t.month, google: t.value, tool, ...why(t, tool, column.income) });
   }
-  return { months: [...months.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), skipped };
+  return { months: [...months.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unread: copy.unread };
 }

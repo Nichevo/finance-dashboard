@@ -26,6 +26,9 @@ export function fromSerial(n: number): string {
   return new Date(Date.UTC(1899, 11, 30) + Math.floor(n + 1e-9) * 86400000).toISOString().slice(0, 10);
 }
 
+/** The day number of an ISO date. */
+export const toSerial = (isoDate: string) => Math.round((Date.parse(`${isoDate}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86400000);
+
 export const monthOf = (isoDate: string) => isoDate.slice(0, 7);
 
 export function addMonths(month: string, n: number): string {

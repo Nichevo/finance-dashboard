@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demoComputer, type DemoComputer } from '../files/demo';
 import { readBook } from '../model/book';
 import { readyForGoogle, waiting } from '../model/googleSync';
+import { makeXlsx } from '../model/makeXlsx';
+import { madeFrom } from '../model/spreadsheet';
+import { openWorkbook } from '../model/xlsx';
 import { fakeRows } from '../sample/world';
 import { Session } from './session';
 
@@ -137,6 +140,66 @@ describe('a month’s work', () => {
     expect(s.get().trouble).toEqual(['The folder D:\\Gone isn’t there right now.']);
     expect(s.get().news!.fresh).toBe(december);
     expect(new Set(opened).size).toBe(opened.length);
+  });
+});
+
+describe('the spreadsheet copy', () => {
+  const NAME = 'Finance spreadsheet.xlsx';
+
+  it('is made when you leave the tool, and again only after a change', async () => {
+    const { pc, s } = await begun();
+    const write = vi.spyOn(pc, 'writeSpreadsheet');
+    await s.finish();
+    expect([...pc.spreadsheets.keys()]).toEqual([NAME]);
+    expect(madeFrom(pc.spreadsheets.get(NAME)!)).toBe(pc.saved!.stamp);
+    expect(s.get().copy).toEqual({ name: NAME, at: expect.any(Number), why: null });
+    await s.finish();
+    expect(write).toHaveBeenCalledTimes(1);
+    pc.spreadsheets.clear();
+    await s.checkCopy();
+    expect(write).toHaveBeenCalledTimes(2);
+    s.add();
+    await s.finish();
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(openWorkbook(pc.spreadsheets.get(NAME)!).sheet('Bank rows')!.lastRow).toBe(s.get().book.rows.length + 1);
+    // Another PC finds that it is up to date.
+    const other = new Session(pc);
+    await other.start();
+    await other.finish();
+    expect(write).toHaveBeenCalledTimes(3);
+    expect(other.get().copy.at).not.toBeNull();
+  });
+
+  it('never replaces one that was changed in another program', async () => {
+    const { pc, s } = await begun();
+    const mine = makeXlsx([{ name: 'Mine', rows: [] }], { program: 'LibreOffice', from: '' });
+    pc.spreadsheets.set(NAME, mine);
+    await s.finish();
+    expect(pc.spreadsheets.get(NAME)).toBe(mine);
+    expect([...pc.spreadsheets.keys()]).toEqual([NAME, 'Finance spreadsheet 2.xlsx']);
+    expect(s.get().copy.name).toBe('Finance spreadsheet 2.xlsx');
+  });
+
+  it('says why it couldn’t be saved, and tries again next time', async () => {
+    const { pc, s } = await begun();
+    const write = pc.writeSpreadsheet;
+    pc.writeSpreadsheet = async () => Promise.reject(new Error('It is open in another program.'));
+    await s.finish();
+    expect(s.get().copy).toEqual({ name: NAME, at: null, why: 'It is open in another program.' });
+    // The master file is safe, so this isn't worth an alarm.
+    expect(s.get()).toMatchObject({ save: { is: 'saved' }, toast: null });
+    pc.writeSpreadsheet = write;
+    await s.finish();
+    expect(s.get().copy.why).toBeNull();
+  });
+
+  it('isn’t made from something that couldn’t be saved', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    pc.saved = { text: pc.saved!.text, stamp: 'theirs' };
+    await s.finish();
+    expect(s.get().save.is).toBe('elsewhere');
+    expect(pc.spreadsheets.size).toBe(0);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { googleCopy, statementFolder, wiseZip } from '../sample/files';
+import { CAT_FOOD, googleCopy, statementFolder, wiseZip } from '../sample/files';
 import { fakeRows } from '../sample/world';
-import { emptyBook, makeTxn, type Book } from './book';
+import { emptyBook, makeTxn, spent, type Book } from './book';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle, waiting } from './googleSync';
 import { readFile } from './statements';
@@ -83,6 +83,13 @@ describe('a month at a glance', () => {
     expect(monthSummary(settled, '2026-11').spending.forecast).toBeNull();
   });
 
+  it('counts what the planning tab adds to the rows, also when there are none', () => {
+    const november = monthSummary(settled, '2026-11').lines;
+    expect(november.find((l) => l.name === 'Pets')).toMatchObject({ actual: CAT_FOOD, rows: 0 });
+    const rows = rowsOf(settled, 'Groceries', '2026-11').reduce((n, r) => n + spent(r), 0);
+    expect(november.find((l) => l.name === 'Groceries')!.actual).toBeCloseTo(rows - CAT_FOOD, 6);
+  });
+
   it('lists categories the planning tab doesn’t have', () => {
     expect(s.others.map((o) => o.name)).toContain('Transfers');
     expect(s.lines.some((l) => l.name === 'Transfers')).toBe(false);
@@ -96,6 +103,8 @@ describe('a month at a glance', () => {
 
   it('knows which months there are', () => {
     expect(monthSpan(settled)).toEqual({ first: '2025-10', last: '2027-06', lastWithRows: '2026-12' });
+    // Older figures are typed in.
+    expect(monthSpan({ ...settled, typed: { '2019-04': { fuel: 90 } } })!.first).toBe('2019-04');
     expect(monthSpan(emptyBook())).toBeNull();
     expect(addUp(emptyBook().rows).size).toBe(0);
   });

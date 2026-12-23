@@ -84,11 +84,12 @@ describe('Wise balances', () => {
 describe('the master file', () => {
   it('comes back the same as it was saved', () => {
     let book = add(add(emptyBook(), bankFile(rows, 'card', '2026-10-01', '2026-12-31')), wiseZip(rows, '2026-10-01', '2026-12-31'));
-    book = { ...book, rows: book.rows.map((r, i) => (i % 3 ? { ...r, category: i % 2 ? 'Groceries' : '', by: 'you' as const, ...(i % 5 ? {} : { month: '2026-09', sheetRow: 40 + i }) } : r)), forecast: { '2027-01': { groceries: 620 } }, plan: [{ name: 'Groceries', income: false }] };
+    book = { ...book, rows: book.rows.map((r, i) => (i % 3 ? { ...r, category: i % 2 ? 'Groceries' : '', by: 'you' as const, ...(i % 5 ? {} : { month: '2026-09', sheetRow: 40 + i }) } : r)), forecast: { '2027-02': { groceries: 640 }, '2027-01': { groceries: 620, fuel: 150 } }, extra: { '2026-11': { groceries: -40 } }, typed: { '2026-10': { fuel: 0 } }, plan: [{ name: 'Groceries', income: false }] };
     const text = writeBook(book);
     expect(readBook(text)).toEqual(book);
     expect(JSON.parse(text).rows).toHaveLength(book.rows.length);
-    // One line per row, so Dropbox and people can see what changed.
+    // One line for each row and each month, so that people can read it and see what changed.
+    expect(text).toContain('\n  "2027-01": {"groceries":620,"fuel":150},\n  "2027-02": {"groceries":640}\n },\n');
     expect(text.split('\n').filter((l) => l.startsWith('["card"') || l.startsWith('["wise"'))).toHaveLength(book.rows.length);
   });
 

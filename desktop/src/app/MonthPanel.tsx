@@ -17,9 +17,9 @@ function Bar({ line }: { line: MonthLine }) {
 
 function Lines({ lines, onOpen, ahead }: { lines: MonthLine[]; onOpen: (category: string) => void; ahead: boolean }) {
   return lines.map((l) => (
-    <tr key={l.name} className={l.rows ? undefined : 'quiet'}>
+    <tr key={l.name} className={l.rows || l.actual ? undefined : 'quiet'}>
       <th scope="row">
-        <button className="link" onClick={() => onOpen(l.name)} disabled={!l.rows} title={l.rows ? `Show ${plural(l.rows, 'row')}` : 'No rows yet'}>
+        <button className="link" onClick={() => onOpen(l.name)} disabled={!l.rows && !l.actual} title={l.rows ? `Show ${plural(l.rows, 'row')}` : l.actual ? 'Show where this is from' : 'No rows yet'}>
           {l.name}
         </button>
         <Bar line={l} />
@@ -72,7 +72,7 @@ export function MonthPanel({ book, month, waiting, onOpen }: { book: Book; month
           {s.others.length > 0 && (
             <tbody>
               <tr className="head">
-                <th colSpan={ahead ? 3 : 2}>Not in your Planning tab</th>
+                <th colSpan={ahead ? 3 : 2}>Not added up in your Planning tab</th>
               </tr>
               {s.others.map((o) => (
                 <tr key={o.name}>

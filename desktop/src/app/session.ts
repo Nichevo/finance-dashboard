@@ -8,6 +8,7 @@ import { emptyBook, readBook, writeBook, type Book, type Double } from '../model
 import { compareWithGoogle, type Comparison } from '../model/compare';
 import { readGoogleCopy } from '../model/googleCopy';
 import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '../model/googleSync';
+import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
 import { openWorkbook } from '../model/xlsx';
@@ -52,6 +53,8 @@ export interface State {
   busy: string | null;
   past: { label: string; book: Book }[];
   save: SaveState;
+  /** The spreadsheet copy: its name, when it was last found to be up to date, and why it isn't when that failed. */
+  copy: { name: string; at: number | null; why: string | null };
   check: SheetCheck | null;
   toast: Toast | null;
 }
@@ -60,28 +63,30 @@ export interface State {
 const LOOK_BACK = 400 * 86_400_000;
 const SAVE_AFTER = 1000;
 const STEPS_BACK = 50;
+const COPY = 'Finance spreadsheet';
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-NZ')} ${n === 1 ? one : more}`;
 
 /** Reads a copy of the sheet into the book and checks every total against it. */
 function readSheet(book: Book, bytes: Uint8Array, file: string, now: string): { book: Book; check: SheetCheck } {
-  const wb = openWorkbook(bytes);
-  const copy = readGoogleCopy(wb);
+  const copy = readGoogleCopy(openWorkbook(bytes));
   const { book: next, ...merged } = mergeGoogle(book, copy, file, now);
   // The first time every row is new, which is nothing to report.
   const added = book.rows.length ? merged.added : 0;
-  return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(next, wb, copy) } };
+  return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(next, copy) } };
 }
 
 export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
-    past: [], save: { is: 'saved', at: null }, check: null, toast: null,
+    past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, at: null, why: null }, check: null, toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
   private stamp = '';
+  /** The stamp of the version that the spreadsheet copy was made from. */
+  private copied = '';
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
   private notStatements = new Set<string>();
@@ -330,10 +335,45 @@ export class Session {
     return this.queue;
   }
 
-  /** Saves what isn't saved yet. */
+  /** Saves what isn't saved yet, and brings the spreadsheet copy up to date. */
   async finish() {
     await this.queue;
     if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
+    if (this.copied !== this.stamp) await this.makeCopy();
+  }
+
+  /**
+   * Makes the spreadsheet copy, unless the one that is there was made from this version of the master file. A copy
+   * that was changed in another program is somebody's work, so it stays as it is and the next one gets another name.
+   */
+  private makeCopy(): Promise<void> {
+    this.queue = this.queue.then(async () => {
+      const { phase, save, book } = this.state;
+      const from = this.stamp;
+      if (phase !== 'ready' || save.is !== 'saved') return;
+      let name = '';
+      try {
+        for (let n = 1; ; n++) {
+          name = `${COPY}${n > 1 ? ` ${n}` : ''}.xlsx`;
+          const there = await this.computer.readSpreadsheet(name);
+          const its = there && madeFrom(there);
+          if (there && its === null) continue;
+          if (its !== from) await this.computer.writeSpreadsheet(name, spreadsheetOf(book, from, this.now().toISOString()));
+          break;
+        }
+        this.copied = from;
+        this.set({ copy: { name, at: this.now().getTime(), why: null } });
+      } catch (e) {
+        this.set({ copy: { ...this.state.copy, name, why: messageOf(e) } });
+      }
+    });
+    return this.queue;
+  }
+
+  /** Looks at the spreadsheet copy again, whatever was there before. */
+  async checkCopy() {
+    this.copied = '';
+    await this.finish();
   }
 
   /** Opens the version that is in the folder now. Changes here that couldn't be saved go to the backups folder. */

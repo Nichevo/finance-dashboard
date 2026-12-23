@@ -13,6 +13,8 @@ export interface DemoComputer extends Computer {
   saved: SavedBook | null;
   /** Versions that were given up. */
   aside: string[];
+  /** The spreadsheet copies, by name. */
+  spreadsheets: Map<string, Uint8Array>;
 }
 
 export function demoComputer(options: { copyToClipboard?: (text: string) => Promise<void> } = {}): DemoComputer {
@@ -26,6 +28,7 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
     copied: [],
     saved: null,
     aside: [],
+    spreadsheets: new Map(),
     settings: async () => settings,
     saveSettings: async (s) => {
       settings = s;
@@ -50,6 +53,10 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
     },
     setAside: async (_folder, text) => {
       me.aside.push(text);
+    },
+    readSpreadsheet: async (name) => me.spreadsheets.get(name) ?? null,
+    writeSpreadsheet: async (name, bytes) => {
+      me.spreadsheets.set(name, bytes);
     },
     copy: async (text) => {
       me.copied.push(text);

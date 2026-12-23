@@ -1,18 +1,19 @@
 /**
  * Loads a copy of the Google sheet (.xlsx download): the three bank tables with
- * their categories, the memo table, and the planning tab's monthly totals and
- * forecasts.
+ * their categories, the memo table, and the planning tab's monthly totals,
+ * forecasts, and other numbers that were typed in.
  *
  * Nothing about the sheet's layout is written down here. The bank tables are
  * found by the banks' own column names, and the helper columns beside them by
  * what their formulas do.
  */
 import { fromSerial, monthOf } from './dates';
+import { besidesBank, bankTerms } from './planFormula';
 import { COLUMNS, KINDS, type Kind } from './statements';
 import { catKey, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
-import { makeTxn, type Double, type PlanColumn, type Role, type SheetBlock, type Txn } from './book';
-import { colNumber, type Grid, type Workbook } from './xlsx';
+import { makeTxn, rowMonth, type ByMonth, type Double, type PlanColumn, type Role, type SheetBlock, type Txn } from './book';
+import { colLetters, colNumber, type Grid, type Workbook } from './xlsx';
 
 export interface GoogleCopy {
   tab: string;
@@ -23,7 +24,23 @@ export interface GoogleCopy {
   memoRules: { memo: string; category: string }[];
   rates: WiseRates;
   plan: PlanColumn[];
-  forecast: Record<string, Record<string, number>>;
+  /** The planning tab's numbers that aren't from the bank rows, as the book keeps them. */
+  forecast: ByMonth;
+  extra: ByMonth;
+  typed: ByMonth;
+  /** Every planning total that adds up bank rows, as Google shows it. */
+  totals: SheetTotal[];
+  /** Cells that do more with bank rows than the tool can follow, so it leaves out what they add. */
+  unread: string[];
+}
+
+export interface SheetTotal {
+  /** Such as "EG201". */
+  cell: string;
+  name: string;
+  month: string;
+  /** Null when there are rows for it and the cell is empty. */
+  value: number | null;
 }
 
 /** Columns whose cells are dates in the sheet and text in the statement files. */
@@ -122,7 +139,7 @@ export function readGoogleCopy(wb: Workbook): GoogleCopy {
   const found = findBankTab(wb);
   if (!found) throw new Error('No bank tables were found in this file. The tool looks for a tab with the banks’ own column names in its header row.');
   const { tab, grid, blocks } = found;
-  const out: GoogleCopy = { tab, blocks: {}, rows: [], doubles: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {} };
+  const out: GoogleCopy = { tab, blocks: {}, rows: [], doubles: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, totals: [], unread: [] };
   for (const b of blocks) readBlock(grid, b, out);
   readPlan(wb, tab, out);
   return out;
@@ -190,41 +207,7 @@ function readMemoTable(grid: Grid, f: string, out: GoogleCopy) {
   }
 }
 
-/** A part of a planning formula that adds up bank rows: SUMPRODUCT((categories = cell) * (months = cell) * amounts). */
-export interface BankTerm {
-  kind: Kind;
-  /** The cell with the category name, and the one with the month. */
-  category: { row: number; col: number };
-  month: { row: number; col: number };
-}
-
-/** Finds the bank terms in a formula. `from` turns a column of the bank tab into its table. */
-export function bankTerms(f: string, tab: string, kindOf: (col: number) => Kind | undefined): { at: number; length: number; term: BankTerm }[] {
-  const t = `(?:'?${tab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'?!)`;
-  const range = `${t}\\$?([A-Z]+)\\$?\\d+:\\$?[A-Z]+\\$?\\d+`;
-  const cell = '\\$?([A-Z]+)\\$?(\\d+)';
-  const re = new RegExp(`SUMPRODUCT\\(\\(${range}=${cell}\\)\\*\\(${range}=${cell}\\)\\*${range}\\)`, 'gi');
-  return [...f.matchAll(re)].flatMap((m) => {
-    const kind = kindOf(colNumber(m[1].toUpperCase()));
-    if (!kind) return [];
-    return [{
-      at: m.index,
-      length: m[0].length,
-      term: {
-        kind,
-        category: { col: colNumber(m[2].toUpperCase()), row: Number(m[3]) },
-        month: { col: colNumber(m[5].toUpperCase()), row: Number(m[6]) },
-      },
-    }];
-  });
-}
-
-/** Which bank table a column of the bank tab belongs to. */
-export function kindByColumn(blocks: Partial<Record<Kind, SheetBlock>>): (col: number) => Kind | undefined {
-  return (col) => KINDS.find((k) => blocks[k] && col >= blocks[k].first && col < blocks[k].first + blocks[k].roles.length);
-}
-
-export interface PlanCell {
+interface PlanCell {
   row: number;
   col: number;
   formula: string;
@@ -232,7 +215,7 @@ export interface PlanCell {
 }
 
 /** The planning tab: the one with the most formulas that add up bank rows. */
-export function findPlanTab(wb: Workbook, tab: string): { name: string; grid: Grid; cells: PlanCell[] } | null {
+function findPlanTab(wb: Workbook, tab: string): { grid: Grid; cells: PlanCell[] } | null {
   const likely = (n: string) => (/plan|budget|month/i.test(n) ? 0 : 1);
   const needle = `${tab}!`.toLowerCase();
   const quoted = `'${tab}'!`.toLowerCase();
@@ -251,38 +234,79 @@ export function findPlanTab(wb: Workbook, tab: string): { name: string; grid: Gr
   return best;
 }
 
+/** A column of the planning tab that adds up the bank rows of the category it is named after. */
+interface FoundColumn {
+  name: string;
+  nameRow: number;
+  monthCol: number;
+  income: boolean;
+  /** Its first and last row with such a formula. */
+  first: number;
+  last: number;
+  /** By row, what each formula adds to the bank rows. Null when the tool can't follow it. */
+  extra: Map<number, number | null>;
+  values: Map<number, number>;
+}
+
 function readPlan(wb: Workbook, tab: string, out: GoogleCopy) {
   const plan = findPlanTab(wb, tab);
   if (!plan) return;
-  const kindOf = kindByColumn(out.blocks);
-  const { grid, cells } = plan;
-  // Columns that add up bank rows, with the row their category name is in and the column the months are in.
-  const columns = new Map<number, { name: string; nameRow: number; monthCol: number; income: boolean; lastRow: number; rows: Set<number> }>();
-  for (const c of cells) {
+  const { grid } = plan;
+  const kindOf = (col: number) => KINDS.find((k) => out.blocks[k] && col >= out.blocks[k].first && col < out.blocks[k].first + out.blocks[k].roles.length);
+  const columns = new Map<number, FoundColumn>();
+  for (const c of plan.cells) {
     const terms = bankTerms(c.formula, tab, kindOf);
-    const first = terms.find((t) => t.term.category.col === c.col && t.term.month.row === c.row);
-    if (!first) continue;
-    const had = columns.get(c.col);
+    const own = terms.find((t) => t.term.category.col === c.col && t.term.month.row === c.row);
+    if (!own) continue;
+    let had = columns.get(c.col);
+    if (!had) columns.set(c.col, (had = { name: '', nameRow: 0, monthCol: 0, income: false, first: c.row, last: 0, extra: new Map(), values: new Map() }));
+    had.extra.set(c.row, besidesBank(c.formula, terms, (r, col) => grid.number(r, col) ?? 0));
+    had.values.set(c.row, c.value);
+    had.first = Math.min(had.first, c.row);
+    if (c.row < had.last) continue;
+    // The newest formula tells what the column is.
     const account = terms.find((t) => t.term.kind === 'account');
+    had.last = c.row;
+    had.nameRow = own.term.category.row;
+    had.name = squash(grid.text(had.nameRow, c.col));
+    had.monthCol = own.term.month.col;
     // A plus in front of the bank account's part means the column is money in.
-    const income = account ? !/-$/.test(c.formula.slice(0, account.at).replace(/\($/, '')) : false;
-    if (had) had.rows.add(c.row);
-    if (had && had.lastRow > c.row) continue;
-    columns.set(c.col, { name: squash(grid.text(first.term.category.row, c.col)), nameRow: first.term.category.row, monthCol: first.term.month.col, income, lastRow: c.row, rows: had?.rows ?? new Set([c.row]) });
+    had.income = account ? !/-$/.test(c.formula.slice(0, account.at).replace(/\($/, '')) : false;
   }
   const list = [...columns].sort((a, b) => a[0] - b[0]).filter(([, c]) => c.name);
   if (!list.length) return;
   out.plan = list.map(([, c]) => ({ name: c.name, income: c.income }));
-  // Below the last month with bank formulas come the months ahead. Their figures are forecasts.
-  const monthCol = list[0][1].monthCol;
-  const closed = Math.max(...list.map(([, c]) => c.lastRow));
-  for (let r = closed + 1; r <= grid.lastRow; r++) {
-    const serial = grid.number(r, monthCol);
-    if (serial === null || serial < 30000) break;
+
+  const used = new Set(out.rows.map((r) => `${catKey(r.category ?? '')}|${rowMonth(r)}`));
+  const closed = Math.max(...list.map(([, c]) => c.last));
+  const { nameRow, monthCol } = list[0][1];
+  for (let row = nameRow + 1; row <= grid.lastRow; row++) {
+    const serial = grid.number(row, monthCol);
+    const isMonth = serial !== null && serial > 30000;
+    // The months run on without a gap.
+    if (!isMonth && row > closed) break;
+    if (!isMonth) continue;
     const month = monthOf(fromSerial(serial));
+    const put = (to: ByMonth, name: string, v: number) => ((to[month] ??= {})[catKey(name)] = v);
     for (const [col, c] of list) {
-      const v = grid.number(r, col);
-      if (v !== null) (out.forecast[month] ??= {})[catKey(c.name)] = v;
+      const cell = `${colLetters(col)}${row}`;
+      const typed = grid.number(row, col);
+      const extra = c.extra.get(row);
+      const hasRows = used.has(`${catKey(c.name)}|${month}`);
+      if (row > closed) {
+        // Below the last month with bank formulas come the months ahead. Their figures are forecasts.
+        if (typed !== null) put(out.forecast, c.name, typed);
+      } else if (extra === null) out.unread.push(cell);
+      else if (extra !== undefined) {
+        out.totals.push({ cell, name: c.name, month, value: c.values.get(row)! });
+        if (Math.abs(extra) >= 0.005) put(out.extra, c.name, extra);
+      } else if (typed !== null) {
+        if (typed || hasRows) put(out.typed, c.name, typed);
+      } else if (hasRows) {
+        // An empty cell above the column's first formula is a choice. Below it, a formula is missing.
+        if (row < c.first) put(out.typed, c.name, 0);
+        else out.totals.push({ cell, name: c.name, month, value: null });
+      }
     }
   }
 }

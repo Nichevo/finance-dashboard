@@ -28,8 +28,11 @@ describe('adding up', () => {
     expect(bankTotal(totals, 'Groceries', '2026-12', 'account')).toBe(-25);
   });
 
-  it('shows income as money in', () => {
-    expect(total(totals, { name: 'Salary', income: true }, '2026-12')).toBe(5000);
+  it('shows income as money in, from every bank', () => {
+    const salary = { name: 'Salary', income: true };
+    expect(total(totals, salary, '2026-12')).toBe(5000);
+    expect(total(addUp([...rows, card(8, 'Salary', '20'), wise(2, 'Salary', 30)]), salary, '2026-12')).toBe(5000 - 20 + 30);
+    expect(total(addUp([card(8, 'Salary', '0')]), salary, '2026-12')).toBe(0);
   });
 
   it('puts a row that was moved in the month it was moved to', () => {

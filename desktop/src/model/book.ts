@@ -78,6 +78,9 @@ export interface PlanColumn {
   income: boolean;
 }
 
+/** Numbers by month, then by the plan column's name in small letters. */
+export type ByMonth = Record<string, Record<string, number>>;
+
 export interface Book {
   version: 1;
   rows: Txn[];
@@ -87,11 +90,15 @@ export interface Book {
   rates: WiseRates;
   google?: GoogleSheet;
   plan: PlanColumn[];
-  /** Forecast by month, then by the plan column's name. Kept after the month closes. */
-  forecast: Record<string, Record<string, number>>;
+  /** Kept after the month closes. */
+  forecast: ByMonth;
+  /** What the planning tab's own formulas add to the bank rows, or take off. */
+  extra: ByMonth;
+  /** Figures typed into the planning tab for months that are over. They count instead of the bank rows. */
+  typed: ByMonth;
 }
 
-export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {} });
+export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {} });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -228,15 +235,19 @@ export function checkWise(book: Book): BalanceCheck[] {
   });
 }
 
-/** The master file as text. One row per line, so that a change to one row is one changed line. */
+/** The master file as text, with one line for each row and each month, so that it can be read and compared. */
 export function writeBook(book: Book): string {
-  const { rows, ...rest } = book;
+  const { rows, forecast, extra, typed, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet.',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), and figures that count instead of them (typed).',
     columns: COLUMNS,
   };
-  return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
+  const byMonth = Object.entries({ forecast, extra, typed }).map(([name, months]) => {
+    const each = Object.keys(months).sort().map((m) => `\n  "${m}": ${JSON.stringify(months[m])}`);
+    return ` "${name}": {${each.join(',')}\n },\n`;
+  });
+  return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n${byMonth.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
 }
 
 export function readBook(text: string): Book {

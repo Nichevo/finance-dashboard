@@ -4,6 +4,7 @@
 //! Every command here has its other half in `src/files/tauri.ts`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod copies;
 mod files;
 mod master;
 mod settings;
@@ -20,7 +21,10 @@ use chrono::Local;
 use files::{FileInfo, FoundFolder};
 use master::SavedBook;
 use settings::{Settings, SettingsFile};
-use tauri::{AppHandle, Manager, State, WebviewWindow, ipc::Response};
+use tauri::{
+    AppHandle, Manager, State, WebviewWindow,
+    ipc::{InvokeBody, Request, Response},
+};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 /// Looking through a big Dropbox folder stops after this long, with what it has by then.
@@ -169,6 +173,29 @@ fn set_aside(folder: PathBuf, text: &str) -> Answer<()> {
     master::set_aside(&folder, text, Local::now().naive_local())
 }
 
+/// The copies are always next to the master file.
+fn copies_folder(app: &AppHandle) -> Answer<PathBuf> {
+    settings_file(app)?
+        .settings()
+        .map(|s| s.folder.into())
+        .ok_or_else(|| "No folder was chosen yet.".into())
+}
+
+#[tauri::command(async)]
+fn read_spreadsheet(app: AppHandle, name: &str) -> Answer<Response> {
+    copies::read(&copies_folder(&app)?, name).map(Response::new)
+}
+
+/// The file itself is the whole message, so its name comes in a header.
+#[tauri::command(async)]
+fn write_spreadsheet(app: AppHandle, request: Request<'_>) -> Answer<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The spreadsheet didn’t arrive as a file.".into());
+    };
+    let name = request.headers().get("name").and_then(|n| n.to_str().ok());
+    copies::write(&copies_folder(&app)?, name.unwrap_or_default(), bytes)
+}
+
 fn main() {
     tauri::Builder::default()
         // A second start brings the window forward, so that two of them never save over each other.
@@ -193,7 +220,9 @@ fn main() {
             read_book,
             book_stamp,
             write_book,
-            set_aside
+            set_aside,
+            read_spreadsheet,
+            write_spreadsheet
         ])
         .run(tauri::generate_context!())
         .expect("the window couldn’t be opened");

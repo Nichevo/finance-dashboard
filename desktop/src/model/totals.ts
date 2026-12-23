@@ -30,11 +30,18 @@ export function addUp(rows: Txn[]): Totals {
 
 export const bankTotal = (totals: Totals, category: string, month: string, kind: Kind) => totals.get(key(category, month))?.[kind] ?? 0;
 
-/** One figure for a category and month: money out, or money in for an income column. */
+/** What a category's bank rows come to in a month: money out, or money in for an income column. */
 export function total(totals: Totals, column: PlanColumn, month: string): number {
   const t = totals.get(key(column.name, month));
   if (!t) return 0;
-  return column.income ? t.card + t.account + t.wise : t.card - t.account - t.wise;
+  const out = t.card - t.account - t.wise;
+  return column.income && out ? -out : out;
+}
+
+/** The figure for a category and month: its bank rows and what the planning tab adds to them, or what is typed there instead. */
+export function figure(book: Book, totals: Totals, column: PlanColumn, month: string): number {
+  const k = catKey(column.name);
+  return book.typed[month]?.[k] ?? total(totals, column, month) + (book.extra[month]?.[k] ?? 0);
 }
 
 export const rowCount = (totals: Totals, category: string, month: string) => totals.get(key(category, month))?.rows ?? 0;

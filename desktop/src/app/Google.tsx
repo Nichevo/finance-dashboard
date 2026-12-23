@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { FileInfo } from '../files/computer';
 import type { Book } from '../model/book';
+import type { Difference } from '../model/compare';
 import { dayLabel, monthLabel } from '../model/dates';
 import { readyForGoogle, waiting } from '../model/googleSync';
-import { KINDS, type Kind } from '../model/statements';
+import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { colLetters } from '../model/xlsx';
 import { categoryLabel } from './categories';
-import { money, plural, TABLE_NAMES, when } from './format';
+import { money, plural, when } from './format';
 import { Mark } from './parts';
 import type { Session, SheetCheck, State } from './session';
 
@@ -97,8 +98,15 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
   );
 }
 
+function whyDifferent(d: Difference): string {
+  if (d.google === null) return 'The cell is empty. Copy the formula from the month above it down.';
+  if (d.doubledRows) return `Google has ${d.doubledRows.length === 1 ? 'a row' : 'rows'} twice: ${d.doubledRows.join(', ')}`;
+  if (d.paidByCard) return `It was paid with ${TABLE_NAMES.card}, and the formula counts that as money in. The ${TABLE_NAMES.card} part needs a minus.`;
+  return 'Check the formula in that cell, and the rows behind it.';
+}
+
 function CheckResult({ check }: { check: SheetCheck }) {
-  const { months } = check.comparison;
+  const { months, unread } = check.comparison;
   const totals = months.reduce((n, m) => n + m.checked, 0);
   const off = months.flatMap((m) => m.differences);
   return (
@@ -132,13 +140,21 @@ function CheckResult({ check }: { check: SheetCheck }) {
                 <td>
                   {d.name} <small className="muted">cell {d.cell}</small>
                 </td>
-                <td className="number">{money(d.google)}</td>
+                <td className="number">{d.google === null ? 'Empty' : money(d.google)}</td>
                 <td className="number">{money(d.tool)}</td>
-                <td>{d.doubledRows ? `Google has ${d.doubledRows.length === 1 ? 'a row' : 'rows'} twice: ${d.doubledRows.join(', ')}` : 'Check the formula in that cell, and the rows behind it.'}</td>
+                <td>{whyDifferent(d)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {unread.length > 0 && (
+        <p>
+          <Mark ok={false}>
+            The tool can’t follow the {unread.length === 1 ? 'formula' : 'formulas'} in {plural(unread.length, 'cell')}, so {unread.length === 1 ? 'that total wasn’t' : 'those totals weren’t'} compared: {unread.slice(0, 20).join(', ')}
+            {unread.length > 20 && ' and more'}.
+          </Mark>
+        </p>
       )}
       {check.doubles.length > 0 && !off.length && <p className="muted">{plural(check.doubles.length, 'row')} in the sheet {check.doubles.length === 1 ? 'is' : 'are'} there twice, but no total counts them twice: {check.doubles.map((d) => d.row).join(', ')}.</p>}
       {check.gone > 0 && (

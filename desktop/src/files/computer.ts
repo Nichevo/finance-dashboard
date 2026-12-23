@@ -56,6 +56,9 @@ export interface Computer {
   writeBook(folder: string, text: string, was: string | null): Promise<string>;
   /** Keeps a version that was given up, in the backups folder. */
   setAside(folder: string, text: string): Promise<void>;
+  /** A spreadsheet copy that is next to the master file, or null when there is none with this name. */
+  readSpreadsheet(name: string): Promise<Uint8Array | null>;
+  writeSpreadsheet(name: string, bytes: Uint8Array): Promise<void>;
   copy(text: string): Promise<void>;
   /** Runs this before the window closes. */
   beforeClose(finish: () => Promise<void>): void;

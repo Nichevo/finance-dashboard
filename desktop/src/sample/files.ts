@@ -1,6 +1,7 @@
 /** Writes the made-up rows as the banks would: statement files and a copy of a Google sheet. */
 import { strToU8, zipSync } from 'fflate';
-import { addDays, monthRange, weekStart } from '../model/dates';
+import { addDays, monthRange, toSerial, weekStart } from '../model/dates';
+import { makeXlsx, type OutTab } from '../model/makeXlsx';
 import { COLUMNS, facts, type Kind } from '../model/statements';
 import { cents } from '../model/text';
 import { nextNzd, rateKey, type WiseRates } from '../model/wise';
@@ -47,44 +48,14 @@ export function wiseZip(rows: FakeRow[], from: string, to: string): FakeFile {
 
 type Put = (row: number, col: number, value?: string | number, formula?: string) => void;
 
-/** A small .xlsx with the given cells. Only what the tool's reader needs. */
-export function makeXlsx(tabs: { name: string; fill: (put: Put) => void }[]): Uint8Array {
-  const strings: string[] = [];
-  const known = new Map<string, number>();
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const files: Record<string, Uint8Array> = {};
-  tabs.forEach(({ fill }, t) => {
-    const rows = new Map<number, Map<number, string>>();
-    fill((row, col, value, formula) => {
-      const ref = `${colLetters(col)}${row}`;
-      const f = formula ? `<f>${esc(formula)}</f>` : '';
-      let cell = '';
-      if (typeof value === 'number') cell = `<c r="${ref}">${f}<v>${value}</v></c>`;
-      else if (formula) cell = `<c r="${ref}" t="str">${f}<v>${esc(value ?? '')}</v></c>`;
-      else if (value !== undefined && value !== '') {
-        let i = known.get(value);
-        if (i === undefined) {
-          known.set(value, (i = strings.length));
-          strings.push(value);
-        }
-        cell = `<c r="${ref}" t="s"><v>${i}</v></c>`;
-      }
-      if (!cell) return;
-      let r = rows.get(row);
-      if (!r) rows.set(row, (r = new Map()));
-      r.set(col, cell);
-    });
-    const xml = [...rows].sort((a, b) => a[0] - b[0]).map(([n, cells]) => `<row r="${n}">${[...cells].sort((a, b) => a[0] - b[0]).map((c) => c[1]).join('')}</row>`).join('');
-    files[`xl/worksheets/sheet${t + 1}.xml`] = strToU8(`<?xml version="1.0"?><worksheet><sheetData>${xml}</sheetData></worksheet>`);
+/** A tab that is filled one cell at a time. Rows and columns are counted from 1. */
+export function makeTab(name: string, fill: (put: Put) => void): OutTab {
+  const rows: OutTab['rows'] = [];
+  fill((row, col, v, f) => {
+    (rows[row - 1] ??= [])[col - 1] = { v, f };
   });
-  files['xl/sharedStrings.xml'] = strToU8(`<?xml version="1.0"?><sst>${strings.map((s) => `<si><t>${esc(s)}</t></si>`).join('')}</sst>`);
-  files['xl/workbook.xml'] = strToU8(`<?xml version="1.0"?><workbook><sheets>${tabs.map((t, i) => `<sheet name="${esc(t.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
-  files['xl/_rels/workbook.xml.rels'] = strToU8(`<?xml version="1.0"?><Relationships>${tabs.map((_, i) => `<Relationship Id="rId${i + 1}" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`);
-  return zipSync(files);
+  return { name, rows };
 }
-
-/** ISO date -> the spreadsheet's day number. */
-const serial = (iso: string) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86400000);
 
 /** Where the made-up sheet has its three bank tables. */
 const AT: Record<Kind, number> = { card: 2, account: 15, wise: 37 };
@@ -92,13 +63,18 @@ const MEMO_TABLE = 29;
 
 export const PLAN_COLUMNS: [string, boolean][] = [
   ['Salary', true], ['Groceries', false], ['Lunches', false], ['Power', false], ['Rates', false], ['Loan', false], ['Loan interest', false], ['Fuel', false],
-  ['Parking', false], ['Streaming', false], ['Software', false], ['Hobbies', false], ['House', false], ['Health', false], ['Clothes', false], ['Outings', false], ['Gifts', false], ['Holidays', false],
+  ['Parking', false], ['Streaming', false], ['Software', false], ['Hobbies', false], ['House', false], ['Health', false], ['Clothes', false], ['Outings', false], ['Gifts', false], ['Holidays', false], ['Pets', false],
 ];
+
+/** Cat food is bought with the groceries. The made-up household types it into a column of its own, which moves it to Pets. */
+export const CAT_FOOD = 40;
+const CAT_FOOD_COLUMN = PLAN_COLUMNS.length + 3;
+const MOVED: Record<string, number> = { Groceries: -1, Pets: 1 };
 
 /** Forecasts for the months ahead, made up. */
 const FORECAST: Record<string, number> = {
   Salary: 12400, Groceries: 620, Lunches: 180, Power: 200, Rates: 310, Loan: 850, 'Loan interest': 400, Fuel: 150, Parking: 20, Streaming: 21.99, Software: 50, Hobbies: 45,
-  House: 150, Health: 60, Clothes: 80, Outings: 60, Gifts: 100, Holidays: 0,
+  House: 150, Health: 60, Clothes: 80, Outings: 60, Gifts: 100, Holidays: 0, Pets: 40,
 };
 
 export interface FakeSheetOptions {
@@ -108,11 +84,13 @@ export interface FakeSheetOptions {
   from?: string;
   to?: string;
   ahead?: string;
+  /** What a planning cell has instead of its formula, by "Category|month". Null leaves it empty. */
+  typed?: Record<string, number | null>;
 }
 
 /** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. */
 export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile {
-  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2027-06' } = options;
+  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2027-06', typed: instead = {} } = options;
   const inSheet = rows.filter((r) => r.date <= `${to}-31`);
   const tables: Record<Kind, FakeRow[]> = {
     card: inSheet.filter((r) => r.kind === 'card'),
@@ -130,9 +108,9 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     if (kind === 'wise' && (i === 1 || i === 2)) {
       const [d, m, y] = v.slice(0, 10).split('-');
       const [h, min, s] = i === 2 ? v.slice(11).split(':').map(Number) : [0, 0, 0];
-      return serial(`${y}-${m}-${d}`) + (h * 3600 + min * 60 + s) / 86400;
+      return toSerial(`${y}-${m}-${d}`) + (h * 3600 + min * 60 + s) / 86400;
     }
-    if (kind !== 'wise' && /^\d{4}\/\d\d\/\d\d$/.test(v)) return serial(v.replace(/\//g, '-'));
+    if (kind !== 'wise' && /^\d{4}\/\d\d\/\d\d$/.test(v)) return toSerial(v.replace(/\//g, '-'));
     return /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
   };
   const memos: [string, string][] = [['LOAN - PRINCIPAL 0091', 'Loan'], ['LOAN - INTEREST 0091', 'Loan interest']];
@@ -153,7 +131,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         if (kind === 'wise') {
           rates = nextNzd(rates, r.raw, f.amount, f.currency).rates;
           const nzd = f.currency === 'NZD' ? f.amount : f.amount / rates.rate[f.currency];
-          put(row, at - 5, serial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`);
+          put(row, at - 5, toSerial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`);
           put(row, at - 4, r.category);
           put(row, at - 3, r.category ? nzd : 0, `IFERROR(IF(${L(at - 4)}${row}<>"",${L(at + 3)}${row}/IF($${L(at + 4)}${row}="NZD",1,SUMIF($${L(at - 2)}$1:$${L(at - 2)}$1,$${L(at + 4)}${row},$${L(at - 2)}${row}:$${L(at - 2)}${row})),0),0)`);
           put(row, at - 2, n ? rates.rate.USD : 0.6, n ? `IFERROR(SUMPRODUCT(($${L(at - 1)}$2:$${L(at - 1)}${row}=${L(at - 2)}$1&"T")*$${L(at + 3)}$2:$${L(at + 3)}${row}*$${L(at + 10)}$2:$${L(at + 10)}${row})/SUMIF($${L(at - 1)}$2:$${L(at - 1)}${row},${L(at - 2)}$1&"T",$${L(at + 3)}$2:$${L(at + 3)}${row}),${L(at - 2)}${row - 1})` : undefined);
@@ -164,10 +142,10 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         const after = at + width;
         const text = `$${L(at + (kind === 'card' ? 5 : 4))}`;
         put(row, after, r.category, n % 3 ? `IFERROR(INDEX($${L(at)}$2:$${L(after)}${row - 1},MATCH(${text}${row},${text}$2:${text}${row - 1},FALSE),${width + 1}),"")` : undefined);
-        put(row, after + 1, serial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`);
+        put(row, after + 1, toSerial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`);
         let c = after + 2;
         if (kind === 'account') {
-          put(row, c++, serial(weekStart(f.date)), `Date(Year(${d}),Month(${d}),Day(${d}))-WeekDay(Date(Year(${d}),Month(${d}),Day(${d})),1)+3`);
+          put(row, c++, toSerial(weekStart(f.date)), `Date(Year(${d}),Month(${d}),Day(${d}))-WeekDay(Date(Year(${d}),Month(${d}),Day(${d})),1)+3`);
           const memo = memos.find((m) => m[0] === r.raw[5]);
           put(row, c++, memo?.[1] ?? '', `IFERROR(INDEX($${L(MEMO_TABLE)}$1:$${L(MEMO_TABLE + 1)}$20,MATCH(${L(at + 5)}${row},$${L(MEMO_TABLE)}$1:$${L(MEMO_TABLE)}$20,FALSE),2),"")`);
         }
@@ -188,13 +166,19 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
   const plan = (put: Put) => {
     put(3, 1, 'Month');
     PLAN_COLUMNS.forEach(([name], i) => put(3, i + 2, name));
+    put(3, CAT_FOOD_COLUMN, 'Cat food');
     monthRange(from, ahead).forEach((m, n) => {
       const row = n + 4;
-      put(row, 1, serial(`${m}-01`));
+      put(row, 1, toSerial(`${m}-01`));
+      if (m <= to) put(row, CAT_FOOD_COLUMN, CAT_FOOD);
       PLAN_COLUMNS.forEach(([name, income], i) => {
         const c = i + 2;
         if (m > to) {
           put(row, c, FORECAST[name]);
+          return;
+        }
+        if (`${name}|${m}` in instead) {
+          put(row, c, instead[`${name}|${m}`] ?? undefined);
           return;
         }
         const of = (kind: Kind) => sums.get(`${name}|${m}|${kind}`) ?? 0;
@@ -202,12 +186,14 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         const cardPart = part(AT.card + 7, AT.card + 8, AT.card + 6);
         const accountPart = part(AT.account + 7, AT.account + 8, AT.account + 6);
         const wisePart = part(AT.wise - 4, AT.wise - 5, AT.wise - 3);
+        const moved = MOVED[name] ?? 0;
+        const more = moved ? `${moved < 0 ? '-' : '+'}${colLetters(CAT_FOOD_COLUMN)}${row}` : '';
         if (income) put(row, c, of('card') + of('account'), `${cardPart}+${accountPart}`);
-        else put(row, c, of('card') - of('account') - of('wise'), `${cardPart}+-${accountPart}+-${wisePart}`);
+        else put(row, c, of('card') - of('account') - of('wise') + moved * CAT_FOOD, `${cardPart}+-${accountPart}+-${wisePart}${more}`);
       });
     });
   };
-  return { name: 'Sample finances.xlsx', bytes: makeXlsx([{ name: 'Notes', fill: (put) => put(1, 1, 'Made up') }, { name: 'Bank', fill: bank }, { name: 'Plan', fill: plan }]) };
+  return { name: 'Sample finances.xlsx', bytes: makeXlsx([makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), makeTab('Plan', plan)]) };
 }
 
 /** Everything a folder of statement files would hold at the start of January 2027. */
