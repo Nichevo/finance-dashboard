@@ -58,7 +58,7 @@ export const isCounted = (h: Holding) => h.is === 'investment' || h.is === 'loan
 const goesOn = (h: Holding) => isCounted(h) || (h.is === 'apart' && (h.rate !== undefined || !!h.paid?.length || h.plus !== undefined));
 
 /** What a plan's figure means for a holding: money that comes in from it is money that goes out of the holding. */
-const signOf = (c: PlanColumn | undefined) => (c && !c.holds && c.income ? -1 : 1);
+export const signOf = (c: PlanColumn | undefined) => (c && !c.holds && c.income ? -1 : 1);
 
 /** One holding, or several together. A time goes from the values of one month to those of another, or starts at the very beginning. */
 export interface Sums {

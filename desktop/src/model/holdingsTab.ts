@@ -267,7 +267,8 @@ export function readHoldings({ grid, nameRow, monthCol, months, over, keys }: Pl
       if (interest) h.interest = interest;
     }
     if (grows) h.rate = Number((rule!.grows * 12).toPrecision(10));
-    if (rule?.cell) out.growth[key] = rule.cell;
+    // Only a cell that has the growth in a month can get another one.
+    if (rule?.cell && Math.abs((grid.number(Number(rule.cell.replace(/\D+/, '')), colNumber(rule.cell.replace(/\d+/, ''))) ?? 0) - rule.grows) < 1e-9) out.growth[key] = rule.cell;
     out.holdings.push(h);
   }
 

@@ -11,12 +11,13 @@ import { blocksOf, cellAt, colourOf, isGroup, lastTwelve, MEASURES, nextTwelve, 
 import { isForGoogle } from '../model/planToGoogle';
 import { addYear, dropYear, lastAdded, nextYear } from '../model/planYears';
 import { planWith, shape, type Change } from '../model/shape';
-import { catKey, parseDelimited } from '../model/text';
+import { catKey } from '../model/text';
 import { addUp, rowCount, total, unplanned } from '../model/totals';
+import { cellsIn, copyBlock, fillBlock, pasteBlock, type Cells, type Copied, type Filled } from './blockEdit';
 import { allNames } from './categories';
 import { CellBar } from './CellBar';
 import { list, percent, plural, whole } from './format';
-import { blockOf, Grid, type Cell, type GridHandle, type GridText, type Heading, type Selection } from './Grid';
+import { Grid, type Cell, type GridHandle, type GridText, type Heading, type Selection } from './Grid';
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
@@ -296,12 +297,6 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     put([{ when: r.when, key: column.key, entry: e }], 'typing');
     return true;
   };
-  const cellsIn = (s: Selection) => {
-    const b = blockOf(s);
-    return rows.slice(b.top, b.bottom + 1).flatMap((r) => columns.slice(b.left, b.right + 1).map((c) => ({ r, c })));
-  };
-  /** Copying and filling go by lines of the same kind, so that a year's total between the months is passed over. */
-  const lines = (top: number, bottom: number, like: TableRow) => rows.slice(top, bottom + 1).filter((r) => r.is === like.is);
   const contentOf = (r: TableRow, c: TableColumn): Entry | null => {
     const column = canType(r, c);
     if (column?.holds === 'words') return book.words[r.when]?.[c.key] ?? null;
@@ -315,52 +310,20 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     if (c.measure) return v === undefined ? '' : c.measure.as === 'share' ? `${Math.round(v * 1000) / 10}%` : String(Math.round(v * 100) / 100);
     return String(Math.round((v ?? 0) * 100) / 100);
   };
-  const copied = useRef<{ text: string; entries: (Entry | null)[][] } | null>(null);
-  const copy = (s: Selection) => {
-    const b = blockOf(s);
-    const cols = columns.slice(b.left, b.right + 1);
-    const some = lines(b.top, b.bottom, rows[s.at.row]);
-    const text = some.map((r) => cols.map((c) => copyOf(r, c)).join('\t')).join('\n');
-    copied.current = { text, entries: some.map((r) => cols.map((c) => contentOf(r, c))) };
-    return text;
+  // A year's total between the months is passed over.
+  const cells: Cells<TableRow, TableColumn, Entry> = {
+    rows, columns, contentOf, kindOf: (r) => r.is, canType: (r, c) => !!canType(r, c), textOf: copyOf, read: (text, r, c) => read(r, canType(r, c)!, text),
   };
-  /** Puts a block of entries in from this cell on. What can't be typed into, such as a total, is passed over. */
-  const lay = (s: Selection, block: (Entry | null | undefined)[][]) => {
-    const b = blockOf(s);
-    const targets = lines(b.top, rows.length - 1, rows[s.at.row]);
-    const tall = lines(b.top, b.bottom, rows[s.at.row]).length;
-    const wide = b.right - b.left + 1;
-    const [h, w] = [block.length, Math.max(...block.map((line) => line.length))];
-    // A block that fits in the selection a whole number of times fills it.
-    const [down, across] = [tall % h ? h : Math.max(h, tall), wide % w ? w : Math.max(w, wide)];
-    const cells: CellEntry[] = [];
-    let bad = 0;
-    for (let i = 0; i < Math.min(down, targets.length); i++) {
-      for (let j = 0; j < across; j++) {
-        const column = canType(targets[i], columns[b.left + j]);
-        if (!column) continue;
-        const e = block[i % h][j % w];
-        if (e === undefined) bad++;
-        else cells.push({ when: targets[i].when, key: column.key, entry: e });
-      }
-    }
-    put(cells, 'pasting');
+  const entries = (filled: Filled<TableRow, TableColumn, Entry>[]) => filled.map(({ r, c, entry }): CellEntry => ({ when: r.when, key: c.key, entry }));
+  const copied = useRef<Copied<Entry> | null>(null);
+  const copy = (s: Selection) => (copied.current = copyBlock(cells, s)).text;
+  const onPaste = (s: Selection, text: string) => {
+    const { cells: filled, bad } = pasteBlock(cells, s, text, copied.current);
+    put(entries(filled), 'pasting');
     if (bad) session.tell(`${plural(bad, 'cell')} couldn’t be read as a number, so ${bad === 1 ? 'it' : 'they'} stayed as before.`, { bad: true });
   };
-  const onPaste = (s: Selection, text: string) => {
-    const mine = copied.current?.text === text.replace(/\r\n/g, '\n').replace(/\n$/, '') ? copied.current.entries : null;
-    const left = blockOf(s).left;
-    const words = (j: number) => !!columns[left + j]?.words;
-    const block = mine ?? parseDelimited(text, '\t').map((line) => line.map((t, j) => (words(j) ? t.trim() || null : readEntry(t))));
-    if (block.length) lay(s, block);
-  };
-  const onFill = (source: Selection, top: number, bottom: number) => {
-    const b = blockOf(source);
-    const cols = columns.slice(b.left, b.right + 1);
-    const block = lines(b.top, b.bottom, rows[b.top]).map((r) => cols.map((c) => contentOf(r, c)));
-    put(lines(top, bottom, rows[b.top]).flatMap((r, i) => cols.flatMap((c, j) => (canType(r, c) ? [{ when: r.when, key: c.key, entry: block[i % block.length][j] }] : []))), 'filling');
-  };
-  const onClear = (s: Selection) => put(cellsIn(s).flatMap(({ r, c }) => (canType(r, c) && (r.is === 'budget' || contentOf(r, c) !== null) ? [{ when: r.when, key: c.key, entry: null }] : [])), 'clearing');
+  const onFill = (source: Selection, top: number, bottom: number) => put(entries(fillBlock(cells, source, top, bottom)), 'filling');
+  const onClear = (s: Selection) => put(cellsIn(cells, s).flatMap(({ r, c }) => (canType(r, c) && (r.is === 'budget' || contentOf(r, c) !== null) ? [{ when: r.when, key: c.key, entry: null }] : [])), 'clearing');
   const onOpen = (at: Cell) => {
     const r = rows[at.row];
     const c = columns[at.col];
@@ -411,7 +374,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   ];
 
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
-  const picked = cellsIn(chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' ? [] : (cellAt(book, figures, r, c) ?? [])));
+  const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' ? [] : (cellAt(book, figures, r, c) ?? [])));
   const later = rows.slice(chosen.at.row + 1).filter((r) => r.is === 'month' && r.ahead);
   const size = SIZES.indexOf(view.size);
   const choose = (c: Cell) => setSelection({ at: c, to: c });
