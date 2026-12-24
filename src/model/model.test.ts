@@ -199,6 +199,7 @@ describe('host sheet', async () => {
   it('keeps a sheet the device was given, and does nothing without a host sheet', () => {
     const own = { ...base, source: 'google' as const, spreadsheetId: 'b'.repeat(30) };
     expect(withHostSheet(own, fake)).toBe(own);
+    expect(withHostSheet({ ...base, source: 'tool' }, fake)).toMatchObject({ source: 'tool', spreadsheetId: fake });
     expect(withHostSheet(base, '')).toBe(base);
   });
 });

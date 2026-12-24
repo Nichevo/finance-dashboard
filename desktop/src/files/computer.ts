@@ -15,6 +15,8 @@ export interface Settings {
   /** Where the spare backups go, and when the last one was made, in milliseconds. */
   spare?: string | null;
   spared?: number | null;
+  /** Where the copy for the app goes, and the key that locks it. The key is never in that folder. */
+  app?: { folder: string; key: string } | null;
 }
 
 /** The spare backups there are. */
@@ -71,6 +73,13 @@ export interface Computer {
   /** A spreadsheet copy that is next to the master file, or null when there is none with this name. */
   readSpreadsheet(name: string): Promise<Uint8Array | null>;
   writeSpreadsheet(name: string, bytes: Uint8Array): Promise<void>;
+  /** The app's own folder in Dropbox, when there is one and the app keeps something there. */
+  appFolder(): Promise<string | null>;
+  /** What the app reads in the workbooks, which is kept next to the master file. */
+  readAppPart(folder: string): Promise<string | null>;
+  writeAppPart(folder: string, text: string): Promise<void>;
+  /** Puts the locked copy for the app in its folder. Anything that isn't locked is refused. */
+  writeLocked(bytes: Uint8Array): Promise<void>;
   /** The file with prices that MarketMonitor keeps on this PC, or null when there is none. */
   prices(): Promise<string | null>;
   /** Tells MarketMonitor which prices are needed: their symbols, and nothing else. */

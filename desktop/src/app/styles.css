@@ -1428,6 +1428,15 @@ select {
   flex-direction: column;
   gap: 8px;
 }
+.settings .facts {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.settings input.key {
+  width: 330px;
+  font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}
 .settings .folders li {
   display: flex;
   justify-content: space-between;

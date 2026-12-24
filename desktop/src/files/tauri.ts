@@ -48,6 +48,10 @@ export function tauriComputer(): Computer {
       return bytes.length ? bytes : null;
     },
     writeSpreadsheet: (name, bytes) => call('write_spreadsheet', bytes, { name }),
+    appFolder: () => call('app_folder'),
+    readAppPart: (folder) => call('read_app_part', { folder }),
+    writeAppPart: (folder, text) => call('write_app_part', { folder, text }),
+    writeLocked: (bytes) => call('write_locked', bytes),
     prices: () => call('read_prices'),
     wantPrices: (symbols) => call('want_prices', { symbols }),
     copy: (text) => navigator.clipboard.writeText(text),

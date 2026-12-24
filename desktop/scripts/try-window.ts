@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * breakdowns, holdings, prices, copying for Google, closing and opening again. GitHub runs it after every Windows build.
+ * breakdowns, holdings, prices, copying for Google, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -10,9 +10,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
+import { buildLedger } from '../../src/data/ledger';
+import { openKey, unlock } from '../../src/data/locked';
+import { LOCKED_NAME, readToolCopy, sheetDataOf } from '../../src/data/toolCopy';
 import { readBook } from '../src/model/book';
 import { spreadsheetOf } from '../src/model/spreadsheet';
-import { googleCopy, statementFolder } from '../src/sample/files';
+import { appSheet } from '../src/sample/app';
+import { statementFolder } from '../src/sample/files';
 import { fakePrices } from '../src/sample/shares';
 import { fakeRows } from '../src/sample/world';
 import { openWorkbook } from '../src/model/xlsx';
@@ -26,6 +30,8 @@ const root = mkdtempSync(join(tmpdir(), 'finance-tool-'));
 const money = join(root, 'Dropbox', 'Money');
 const master = join(money, 'Finance master.json');
 const spreadsheet = join(money, 'Finance spreadsheet.xlsx');
+/** The folder that the finance app has in Dropbox, with the file that it syncs. */
+const appFolder = join(root, 'Dropbox', 'Apps', 'Finance app');
 /** Where MarketMonitor and the tool leave each other files. */
 const prices = join(process.env.LOCALAPPDATA!, 'MarketMonitor prices');
 const env = { ...process.env, APPDATA: join(root, 'appdata') };
@@ -55,18 +61,19 @@ function openToScripts() {
     New-ItemProperty -Path $key -Name '${basename(exe)}' -Value '--remote-debugging-port=${PORT}' -PropertyType String -Force | Out-Null`);
 }
 
-/** Statement files, a copy of the sheet in Downloads, and Dropbox's note about where its folder is. */
+/** Statement files, a copy of the sheet in Downloads, the app's folder, and Dropbox's note about where its own is. */
 function putFiles() {
   const rows = fakeRows();
   const statements = join(money, 'Statements');
-  for (const folder of [statements, join(root, 'appdata', 'Dropbox'), join(homedir(), 'Downloads'), pictures]) mkdirSync(folder, { recursive: true });
+  for (const folder of [statements, join(root, 'appdata', 'Dropbox'), join(homedir(), 'Downloads'), appFolder, pictures]) mkdirSync(folder, { recursive: true });
   statementFolder(rows).forEach((f, i, all) => {
     writeFileSync(join(statements, f.name), f.bytes);
     const saved = Date.now() / 1000 - (all.length - i) * 3600;
     utimesSync(join(statements, f.name), saved, saved);
   });
-  const sheet = googleCopy(rows);
+  const sheet = appSheet(rows);
   writeFileSync(join(homedir(), 'Downloads', sheet.name), sheet.bytes);
+  writeFileSync(join(appFolder, 'sync.json'), '{"version": 1, "stores": {}}');
   writeFileSync(join(root, 'appdata', 'Dropbox', 'info.json'), JSON.stringify({ personal: { path: join(root, 'Dropbox') } }));
 }
 
@@ -300,9 +307,9 @@ try {
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
   console.log('ok  it opens again without questions');
-  await until('the spare backup is made', () => readdirSync(spare).length === 2);
-  const [first, sheetToo] = readdirSync(spare).map((name) => join(spare, name));
-  if (readFileSync(first, 'utf8') !== readFileSync(master, 'utf8') || !readFileSync(sheetToo).equals(readFileSync(spreadsheet))) throw new Error('The spare backup isn’t the same as the files.');
+  await until('the spare backup is made', () => readdirSync(spare).length === 3);
+  const [appToo, first, sheetToo] = readdirSync(spare).map((name) => join(spare, name));
+  if (readFileSync(first, 'utf8') !== readFileSync(master, 'utf8') || !readFileSync(sheetToo).equals(readFileSync(spreadsheet)) || basename(appToo) !== 'Finance app data.json') throw new Error('The spare backup isn’t the same as the files.');
 
   // An older copy that is open in Excel, which lets nobody else change it.
   writeFileSync(spreadsheet, spreadsheetOf(bookInFile(), 'an older version', new Date().toISOString()));
@@ -325,6 +332,18 @@ try {
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('Up to date, checked').waitFor();
   console.log('ok  a spreadsheet copy that is open in another program is made as soon as it is closed');
+
+  const forApp = page.locator('section', { hasText: 'The copy for your app' });
+  await forApp.getByRole('button', { name: 'Use the app’s folder in Dropbox' }).click();
+  await forApp.getByText('Up to date, checked').waitFor();
+  await forApp.scrollIntoViewIfNeeded();
+  await picture(page, '14 the copy for the app');
+  const { key } = JSON.parse(readFileSync(settings, 'utf8')).app;
+  const inApp = buildLedger(sheetDataOf(readToolCopy(await unlock(new Uint8Array(readFileSync(join(appFolder, LOCKED_NAME))), await openKey(key)))));
+  const cards = inApp.data.columns.card_category.filter(Boolean).length - 1;
+  const inBook = rowsInFile().filter((r) => r.kind === 'card' && r.category).length;
+  if (cards !== inBook) throw new Error(`The copy for the app has ${cards} card rows with a category, and the master file has ${inBook}.`);
+  console.log(`ok  the app gets a locked copy, with ${inApp.months.length} months and all ${cards} card rows`);
 
   const second = spawn(exe, { env });
   await until('a second start goes away again', () => second.exitCode !== null);

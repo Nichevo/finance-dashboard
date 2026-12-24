@@ -1,5 +1,5 @@
 //! A spare backup in another place, such as a NAS: the master file as it was at the end of each day, and the newest
-//! spreadsheet copy.
+//! spreadsheet copy, and what the app reads.
 use std::{fs, path::Path, time::SystemTime};
 
 use chrono::{DateTime, Local, NaiveDate};
@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::{
     copies,
     files::{reason, swap_in},
-    master,
+    for_app, master,
 };
 
 const SPREADSHEET: &str = "Finance spreadsheet.xlsx";
@@ -66,6 +66,9 @@ pub fn keep(folder: &Path, spare: &Path) -> Result<Kept, String> {
         .map_err(|e| format!("The spreadsheet copy couldn’t be read: {}", reason(&e)))?
     {
         copy(spare, SPREADSHEET, &sheet)?;
+    }
+    if let Some(part) = for_app::read_part(folder)? {
+        copy(spare, for_app::PART, part.as_bytes())?;
     }
     Ok(Kept {
         day: day.to_string(),
@@ -144,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_the_newest_spreadsheet_copy_along() {
+    fn takes_the_newest_spreadsheet_copy_and_the_app_data_along() {
         let (money, spare) = places("2027-01-20", "[]");
         let (money, spare) = (money.path(), spare.path());
         for (name, age) in [
@@ -159,11 +162,13 @@ mod tests {
                 .and_then(|f| f.set_modified(SystemTime::now() - Duration::from_secs(age)))
                 .unwrap();
         }
+        for_app::write_part(money, "{\"from\": {}}").unwrap();
         keep(money, spare).unwrap();
         assert_eq!(
             fs::read_to_string(spare.join(SPREADSHEET)).unwrap(),
             "Finance spreadsheet 2.xlsx"
         );
+        assert_eq!(for_app::read_part(spare), Ok(Some("{\"from\": {}}".into())));
     }
 
     #[test]

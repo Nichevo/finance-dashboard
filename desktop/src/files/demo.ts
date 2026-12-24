@@ -1,5 +1,6 @@
 /** A pretend computer for the browser demo and the tests: made-up files, kept in memory only. */
-import { googleCopy, statementFolder } from '../sample/files';
+import { appSheet, fundsCopy } from '../sample/app';
+import { statementFolder } from '../sample/files';
 import { fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type SavedBook, type Settings } from './computer';
@@ -7,6 +8,7 @@ import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type SavedBo
 const ROOT = 'C:\\Dropbox\\Money';
 const STATEMENTS = `${ROOT}\\Statements`;
 const SPARE = '\\\\NAS\\Backups\\Money';
+const APP = 'C:\\Dropbox\\Apps\\Finance app';
 const MINUTE = 60_000;
 
 export interface DemoComputer extends Computer {
@@ -19,6 +21,9 @@ export interface DemoComputer extends Computer {
   spare: Map<string, string> | null;
   /** The spreadsheet copies, by name. */
   spreadsheets: Map<string, Uint8Array>;
+  /** What is kept of what the app reads, and the locked copy that the app gets. */
+  appPart: string | null;
+  locked: Uint8Array | null;
   /** The symbols that prices were asked for. */
   wanted: string[];
 }
@@ -36,8 +41,9 @@ export function demoComputer(options: Options = {}): DemoComputer {
   const rows = fakeRows(from);
   const started = Date.now();
   const statements = statementFolder(rows).map((f, i, all) => ({ ...f, path: `${STATEMENTS}\\${f.name}`, modified: started - (all.length - i) * 60 * MINUTE }));
-  const sheet = { ...googleCopy(rows, { from }), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
+  const sheet = { ...appSheet(rows, { from }), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
   const shares = { ...sharesCopy(), path: 'C:\\Downloads\\Sample investments.xlsx', modified: started - 90 * MINUTE };
+  const funds = { ...fundsCopy(), path: 'C:\\Downloads\\Sample funds.xlsx', modified: started - 95 * MINUTE };
   const info = ({ path, name, modified }: FileInfo): FileInfo => ({ path, name, modified });
   let settings: Settings | null = null;
   const me: DemoComputer = {
@@ -46,6 +52,8 @@ export function demoComputer(options: Options = {}): DemoComputer {
     aside: [],
     spare: new Map(),
     spreadsheets: new Map(),
+    appPart: null,
+    locked: null,
     wanted: [],
     settings: async () => settings,
     saveSettings: async (s) => {
@@ -54,14 +62,14 @@ export function demoComputer(options: Options = {}): DemoComputer {
     dropbox: async () => 'C:\\Dropbox',
     findStatements: async () => [{ path: STATEMENTS, files: statements.length, newest: statements[statements.length - 1].modified }],
     statementFiles: async (folder) => (folder === STATEMENTS ? statements.map(info) : []),
-    downloads: async () => [info(sheet), info(shares)],
+    downloads: async () => [info(sheet), info(shares), info(funds)],
     read: async (path) => {
-      const f = [...statements, sheet, shares].find((x) => x.path === path);
+      const f = [...statements, sheet, shares, funds].find((x) => x.path === path);
       if (!f) throw new Error(`${path} isn’t there any more.`);
       return f.bytes;
     },
-    chooseFolder: async (title) => (/spare/.test(title) ? SPARE : ROOT),
-    chooseFile: async (title, kind) => info(kind === 'statement' ? statements[statements.length - 1] : /shares/.test(title) ? shares : sheet),
+    chooseFolder: async (title) => (/spare/.test(title) ? SPARE : /app/.test(title) ? APP : ROOT),
+    chooseFile: async (title, kind) => info(kind === 'statement' ? statements[statements.length - 1] : /shares/.test(title) ? shares : /app/.test(title) ? funds : sheet),
     readBook: async () => me.saved,
     stamp: async () => me.saved?.stamp ?? null,
     writeBook: async (_folder, text, was) => {
@@ -80,6 +88,14 @@ export function demoComputer(options: Options = {}): DemoComputer {
     readSpreadsheet: async (name) => me.spreadsheets.get(name) ?? null,
     writeSpreadsheet: async (name, bytes) => {
       me.spreadsheets.set(name, bytes);
+    },
+    appFolder: async () => APP,
+    readAppPart: async () => me.appPart,
+    writeAppPart: async (_folder, text) => {
+      me.appPart = text;
+    },
+    writeLocked: async (bytes) => {
+      me.locked = bytes;
     },
     prices: async () => (options.hasPrices && me.wanted.length ? fakePrices(me.wanted, new Date()) : null),
     wantPrices: async (symbols) => {

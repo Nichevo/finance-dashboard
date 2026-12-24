@@ -11,6 +11,8 @@
  * - The refresh token is kept in this device's localStorage; Disconnect
  *   revokes it. Only the stores in SYNCED_KEYS are written to Dropbox: never
  *   sheet data, the sheet ID or the Google token.
+ * - The Finance Tool can leave its locked copy in the same folder. The app
+ *   only reads that file.
  */
 import type { Store } from './merge';
 import { mergeStores, SYNCED_KEYS } from './merge';
@@ -106,15 +108,25 @@ export async function disconnect(): Promise<void> {
   }
 }
 
-async function download(token: string): Promise<Store> {
+/** A file in the app's folder, or null when it isn't there. */
+async function get(token: string, path: string): Promise<Response | null> {
   const r = await fetch('https://content.dropboxapi.com/2/files/download', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Dropbox-API-Arg': JSON.stringify({ path: FILE }) },
+    headers: { Authorization: `Bearer ${token}`, 'Dropbox-API-Arg': JSON.stringify({ path }) },
   });
-  if (r.status === 409) return {}; // not there yet
+  if (r.status === 409) return null;
   if (!r.ok) throw new Error(`Couldn't read from Dropbox (${r.status}).`);
-  const body = (await r.json()) as { stores?: Store };
-  return body.stores ?? {};
+  return r;
+}
+
+async function download(token: string): Promise<Store> {
+  const body = (await (await get(token, FILE))?.json()) as { stores?: Store } | undefined;
+  return body?.stores ?? {};
+}
+
+export async function readFile(name: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  const r = await get(await accessToken(), `/${name}`);
+  return r && new Uint8Array(await r.arrayBuffer());
 }
 
 async function upload(token: string, stores: Store): Promise<void> {
