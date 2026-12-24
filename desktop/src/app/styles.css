@@ -1579,7 +1579,9 @@ dialog:has(.measures) {
   width: min(660px, calc(100vw - 40px));
 }
 dialog:has(.types) {
-  width: min(1100px, calc(100vw - 40px));
+  width: fit-content;
+  min-width: min(640px, calc(100vw - 40px));
+  max-width: min(1100px, calc(100vw - 40px));
 }
 dialog::backdrop {
   background: rgb(17 24 39 / 35%);

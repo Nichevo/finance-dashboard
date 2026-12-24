@@ -58,7 +58,7 @@ export function TypesDialog({ book, figures, hidden, isNew, onDo, onClose }: { b
   };
 
   return (
-    <Dialog title="Expense types" onClose={onClose} wide>
+    <Dialog title="Expense types" onClose={onClose}>
       <form
         className="types-form"
         onSubmit={(e) => {
