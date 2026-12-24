@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAT_FOOD, googleCopy, statementFolder, wiseZip } from '../sample/files';
+import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import { emptyBook, makeTxn, spent, type Book } from './book';
 import { readGoogleCopy } from './googleCopy';
@@ -11,7 +12,7 @@ import { openWorkbook } from './xlsx';
 
 const all = fakeRows();
 const want = new Map(all.map((r) => [makeTxn(r.kind, r.raw).id, r.category]));
-const start = mergeGoogle(emptyBook(), readGoogleCopy(openWorkbook(googleCopy(all).bytes)), 'copy.xlsx', '').book;
+const start = mergeGoogle(emptyBook(), readGoogleCopy(openWorkbook(googleCopy(all).bytes), TODAY), 'copy.xlsx', '').book;
 const files = statementFolder(all).flatMap((f) => readFile(f.name, f.bytes));
 const december = all.filter((r) => r.date >= '2026-12-01');
 const done = takeIn(start, files, '2027-01-02T09:00:00Z');

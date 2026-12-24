@@ -1,0 +1,92 @@
+/** Blocks of changed cells to copy, each with the cell in the sheet that it goes in. */
+import { useState } from 'react';
+import { monthLabel, MONTH_NAMES } from '../model/dates';
+import { GROWTH } from '../model/holdingEdit';
+import { isYear } from '../model/planEdit';
+import type { PlanBlock, PlanCell } from '../model/planToGoogle';
+import { list, plural } from './format';
+import type { Session } from './session';
+
+/** "January 2027", "Jan to Mar 2027", "budget for 2027" or "expected growth". */
+export function span(from: string, to = from): string {
+  if (from === GROWTH) return 'expected growth';
+  if (isYear(from)) return from === to ? `budget for ${from}` : `budgets for ${from} to ${to}`;
+  if (from === to) return monthLabel(from);
+  const short = (m: string) => MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3);
+  return `${short(from)}${from.slice(0, 4) === to.slice(0, 4) ? '' : ` ${from.slice(0, 4)}`} to ${short(to)} ${to.slice(0, 4)}`;
+}
+
+interface Props {
+  tab: string;
+  /** `same` is how many cells of a block are as they were. They only go along because they are in between. */
+  blocks: (PlanBlock & { same?: number })[];
+  session: Session;
+}
+
+export function PasteTable({ tab, blocks, session }: Props) {
+  const [copied, setCopied] = useState<string[]>([]);
+  const idOf = (b: PlanBlock) => `${b.cell}|${b.text}`;
+  const last = copied[copied.length - 1];
+  if (!blocks.length) return null;
+  return (
+    <table className="rows">
+      <tbody>
+        {blocks.map((b) => {
+          const isDone = copied.includes(idOf(b));
+          return (
+            <tr key={idOf(b)}>
+              <td>
+                {b.names.length > 3 ? `${b.names[0]} to ${b.names[b.names.length - 1]}` : list(b.names)}, {span(b.from, b.to)}
+                {(b.cells > 1 || !!b.same) && (
+                  <small className="muted">
+                    {' '}
+                    {plural(b.cells, 'cell')}
+                    {b.same ? `, and ${b.same} in between that ${b.same === 1 ? 'stays' : 'stay'} the same` : ''}
+                  </small>
+                )}
+              </td>
+              <td>
+                <button className={isDone ? undefined : 'primary'} onClick={async () => (await session.copyText(b.text)) && setCopied([...copied.filter((x) => x !== idOf(b)), idOf(b)])}>
+                  {isDone ? 'Copy again' : 'Copy'}
+                </button>
+              </td>
+              <td className={isDone ? undefined : 'muted'}>
+                {isDone && last !== idOf(b) && '✓ '}
+                {last === idOf(b) ? 'Now click' : 'Goes in'} <strong className="address">{b.cell}</strong>
+                {last === idOf(b) && (
+                  <>
+                    {' '}
+                    in the <strong>{tab}</strong> tab and press <kbd>Ctrl</kbd> <kbd>V</kbd>
+                  </>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** What was emptied here, which can't be pasted. */
+export function ToEmpty({ cells }: { cells: PlanCell[] }) {
+  if (!cells.length) return null;
+  const [these, them] = cells.length === 1 ? ['this cell', 'it'] : ['these cells', 'them'];
+  return (
+    <p>
+      You emptied {these} here, so empty {them} there as well: {cells.map((c) => `${c.cell} (${c.name}, ${span(c.when)})`).join(', ')}.
+    </p>
+  );
+}
+
+/** How many cells aren't in the sheet yet, and what to do about that. */
+export function NotThereYet({ cells, screen }: { cells: number; screen: string }) {
+  const [isnt, it] = cells === 1 ? ['isn’t', 'it'] : ['aren’t', 'them'];
+  return (
+    <p>
+      <strong>{plural(cells, 'cell')}</strong> that you changed in {screen} {isnt} in your sheet yet. The tool keeps {it} either way, so copy {it} when you want your sheet to have {it} too.
+    </p>
+  );
+}
+
+export const UntilThere = () => <p className="muted small">They leave this list once a fresh copy of your sheet has them.</p>;

@@ -172,14 +172,17 @@ export interface RowOptions {
   budgets: boolean;
 }
 
+/** The months of a table, and the last one that isn't a forecast. */
+type Span = Pick<Figures, 'months' | 'over'>;
+
 /** Whether a row is about what happened, about forecasts, or about both, as this year is. */
-export function timeOf(f: Figures, row: TableRow): 'past' | 'ahead' | 'both' {
+export function timeOf(f: Span, row: TableRow): 'past' | 'ahead' | 'both' {
   if (row.is === 'month') return row.ahead ? 'ahead' : 'past';
   const months = f.months.filter((m) => m.startsWith(row.when));
   return months.every((m) => m > f.over) ? 'ahead' : months.every((m) => m <= f.over) ? 'past' : 'both';
 }
 
-export function rowsFrom(book: Book, f: Figures, { from, folded, totals, budgets }: RowOptions): TableRow[] {
+export function rowsFrom(book: Pick<Book, 'entered'>, f: Span, { from, folded, totals, budgets }: RowOptions): TableRow[] {
   const rows: TableRow[] = [];
   const months = f.months.filter((m) => m >= from);
   const thisYear = Number(addMonths(f.over, 1).slice(0, 4));
@@ -201,7 +204,7 @@ export function rowsFrom(book: Book, f: Figures, { from, folded, totals, budgets
   return rows;
 }
 
-export const yearsOf = (f: Figures) => [...new Set(f.months.map((m) => m.slice(0, 4)))];
+export const yearsOf = (f: Pick<Figures, 'months'>) => [...new Set(f.months.map((m) => m.slice(0, 4)))];
 
 /** The last twelve months that are over, and the next twelve. */
 export const lastTwelve = (f: Figures) => (f.over ? monthRange(addMonths(f.over, -11), f.over) : []);

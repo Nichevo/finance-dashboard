@@ -3,6 +3,7 @@ import type { Book, PlanColumn } from './book';
 import { addMonths, monthRange } from './dates';
 import type { Entry } from './entry';
 import { figuresOf, type Figures } from './figures';
+import { GROWTH } from './holdingEdit';
 import { enter, isNewHere, isYear, type CellEntry } from './planEdit';
 import { notesOf } from './shape';
 
@@ -71,10 +72,10 @@ export function dropYear(book: Book): Book {
   const added = addedMonths(book, f);
   const from = added.find((m) => yearOf(m) === year)!;
   // The year's budget goes along with it, unless the sheet has the first months of the year.
-  const goes = (when: string) => (isYear(when) ? when === year && from.endsWith('-01') : when >= from);
+  const goes = (when: string) => (isYear(when) ? when === year && from.endsWith('-01') : when !== GROWTH && when >= from);
   const without = <T>(list: Record<string, T>) => Object.fromEntries(Object.entries(list).filter(([when]) => !goes(when)));
   const { until: _, ...rest } = book;
-  const b: Book = { ...rest, entered: without(book.entered), forecast: without(book.forecast), words: without(book.words), changed: without(book.changed) };
+  const b: Book = { ...rest, entered: without(book.entered), forecast: without(book.forecast), words: without(book.words), expect: without(book.expect), changed: without(book.changed) };
   // The year before it can be one that was added here as well.
   return added[0] < from ? { ...b, until: String(Number(year) - 1) } : b;
 }

@@ -7,6 +7,7 @@ import { weekStart } from './dates';
 import { memoOf, rowMonth, type Book, type SheetBlock, type Txn } from './book';
 import { withForecasts } from './figures';
 import type { GoogleCopy } from './googleCopy';
+import { keepHoldings } from './holdingEdit';
 import { keepChanges, type Clash } from './planEdit';
 import { googleNames, reshape, withOurNames } from './shape';
 import type { Kind } from './statements';
@@ -68,9 +69,17 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
     // The forecasts of months that are over stay, to look back at.
     Object.assign(read, { plan, extra, typed, entered, words, changed: {}, forecast: { ...book.forecast, ...planning.forecast } });
   }
+  if (planning.holdings) {
+    const { holdings, worth, expect, days } = planning.holdings;
+    Object.assign(read, { holdings, worth, expect, days });
+  }
   // Without a planning tab in the copy, the plan is still the one from before, with everything done to it.
-  const { book: kept, clashes } = keepChanges(planning.plan.length ? reshape(read, shape) : read, book);
-  return { book: withForecasts({ ...kept, rows: [...rows, ...own], statements: book.statements }), added, changed, gone, clashes, copy, asGoogle: withForecasts(read) };
+  const planned = keepChanges(planning.plan.length ? reshape(read, shape) : read, book);
+  const held = keepHoldings(planned.book, book);
+  return {
+    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements }),
+    added, changed, gone, clashes: [...planned.clashes, ...held.clashes], copy, asGoogle: withForecasts(read),
+  };
 }
 
 /** Rows that have a category and aren't in the Google sheet yet. */

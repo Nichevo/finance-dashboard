@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUDGETS, CAT_FOOD, PLAN_COLUMNS, planCell } from '../sample/files';
 import { fakeRows } from '../sample/world';
-import { loadedBook as bookOf, sheetCopy as load } from '../sample/loaded';
+import { loadedBook as bookOf, sheetCopy as load, TODAY } from '../sample/loaded';
 import { compareWithGoogle, type Difference } from './compare';
 import type { Book } from './book';
 import { readGoogleCopy, type GoogleCopy } from './googleCopy';
@@ -42,7 +42,7 @@ describe('loading a copy of the Google sheet', () => {
 
   it('says so when there is no bank tab', () => {
     const wb = { names: ['A'], sheet: () => null };
-    expect(() => readGoogleCopy(wb)).toThrow(/No bank tables/);
+    expect(() => readGoogleCopy(wb, TODAY)).toThrow(/No bank tables/);
   });
 });
 
@@ -71,7 +71,7 @@ describe('the planning tab', () => {
     expect(entered['2027-05']).toMatchObject({ salary: 'last month', power: 'last year', 'loan interest': 'average 3', groceries: 'average 12', lunches: '12*15+40', parking: 20 });
     expect(entered['2027-04'].salary).toBe('6350*2');
     expect(planning.words['2027-02']).toEqual({ '# comment': 'New fridge' });
-    expect(planning.typed['2026-03']).toEqual({ '# car service': 240, '# bonus saver': 150 });
+    expect(planning.typed['2026-03']).toEqual({ '# car service': 240, '# bonus saver': 150, '# fund from work': 120 });
   });
 
   it('reads the budgets, and not the rows that only compare', () => {

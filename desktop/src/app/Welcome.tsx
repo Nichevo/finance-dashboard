@@ -87,7 +87,7 @@ export function Welcome({ state, session }: { state: State; session: Session }) 
         <section className="card">
           <h2>2. A copy of your Google sheet</h2>
           <p>
-            In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>. Your rows, categories and forecasts come from it. The sheet itself isn’t changed.
+            In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>. Your rows, categories, forecasts and holdings come from it. The sheet itself isn’t changed.
           </p>
           {sheet ? (
             <p className="path">

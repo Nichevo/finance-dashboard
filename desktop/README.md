@@ -3,10 +3,10 @@
 A Windows app for bank statements, monthly totals and forecasts. It reads the statements you download from
 your bank and Wise, adds only the rows that are new, suggests a category for each one, and adds up
 every category by month. The planning table has those totals and the forecasts after them in one place, to
-type into like a sheet.
+type into like a sheet. The holdings table does the same for what you own and owe, and says what it returned.
 
-Google Sheets is still the master. The tool copies new rows and changed forecasts in the sheet's own order for
-you to paste, then compares every figure with a fresh copy of the sheet.
+Google Sheets is still the master. The tool copies new rows, changed forecasts and new values in the sheet's own
+order for you to paste, then compares every figure with a fresh copy of the sheet.
 
 ## Your files
 
@@ -14,7 +14,7 @@ you to paste, then compares every figure with a fresh copy of the sheet.
 | --- | --- |
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
-| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, and the planning table with its groups, totals and forecasts as simple formulas. It is made again when you leave or close the tool after a change. |
+| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
 | Which folders to use | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 
@@ -47,6 +47,20 @@ are over are orange and have what the bank rows come to. The ones after them are
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
   or group.
 
+## The holdings table
+
+This one has what every investment, loan and account was worth on one day of each month, such as the 21st. The
+colours are those of the planning table: orange is what it was worth, green is a forecast.
+
+- Type what something is worth, or a sum such as `=1200+350` or `=849/USD`. What you owe has a minus in front.
+- The figures are the values, what was paid in, the gain or the return. The rows at the bottom have the last three
+  up to now, and how much you expect each of them to grow in a year.
+- A forecast is the month before, with its expected growth and what the plan pays in. You can type over it.
+- The line above the table says how a figure came about, such as how much was paid in and how much it grew.
+- The ✎ beside a name opens what it is: an investment, a loan, an account, or something that doesn't count in your
+  wealth, and which columns of the plan pay into it.
+- **+ Add** makes another one. One without anything in it for a year hides by itself, like a column of the plan.
+
 ## How it fits together
 
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:
@@ -56,12 +70,15 @@ are over are orange and have what the bank rows come to. The ones after them are
     year (`planYears.ts`), new categories and groups and moving them (`shape.ts`), expense types
     (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`), and what the table shows
     (`planTable.ts`, `planDrop.ts`)
-  - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`), the way
-    there and back (`googleSync.ts`, `planToGoogle.ts`) and comparing (`compare.ts`)
-  - the spreadsheet copy (`spreadsheet.ts`, `makeXlsx.ts`)
+  - holdings: every value and forecast, and what was paid in (`holdings.ts`), returns (`returns.ts`), typing
+    (`worthEntry.ts`, `holdingEdit.ts`), and what the table shows (`holdingsTable.ts`)
+  - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`,
+    `holdingsTab.ts`), the way there and back (`googleSync.ts`, `planToGoogle.ts`, `holdingsToGoogle.ts`) and
+    comparing (`compare.ts`)
+  - the spreadsheet copy (`spreadsheet.ts`, `holdingsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `Grid.tsx` is the table that works like a sheet, and knows
-  nothing about money.
+  nothing about money. `holdingWords.ts` puts the figures of the holdings table into words.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, dialogs.
@@ -87,6 +104,16 @@ are over are orange and have what the bank rows come to. The ones after them are
 - A percentage goes over the months up to the one that it stands beside, and in the row of a year over that year.
 - A year that was added here stays until the sheet has its months. The sheet's forecasts count from then on, except
   where something else was typed here.
+- A return is the interest a year at which a savings account would have come to the same, with every payment on its
+  own day. When something hasn't been there for a year, it is what it grew in all.
+- Payments come from the bank rows. Until a month has those, what the plan expects counts.
+- What something was worth when it came into the table counts as paid in, unless the payments before that explain it.
+- A large payment within ten days of the values can be in them already, or not yet. It counts on the other side of
+  that day when the two months then make much more sense, and the line above the table says so.
+- A loan costs its interest, over what was owed on average.
+- A return of more than 50% up or down is left out when hardly anything was in it for most of the time.
+- Your wealth is your investments and accounts without what you owe. Something that you keep apart, such as what
+  a child has, doesn't count in it.
 - A category that the tool filled in doesn't count as evidence for later rows until it is in the sheet.
 - A save never replaces a version of the master file that this PC hasn't seen. You choose which one to
   keep, and the other one goes into the backups folder.

@@ -8,6 +8,7 @@
 import type { Book, ByMonth, PlanColumn } from './book';
 import { figuresOf, withForecasts } from './figures';
 import type { GoogleCopy } from './googleCopy';
+import { withPlanKey } from './holdings';
 import { columnKey, headsOf, moneyIn, overallTotals, typesOf } from './planColumns';
 import { catKey, squash } from './text';
 
@@ -232,6 +233,8 @@ function rekeyLists(book: Book, was: string, key: string | null): Book {
   const b: Book = { ...book, ...Object.fromEntries(LISTS.map((l) => [l, rekeyed(book[l] as ByMonth<unknown>, was, key)])) };
   if (b.show?.[was] !== undefined) b.show = rekeyed({ show: b.show }, was, key).show;
   if (b.measures) b.measures = b.measures.flatMap((m) => (m.of !== was ? m : key === null ? [] : { ...m, of: key }));
+  // What was paid into a holding from a category that is gone stays paid.
+  if (key !== null) b.holdings = withPlanKey(b.holdings, was, key);
   return b;
 }
 
@@ -444,6 +447,7 @@ export function withOurNames(copy: GoogleCopy, s: Shape | undefined): { copy: Go
       planning: {
         ...planning, ...lists, plan: rename(planning.plan, was.key, key, name),
         ...(planning.place ? { place: { ...planning.place, columns: otherKey(planning.place.columns, was.key, key) } } : {}),
+        ...(planning.holdings ? { holdings: { ...planning.holdings, holdings: withPlanKey(planning.holdings.holdings, was.key, key) } } : {}),
         figures: planning.figures.map((f) => (f.key === was.key ? { ...f, key, name } : f)),
       },
     };

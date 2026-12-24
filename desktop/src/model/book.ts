@@ -4,6 +4,7 @@
  */
 import { monthOf } from './dates';
 import type { Entry } from './entry';
+import type { Holding } from './holdings';
 import type { Measure } from './measures';
 import { withOverallTotals } from './planColumns';
 import type { Shape } from './shape';
@@ -89,6 +90,10 @@ export interface PlanPlace {
   rows: Record<string, number>;
   /** The first row under the months that has something in it, or 0 when none has. Missing until a fresh copy says so. */
   below?: number;
+  /** By a holding's key, the cell with its growth in a month, such as "HJ2". */
+  growth?: Record<string, string>;
+  /** The column with the day that each month's values are for. */
+  dates?: number;
 }
 
 /** A column of the planning tab. They are kept in the sheet's order. */
@@ -137,14 +142,23 @@ export interface Book {
   entered: ByMonth<Entry>;
   /** What is in the columns that hold words, such as what a one-off cost is for. */
   words: ByMonth<string>;
+  /** What you own and owe, in the order of the table. */
+  holdings: Holding[];
+  /** What each of them was worth, as it was typed in: a number, or a sum such as "849/usd". */
+  worth: ByMonth<Entry>;
+  /** What you expect one to be worth in a month ahead, where that isn't what its forecast comes to. */
+  expect: ByMonth<Entry>;
+  /** By month, the day that its values are for. Only when it isn't the usual one. */
+  days: Record<string, number>;
   /**
    * Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. `added`
-   * means that adding a year filled the cell, and nobody typed in it since.
+   * means that adding a year filled the cell, and nobody typed in it since. "growth" stands for the row with how much
+   * each holding is expected to grow in a year.
    */
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, changed: {} });
+export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {} });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -283,13 +297,13 @@ export function checkWise(book: Book): BalanceCheck[] {
 
 /** The master file as text, with one line for each row and each month, so that it can be read and compared. */
 export function writeBook(book: Book): string {
-  const { rows, forecast, extra, typed, entered, words, changed, ...rest } = book;
+  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead and for a year’s budget (entered), notes (words), and what Google has where something was changed here (changed).',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead and for a year’s budget (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed).',
     columns: COLUMNS,
   };
-  const byMonth = Object.entries({ forecast, extra, typed, entered, words, changed }).map(([name, months]) => {
+  const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
     const each = Object.keys(months).sort().map((m) => `\n  "${m}": ${JSON.stringify(months[m])}`);
     return ` "${name}": {${each.join(',')}\n },\n`;
   });

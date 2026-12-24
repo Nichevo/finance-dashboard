@@ -2,9 +2,11 @@
 import { rowMonth, spent, type Book, type Txn } from './book';
 import { figuresOf } from './figures';
 import type { GoogleCopy } from './googleCopy';
+import { worthsOf } from './holdings';
 import type { SheetFigure } from './planTab';
 import { addUp, bankTotal } from './totals';
 import { catKey } from './text';
+import { colLetters } from './xlsx';
 
 export interface Difference {
   /** The planning cell, such as "EG201". */
@@ -58,6 +60,8 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
   const figures = figuresOf(book, totals);
   const doubled = doubledRows(copy, book);
   const columns = new Map(book.plan.map((c) => [c.key, c]));
+  const worths = worthsOf(book, figures);
+  const holdings = new Map(book.holdings.map((h) => [h.key, h]));
   const months = new Map<string, MonthCheck>();
   /** By column, the first row with something that the tool has otherwise, or couldn't read. */
   const firstOff = new Map<string, number>();
@@ -67,11 +71,16 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
     if (row < (firstOff.get(column) ?? Infinity)) firstOff.set(column, row);
   };
   copy.planning.unread.forEach(isOff);
+  /** Whether a forecast looks back at something that is off: higher up in its own column, or in the ones that a holding is paid from. */
+  const looksAtOff = (f: SheetFigure) => {
+    const [column, row] = placeOf(f.cell);
+    const paid = (holdings.get(f.key)?.paid ?? []).map((k) => colLetters(copy.planning.place?.columns[k] ?? 0));
+    return row > (firstOff.get(column) ?? Infinity) || paid.some((c) => row >= (firstOff.get(c) ?? Infinity));
+  };
   const why = (f: SheetFigure, tool: number): Partial<Difference> => {
     if (f.odd) return { odd: f.odd };
     if (f.of === 'total') return { follows: true };
-    const [column, row] = placeOf(f.cell);
-    if (f.of === 'forecast') return row > (firstOff.get(column) ?? Infinity) ? { follows: true } : {};
+    if (f.of === 'forecast') return looksAtOff(f) ? { follows: true } : {};
     if (f.value === null) return {};
     const { income } = columns.get(f.key)!;
     const twice = doubled.get(`${f.key}|${f.month}`) ?? [];
@@ -81,7 +90,7 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
     return income && paid && same(f.value - 2 * paid, tool) ? { paidByCard: true } : {};
   };
   for (const f of copy.planning.figures) {
-    const tool = figures.at(f.month, f.key) ?? 0;
+    const tool = (holdings.has(f.key) ? worths : figures).at(f.month, f.key) ?? 0;
     let check = months.get(f.month);
     if (!check) months.set(f.month, (check = { month: f.month, checked: 0, differences: [] }));
     check.checked++;

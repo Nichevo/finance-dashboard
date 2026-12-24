@@ -8,6 +8,7 @@ import { emptyBook, readBook, writeBook, type Book, type Double } from '../model
 import { compareWithGoogle, type Comparison } from '../model/compare';
 import { readGoogleCopy } from '../model/googleCopy';
 import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '../model/googleSync';
+import { enterWorth, type WorthCell } from '../model/holdingEdit';
 import { enter, type CellEntry } from '../model/planEdit';
 import { shape, type Change } from '../model/shape';
 import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
@@ -71,9 +72,11 @@ const COPY = 'Finance spreadsheet';
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-NZ')} ${n === 1 ? one : more}`;
 
+const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+
 /** Reads a copy of the sheet into the book and checks every total against it. */
-function readSheet(book: Book, bytes: Uint8Array, file: string, now: string): { book: Book; check: SheetCheck } {
-  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(openWorkbook(bytes)), file, now);
+function readSheet(book: Book, bytes: Uint8Array, file: string, now: Date): { book: Book; check: SheetCheck } {
+  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(openWorkbook(bytes), dayOf(now)), file, now.toISOString());
   // The first time every row is new, which is nothing to report.
   const added = book.rows.length ? merged.added : 0;
   return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy) } };
@@ -99,6 +102,8 @@ export class Session {
   }
 
   readonly get = () => this.state;
+  /** The day on this PC's own calendar. */
+  readonly today = () => dayOf(this.now());
   readonly subscribe = (f: () => void) => {
     this.listeners.add(f);
     return () => this.listeners.delete(f);
@@ -150,7 +155,7 @@ export class Session {
         if (!sheet) throw new Error('Choose a copy of your Google sheet first.');
         this.set({ busy: `Reading ${sheet.name}…` });
         const bytes = await this.computer.read(sheet.path);
-        const { book, check } = readSheet(emptyBook(), bytes, sheet.name, this.now().toISOString());
+        const { book, check } = readSheet(emptyBook(), bytes, sheet.name, this.now());
         this.stamp = await this.computer.writeBook(settings.folder, writeBook(book), '');
         this.set({ phase: 'ready', why: null, settings, book, check, past: [], save: { is: 'saved', at: this.now().getTime() } });
         await this.look();
@@ -281,13 +286,20 @@ export class Session {
     this.plan((b) => shape(b, changes), label, toast);
   }
 
+  // ---- what everything is worth ----
+
+  /** Types these values, or what is expected of them, into the holdings table. */
+  worth(cells: WorthCell[], label: string, toast?: string) {
+    this.plan((b) => enterWorth(b, cells, this.today()), label, toast);
+  }
+
   // ---- the Google sheet ----
 
   async loadSheet(file: FileInfo) {
     this.set({ busy: `Reading ${file.name}…` });
     try {
       const bytes = await this.computer.read(file.path);
-      const { book, check } = readSheet(this.state.book, bytes, file.name, this.now().toISOString());
+      const { book, check } = readSheet(this.state.book, bytes, file.name, this.now());
       this.change(book, `loading ${file.name}`);
       this.set({ check });
     } catch (e) {
@@ -321,7 +333,9 @@ export class Session {
   // ---- changing, going back and saving ----
 
   private change(book: Book, label: string, toast?: string) {
-    this.set({ book, past: [...this.state.past.slice(1 - STEPS_BACK), { label, book: this.state.book }] });
+    const { book: was, past, toast: said } = this.state;
+    // The Undo button of an earlier message would now take back this change, not the one it tells about.
+    this.set({ book, past: [...past.slice(1 - STEPS_BACK), { label, book: was }], toast: said?.undo ? null : said });
     if (toast) this.tell(toast, { undo: true });
     this.saveSoon();
   }
