@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LineChart, type Line } from '../../../src/components/LineChart';
 import type { OnTrack } from '../../../src/model/onTrack';
 import type { Book } from '../model/book';
-import { monthLabel, monthShort } from '../model/dates';
+import { dateLabel, monthLabel, monthShort } from '../model/dates';
 import type { Figures } from '../model/figures';
 import { onTrackIn, type AppPart } from '../model/forApp';
-import { leftOver, planByAge, runningTotal, runsOut, type PlanPlace } from '../model/graphs';
+import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut, type PlanPlace } from '../model/graphs';
 import { beforeChanges } from '../model/before';
+import type { PlanReset } from '../model/resets';
 import type { Calc } from '../model/sheetCalc';
 import { calcOf, sheetTime } from '../model/tabCalc';
 import type { Tab } from '../model/tabs';
@@ -64,13 +65,16 @@ interface Props {
   futureFrom?: number;
   /** Where the figures below it are for, when nobody points at it. */
   at: number;
+  /** What there is to choose about it. */
+  children?: ReactNode;
 }
 
-const Graph = ({ title, says, lines, height = 165, at, ...how }: Props) => (
+const Graph = ({ title, says, lines, height = 165, at, children, ...how }: Props) => (
   <section className="card graph">
     <h2>{title}</h2>
     <p>{says}</p>
     <LineChart {...how} label={title} lines={lines.filter((l) => !!l)} height={height} defaultAt={at} fmtY={short} />
+    {children}
   </section>
 );
 
@@ -155,13 +159,13 @@ export function OnTrackGraph({ track: t }: { track: OnTrack | undefined }) {
       says={
         <>
           Your investments are {isClose ? <Tone good>right on plan</Tone> : <Tone good={isAhead}>{short(Math.abs(t.gap))} {isAhead ? 'ahead of' : 'behind'}</Tone>}
-          {isClose ? '' : ' the plan'} in {monthLabel(monthAt(String(t.month)))}: {short(t.actual)} against {short(t.expected)}.
+          {isClose ? '' : ' the plan'}{t.kept && ` of ${dateLabel(t.kept)}`} in {monthLabel(monthAt(String(t.month)))}: {short(t.actual)} against {short(t.expected)}.
         </>
       }
       dates={t.points.map((p) => String(p.month))}
       lines={[
         { key: 'actual', label: 'Actual', values: t.points.map((p) => p.actual ?? NaN), colour: 'var(--accent)', bold: true },
-        { key: 'plan', label: 'Plan', values: t.points.map((p) => p.plan), colour: 'var(--want)', dashed: true },
+        { key: 'plan', label: 'Plan', values: t.points.map((p) => p.plan ?? NaN), colour: 'var(--want)', dashed: true },
       ]}
       xEvery={3}
       xTick={(m) => (m === '0' ? 'Start' : monthShort(monthAt(m)).slice(0, 3))}
@@ -175,45 +179,97 @@ interface AgeProps {
   book: Book;
   tab: Tab;
   place: PlanPlace;
+  /** What the app's settings call the columns of a plan by age. */
+  headers: Record<string, string>;
+  /** The plan as it was each time that it was reset, when it is the one in this tab. */
+  resets: PlanReset[];
   calc: Calc;
   /** The cell that someone is in. */
   at: { row: number; col: number };
   clock: () => Date;
 }
 
-/** What everything is worth by age, with the changes that were made here and before them. */
-export function AgeGraph({ book, tab, place, calc, at, clock }: AgeProps) {
+/** Another plan to put beside it. */
+interface Other {
+  id: string;
+  name: string;
+  /** Such as "In the plan of 25 December 2026". */
+  where: string;
+  values: () => number[] | undefined;
+}
+
+const NOTHING = 'nothing';
+
+/** What everything is worth by age, beside what it was before the changes that were made here, or another plan. */
+export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock }: AgeProps) {
+  const [chosen, choose] = useState<string | null>(null);
   const seen = useSettled(book);
   const before = useMemo(() => {
     const b = seen && beforeChanges(seen);
     return b && calcOf(b, sheetTime(clock()));
   }, [seen, clock]);
+  const elsewhere = useMemo(() => book.tabs.flatMap((t) => {
+    const its = t.name === tab.name ? null : planIn(t, headers);
+    return its ? its.worth.map(({ col, name }) => ({ t, its, col, name: name ? `${t.name}: ${name}` : t.name })) : [];
+  }), [book.tabs, tab.name, headers]);
   const { row, col } = at;
   const plan = useMemo(() => planByAge(tab, place, calc, before, { row, col }, clock().getFullYear()), [tab, place, calc, before, row, col, clock]);
   if (!plan) return null;
   const { ages, now: worth, was } = plan;
-  const [gone, went] = [runsOut(ages, worth), was && runsOut(ages, was)];
-  const end = ages[ages.length - 1];
+  const others: Other[] = [
+    ...[...resets].reverse().map((r): Other => ({ id: r.on, name: `The plan of ${dateLabel(r.on)}`, where: `In the plan of ${dateLabel(r.on)}`, values: () => ages.map((age) => r.path.find((p) => p[0] === age)?.[1] ?? NaN) })),
+    ...(was ? [{ id: 'before', name: 'Before your changes', where: 'Before your changes', values: () => was }] : []),
+    ...elsewhere.map(({ t, its, col, name }): Other => ({
+      id: `${t.name}!${col}`,
+      name,
+      where: `In ${name}`,
+      values: () => {
+        const theirs = planByAge(t, its, calc, null, { row: 0, col }, clock().getFullYear());
+        return theirs ? besidePlan(plan, theirs) : undefined;
+      },
+    })),
+  ];
+  const usual = resets.at(-1)?.on ?? (was ? 'before' : NOTHING);
+  const other = chosen === NOTHING ? undefined : (others.find((o) => o.id === chosen) ?? others.find((o) => o.id === usual));
+  const beside = other?.values();
+  const isThere = !!beside?.some(Number.isFinite);
+  const gone = runsOut(ages, worth);
+  const went = isThere ? runsOut(ages, beside!) : null;
+  const last = (values: number[]) => ages[values.findLastIndex(Number.isFinite)];
   return (
     <Graph
       title="Investments over the years"
       says={
         <>
           {plan.name && `${plan.name}: `}
-          {plan.name ? 'the' : 'The'} money <Tone good={gone === null}>{gone === null ? `lasts past ${end}` : `runs out at ${gone}`}</Tone>
-          {was ? <> now. Before your changes it {went === null || went === undefined ? `lasted past ${end}` : `ran out at ${went}`}.</> : '.'}
+          {plan.name ? 'the' : 'The'} money <Tone good={gone === null}>{gone === null ? `lasts past ${last(worth)}` : `runs out at ${gone}`}</Tone>
+          {isThere ? ` now. ${other!.where} it ${went === null ? `lasted past ${last(beside!)}` : `ran out at ${went}`}.` : '.'}
         </>
       }
       dates={ages.map(String)}
       lines={[
-        { key: 'now', label: was ? 'With your changes' : 'Investments', values: worth, colour: 'var(--accent)', bold: true },
-        was && { key: 'was', label: 'Before', values: was, colour: 'var(--want)', dashed: true },
+        { key: 'now', label: isThere ? 'Now' : 'Investments', values: worth, colour: 'var(--accent)', bold: true },
+        isThere && { key: 'was', label: other!.name, values: beside!, colour: 'var(--want)', dashed: true },
       ]}
       height={230}
       zero={0}
       xEvery={ages.length > 25 ? 10 : 5}
       xFormat={(age) => `Age ${age}`}
       at={plan.at < 0 ? ages.length - 1 : plan.at}
-    />
+    >
+      {others.length > 0 && (
+        <label className="beside">
+          Beside it
+          <select value={other?.id ?? NOTHING} onChange={(e) => choose(e.target.value)}>
+            <option value={NOTHING}>Nothing</option>
+            {others.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </Graph>
   );
 }

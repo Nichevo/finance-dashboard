@@ -280,15 +280,39 @@ try {
   await until('a formula that was copied down looks one row further down', () => stopEarly().cells[10][8]?.f === 'G11/12' && stopEarly().cells[11][8]?.f === 'G12/12');
   await picture(page, '12 other tabs');
 
+  // The plan is kept as it is today, and another one is put away without a formula noticing it.
+  await page.getByRole('button', { name: 'Reset the plan…' }).click();
+  const resetting = page.getByRole('dialog');
+  await resetting.getByText('The money lasts').waitFor();
+  await resetting.getByLabel(/^Why you reset it/).fill('Stopping earlier');
+  await resetting.getByRole('button', { name: 'Reset the plan' }).click();
+  await until('the plan of today is kept', () => bookInFile().resets.length === 1 && bookInFile().resets[0].why === 'Stopping earlier' && bookInFile().resets[0].years.length > 40);
+  await inTab(8, 2).click();
+  await page.keyboard.type('57');
+  await page.keyboard.press('Enter');
+  await until('a change after that is saved', () => stopEarly().cells[7][1]?.v === 57);
+  await page.getByRole('button', { name: 'Reset the plan…' }).click();
+  await resetting.getByText(/^Stop at age B8: 55 → 57$/).waitFor();
+  await picture(page, '13 resetting the plan');
+  await resetting.getByRole('button', { name: 'Cancel' }).click();
+  const tabNames = page.getByRole('navigation', { name: 'Tabs' });
+  const owed = await inTab(6, 2).textContent();
+  await tabNames.getByRole('button', { name: 'Loan faster' }).click();
+  await page.getByRole('button', { name: 'Put this tab away' }).click();
+  await until('a tab that is put away is saved', () => bookInFile().away['Loan faster'] === true);
+  await page.getByRole('button', { name: 'Put away (2)' }).waitFor();
+  await tabNames.getByRole('button', { name: 'Stop early' }).click();
+  if ((await inTab(6, 2).textContent()) !== owed) throw new Error('A tab that is put away changes what looks at it.');
+
   // The graphs beside the tables, which this window is too narrow for.
   const graphs = page.getByRole('complementary', { name: 'Graphs' });
   if (await graphs.count()) throw new Error('The graphs take up room in a narrow window.');
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 860, deviceScaleFactor: 1, mobile: false });
   for (const [n, screen, title, says] of [
-    [13, 'Other tabs', 'Investments over the years', /Before your changes it/],
-    [14, 'Holdings', 'On track?', /^Your investments are/],
-    [15, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [14, 'Other tabs', 'Investments over the years', /In the plan of \d+ \w+ \d{4} it/],
+    [15, 'Holdings', 'On track?', /^Your investments are right on plan of/],
+    [16, 'Planning', 'Left over by month', /^Lowest ahead/],
   ] as const) {
     await screens.getByRole('button', { name: screen }).click();
     await graphs.getByRole('heading', { name: title }).waitFor();
@@ -327,7 +351,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '16 google');
+    if (table === 'Main bank') await picture(page, '17 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -339,7 +363,7 @@ try {
   const made = openWorkbook(readFileSync(spreadsheet));
   const rows = made.sheet('Bank rows')!.lastRow - 1;
   if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
-  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares', 'Stop early', 'Plan in Google']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
+  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares', 'Stop early', 'Loan faster', 'Plan in Google', 'Kept plans']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
   console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings, the returns, the shares and the other tabs`);
 
   // Choosing the folder for spare backups takes a window of Windows itself, so this chooses it.
@@ -367,7 +391,7 @@ try {
   renameSync(spare, `${spare} is off`);
   await make.click();
   await page.getByText('isn’t there right now').waitFor();
-  await picture(page, '17 files and folders');
+  await picture(page, '18 files and folders');
   renameSync(`${spare} is off`, spare);
   await make.click();
   await page.getByText('1 day so far').waitFor();
@@ -382,7 +406,7 @@ try {
   await forApp.getByRole('button', { name: 'Use the app’s folder in Dropbox' }).click();
   await forApp.getByText('Up to date, checked').waitFor();
   await forApp.scrollIntoViewIfNeeded();
-  await picture(page, '18 the copy for the app');
+  await picture(page, '19 the copy for the app');
   const { key } = JSON.parse(readFileSync(settings, 'utf8')).app;
   const inApp = buildLedger(sheetDataOf(readToolCopy(await unlock(new Uint8Array(readFileSync(join(appFolder, LOCKED_NAME))), await openKey(key)))));
   const cards = inApp.data.columns.card_category.filter(Boolean).length - 1;

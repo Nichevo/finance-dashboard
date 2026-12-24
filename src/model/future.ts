@@ -37,6 +37,8 @@ export interface PlanYear {
   inheritance: number;
   /** Everything else that moves the balance (loans, house, extras), so the plan's own flows add up. */
   other: number;
+  /** The part of all that which the plan pays into investments. The rest is what is left over. */
+  added: number;
   balance: number;
   /** Optional spending-model parts (0 when not mapped). */
   parts: Record<(typeof PARTS)[number], number>;
@@ -88,12 +90,14 @@ export function readPlan(grid: Grid | undefined, cfg: AppConfig, today = new Dat
     const income = z(cell(r, 'income')), pension = z(cell(r, 'pension')), expenses = z(cell(r, 'expenses'));
     const inheritance = z(cell(r, 'inheritance'));
     // Money that reaches investments in the year = what was added + what was left over.
-    const flow = z(cell(r, 'leftover')) + z(cell(r, 'added'));
+    const added = z(cell(r, 'added'));
+    const flow = z(cell(r, 'leftover')) + added;
     return {
       age: cell(r, 'age'),
       year: Number.isFinite(cell(r, 'year')) ? cell(r, 'year') : NaN,
       income, pension, expenses, inheritance,
       other: flow - income - pension - inheritance + expenses,
+      added,
       balance: cell(r, 'investments'),
       parts: Object.fromEntries(PARTS.map((k) => [k, z(cell(r, k))])) as PlanYear['parts'],
     };

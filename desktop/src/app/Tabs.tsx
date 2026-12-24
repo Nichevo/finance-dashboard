@@ -1,8 +1,10 @@
 /** The other tabs of the workbook: plans for later and what-ifs, with the formulas that they have in the sheet. */
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { asShown } from '../model/asShown';
-import { planHeadersIn } from '../model/forApp';
+import { planHeadersIn, planTabIn } from '../model/forApp';
 import { planIn } from '../model/graphs';
+import { awayIn, putAway, usedBy } from '../model/resets';
+import type { Book } from '../model/book';
 import { calcOf } from '../model/tabCalc';
 import { copyArea, fillArea, pasteArea, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
@@ -12,9 +14,10 @@ import { cellIn, sizeOf, unknownIn, USUAL_WIDTH, valueOf, type Tab } from '../mo
 import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
 import type { EntryBoxHandle } from './EntryBox';
-import { plural } from './format';
+import { list, plural } from './format';
 import { AgeGraph, Beside, useGraphs } from './Graphs';
 import { blockOf, type Cell, type Selection } from './Grid';
+import { ResetDialog } from './ResetDialog';
 import type { Session, State } from './session';
 import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
 import { SizeButtons, Ticks } from './TableTools';
@@ -37,6 +40,8 @@ const FAULTS: Record<string, string> = {
 interface View {
   tab: string;
   size: number;
+  /** Whether the tabs that were put away are in the list as well. */
+  away: boolean;
 }
 
 interface Props {
@@ -47,11 +52,16 @@ interface Props {
 
 export function Tabs({ state, session, toGoogle }: Props) {
   const { book } = state;
-  const [view, setView] = useSaved<View>('other-tabs', readOver({ tab: '', size: 1 }));
-  const tab = book.tabs.find((t) => t.name === view.tab) ?? book.tabs[0];
+  const [view, setView] = useSaved<View>('other-tabs', readOver({ tab: '', size: 1, away: false }));
+  const { part } = state.app;
+  const main = useMemo(() => planTabIn(part), [part]);
+  const away = useMemo(() => awayIn(book, part), [book, part]);
+  const listed = book.tabs.filter((t) => !away.has(t.name));
+  const tab = book.tabs.find((t) => t.name === view.tab && (view.away || !away.has(t.name))) ?? listed[0] ?? book.tabs[0];
+  const [isResetting, setResetting] = useState(false);
   const calc = useMemo(() => calcOf(book, session.time()), [book, session]);
   const graphs = useGraphs();
-  const headers = useMemo(() => planHeadersIn(state.app.part), [state.app.part]);
+  const headers = useMemo(() => planHeadersIn(part), [part]);
   const place = useMemo(() => tab && planIn(tab, headers), [tab, headers]);
   if (!tab) {
     return (
@@ -71,19 +81,33 @@ export function Tabs({ state, session, toGoogle }: Props) {
       </div>
     );
   }
+  const nameOf = (t: Tab) => (
+    <button key={t.name} className={away.has(t.name) ? 'away' : undefined} aria-current={t === tab ? 'page' : undefined} onClick={() => setView({ tab: t.name })}>
+      {t.name}
+      {t.changed && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
+    </button>
+  );
+  const isMain = tab.name === main;
+  const put = (isOut: boolean) => session.plan((b) => putAway(b, tab.name, isOut), `${isOut ? 'putting away' : 'bringing back'} ${tab.name}`, isOut ? `Put ${tab.name} away. Formulas that look at it keep working.` : `${tab.name} is back in the list.`);
   return (
     <div className="screen planning other-tabs">
       <header className="screen-head">
         <h1>Other tabs</h1>
         <nav className="tab-names" aria-label="Tabs">
-          {book.tabs.map((t) => (
-            <button key={t.name} aria-current={t === tab ? 'page' : undefined} onClick={() => setView({ tab: t.name })}>
-              {t.name}
-              {t.changed && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
+          {listed.map(nameOf)}
+          {away.size > 0 && (
+            <button className="more" aria-expanded={view.away} onClick={() => setView({ away: !view.away })} title="Tabs that are out of the list. Formulas that look at them keep working.">
+              {view.away ? 'Put away:' : `Put away (${away.size})`} <span aria-hidden="true">{view.away ? '◂' : '▸'}</span>
             </button>
-          ))}
+          )}
+          {view.away && book.tabs.filter((t) => away.has(t.name)).map(nameOf)}
         </nav>
-        {place && <Ticks all={[graphs.tick]} />}
+        {place && (
+          <div className="actions">
+            {isMain && part && <button onClick={() => setResetting(true)}>Reset the plan…</button>}
+            <Ticks all={[graphs.tick]} />
+          </div>
+        )}
       </header>
       <OneTab
         key={tab.name}
@@ -93,9 +117,24 @@ export function Tabs({ state, session, toGoogle }: Props) {
         session={session}
         size={view.size}
         onSize={(size) => setView({ size })}
-        graphs={(at) => graphs.isOn && place && <AgeGraph book={book} tab={tab} place={place} calc={calc} at={at} clock={session.clock} />}
+        graphs={(at) => graphs.isOn && place && <AgeGraph key={tab.name} book={book} tab={tab} place={place} headers={headers} resets={isMain ? book.resets : []} calc={calc} at={at} clock={session.clock} />}
+        about={!isMain && <Away tab={tab} book={book} isAway={away.has(tab.name)} onPut={put} />}
       />
+      {isResetting && part && <ResetDialog state={state} part={part} session={session} onClose={() => setResetting(false)} />}
     </div>
+  );
+}
+
+/** Takes a tab out of the list, or brings it back. */
+function Away({ tab, book, isAway, onPut }: { tab: Tab; book: Book; isAway: boolean; onPut: (isAway: boolean) => void }) {
+  const users = useMemo(() => (isAway ? usedBy(book, tab.name) : []), [book, tab.name, isAway]);
+  return (
+    <>
+      {isAway && <span>{users.length ? `This tab is put away. ${list(users)} still ${users.length === 1 ? 'looks' : 'look'} at it.` : 'This tab is put away, and no other tab looks at it.'}</span>}
+      <button className="link small" onClick={() => onPut(!isAway)}>
+        {isAway ? 'Bring it back' : 'Put this tab away'}
+      </button>
+    </>
   );
 }
 
@@ -111,9 +150,11 @@ interface TabProps {
   onSize: (size: number) => void;
   /** What goes beside the table, for someone in this cell. */
   graphs: (at: { row: number; col: number }) => ReactNode;
+  /** What goes below it, about the tab itself. */
+  about: ReactNode;
 }
 
-function OneTab({ tab, tabs, calc, session, size, onSize, graphs }: TabProps) {
+function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabProps) {
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<TabClip>(null);
@@ -303,6 +344,7 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs }: TabProps) {
             <span className="kept">123</span> only Google can fetch it, so it is from your last copy
           </>
         )}
+        {about}
         <SizeButtons size={size} onSize={onSize} />
       </footer>
     </>

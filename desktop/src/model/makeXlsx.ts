@@ -70,6 +70,8 @@ export interface OutTab {
   filter?: boolean;
   /** The numbers of the rows that are out of sight. */
   hiddenRows?: number[];
+  /** Out of sight, until someone chooses to see it. Formulas can look at it all the same. */
+  isHidden?: boolean;
 }
 
 /** Who made the file and from what, kept in the file's own details. Another program that saves it puts its own name there. */
@@ -196,7 +198,7 @@ export function makeXlsx(tabs: OutTab[], maker?: Maker): Uint8Array {
   const parts = tabs.map((_, i) => ['worksheet', `worksheets/sheet${i + 1}.xml`]).concat([['styles', 'styles.xml'], ['sharedStrings', 'sharedStrings.xml']]);
   put('xl/sharedStrings.xml', `<sst xmlns="${MAIN}">${strings.join('')}</sst>`);
   put('xl/styles.xml', styles.xml());
-  put('xl/workbook.xml', `<workbook xmlns="${MAIN}" xmlns:r="${DOC}/relationships"><bookViews><workbookView/></bookViews><sheets>${tabs.map((t, i) => `<sheet name="${esc(t.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
+  put('xl/workbook.xml', `<workbook xmlns="${MAIN}" xmlns:r="${DOC}/relationships"><bookViews><workbookView/></bookViews><sheets>${tabs.map((t, i) => `<sheet name="${esc(t.name)}" sheetId="${i + 1}"${t.isHidden ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`);
   put('xl/_rels/workbook.xml.rels', `<Relationships xmlns="${PACKAGE}/relationships">${parts.map(([type, path], i) => `<Relationship Id="rId${i + 1}" Type="${DOC}/relationships/${type}" Target="${path}"/>`).join('')}</Relationships>`);
   put('docProps/app.xml', `<Properties xmlns="${DOC}/extended-properties"><Application>${esc(maker?.program ?? '')}</Application></Properties>`);
   put('docProps/core.xml', `<cp:coreProperties xmlns:cp="${PACKAGE}/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier>${esc(maker?.from ?? '')}</dc:identifier></cp:coreProperties>`);

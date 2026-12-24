@@ -12,6 +12,7 @@ import type { Shape } from './shape';
 import type { Share } from './shares';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
 import { readTabs, writeTabs } from './tabFile';
+import type { PlanReset } from './resets';
 import type { Tab } from './tabs';
 import { catKey, cents, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
@@ -180,6 +181,10 @@ export interface Book {
   tabs: Tab[];
   /** What the planning and the bank tab have besides the figures that the tool has itself, because other tabs can look at it. */
   behind: Tab[];
+  /** The tabs that you put away yourself, or brought back, by name. Older plans by age are away on their own. */
+  away: Record<string, boolean>;
+  /** The plan by age as it was each time that it was reset, oldest first. The last one is what counts. */
+  resets: PlanReset[];
   /**
    * Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. `added`
    * means that adding a year filled the cell, and nobody typed in it since. "growth" stands for the row with how much
@@ -188,7 +193,7 @@ export interface Book {
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [] });
+export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [], away: {}, resets: [] });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -327,10 +332,10 @@ export function checkWise(book: Book): BalanceCheck[] {
 
 /** The master file as text, with one line for each row and each month, so that it can be read and compared. */
 export function writeBook(book: Book): string {
-  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, behind, ...rest } = book;
+  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, behind, resets, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind).',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it.',
     columns: COLUMNS,
   };
   const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
@@ -338,6 +343,7 @@ export function writeBook(book: Book): string {
     return ` "${name}": {${each.join(',')}\n },\n`;
   });
   const sheets = Object.entries({ tabs, behind }).map(([name, some]) => ` "${name}": ${writeTabs(some)},\n`);
+  sheets.push(` "resets": [${resets.map((r) => `\n  ${JSON.stringify(r)}`).join(',')}\n ],\n`);
   return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n${byMonth.join('')}${sheets.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
 }
 

@@ -5,12 +5,12 @@
  */
 import { CONFIG_TAB, parseConfig, type AppConfig } from '../../../src/config/appConfig';
 import { parseRange, quoteTab } from '../../../src/data/a1';
-import { buildLedger } from '../../../src/data/ledger';
+import { buildLedger, type Ledger } from '../../../src/data/ledger';
 import { fingerprint, loadSheet, type SheetData } from '../../../src/data/load';
 import { sliceGrid, type SheetSource } from '../../../src/data/source';
 import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
-import { planHeaders, readPlan } from '../../../src/model/future';
-import { onTrack, type OnTrack } from '../../../src/model/onTrack';
+import { planHeaders, readPlan, type Plan } from '../../../src/model/future';
+import { keepPlan, KEPT_PLAN, onTrack, writeKept, type KeptPlan, type OnTrack } from '../../../src/model/onTrack';
 import { asShown } from './asShown';
 import { rowMonth, type Book, type Role, type Txn } from './book';
 import { MONTH_NAMES } from './dates';
@@ -254,19 +254,35 @@ const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.ent
 /** What the settings of the app call the columns of the plan by age. */
 export const planHeadersIn = (part: AppPart | null) => (part ? planHeaders(parseConfig(part.sheet.configGrid)) : {});
 
-/** The app's "On track?": what the investments are worth this year, against the plan by age. Null when the sheet has no such plan. */
-export function onTrackIn(book: Book, { sheet }: AppPart, now: Date): OnTrack | null {
+/** The tab with the plan by age that the app goes by. Undefined when its settings name none in this workbook. */
+export const planTabIn = (part: AppPart | null) => part ? parseConfig(part.sheet.configGrid).datasets.find((d) => d.key === 'plan' && d.workbook === '')?.tab : undefined;
+
+/** What the app reads for the plan by age, with the tool's own figures. Null when the sheet has no such plan. */
+function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
   const config = parseConfig(sheet.configGrid);
   const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
   const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), ['plan']) };
   const plan = readPlan(datasets.plan, config, now);
-  return plan && onTrack(buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() }), plan);
+  return plan && { ledger: buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() }), plan };
+}
+
+/** The app's "On track?": what the investments are worth this year, against the plan as it was last reset, or else as it is now. Null without a plan. */
+export function onTrackIn(book: Book, part: AppPart, now: Date): OnTrack | null {
+  const has = planFor(book, part, now);
+  return has && onTrack(has.ledger, has.plan, book.resets.at(-1));
+}
+
+/** The plan as it is now, for the app to go by from here on. */
+export function planToKeep(book: Book, part: AppPart, now: Date, on: string): KeptPlan | null {
+  const has = planFor(book, part, now);
+  return has && keepPlan(has.ledger, has.plan, on);
 }
 
 /** What the app gets. */
 export function copyForApp(book: Book, { from, sheet }: AppPart, made: string): ToolCopy {
   const config = parseConfig(sheet.configGrid);
   const columns = trimmed({ ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) });
-  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(new Date(made))) };
+  const kept = book.resets.at(-1);
+  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(new Date(made))), ...(kept ? { [KEPT_PLAN]: writeKept(kept) } : {}) };
   return { app: 'Finance Tool', version: 1, made, from, sheet: sealed({ ...sheet, columns, datasets }) };
 }
