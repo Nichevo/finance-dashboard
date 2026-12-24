@@ -123,6 +123,29 @@ describe('what was paid in', () => {
     expect(w.growth('2026-10', '2026-11')).toBe(85);
   });
 
+  it('counts with the values that have it, when it was on its way on their day', () => {
+    // It left the fund before the 21st, and was in the bank after it.
+    const out = worthsOf(bookOf([fund], typed('2026-07', [9000, 9100, 4150, 4200]), { rows: [row('2026-09-23', 'Fund', 5000)] }));
+    const of = out.of([fund]);
+    expect([of.added('2026-08', '2026-09'), of.growth('2026-08', '2026-09'), of.growth('2026-09', '2026-10')]).toEqual([-5000, 50, 50]);
+    expect([out.underway('2026-09', '$ fund'), out.underway('2026-10', '$ fund')]).toEqual([[{ date: '2026-09-21', amount: -5000, was: '2026-09-23' }], []]);
+    // What is only known by its month can have moved at the end of it.
+    const h: Holding = { ...fund, paid: ['# from work'] };
+    const into = worthsOf(bookOf([h], typed('2026-07', [9000, 9100, 9200, 14300]), { typed: { '2026-09': { '# from work': 5000 } } }));
+    expect([into.of([h]).growth('2026-08', '2026-09'), into.of([h]).growth('2026-09', '2026-10')]).toEqual([100, 100]);
+    expect(into.underway('2026-10', '$ fund')).toEqual([{ date: '2026-09-22', amount: 5000, isRough: true, was: '2026-09-15' }]);
+    // A value that already has the first payment doesn't count twice.
+    const begun = worthsOf(bookOf([fund], typed('2026-08', [1000, 1250, 1260]), { rows: [row('2026-08-24', 'Fund', -1000), row('2026-09-14', 'Fund', -200)] })).of([fund]);
+    expect([begun.added(null, '2026-10'), begun.growth(null, '2026-10')]).toEqual([1200, 60]);
+  });
+
+  it('stays on its own day when it is too small to tell, or when the values say nothing about it', () => {
+    const small = worthsOf(bookOf([fund], typed('2026-07', [9000, 9100, 8700, 9900]), { rows: [row('2026-09-23', 'Fund', -500)] }));
+    const late = worthsOf(bookOf([fund], typed('2026-07', [9000, 9100, 4150, 4200]), { rows: [row('2026-10-05', 'Fund', 5000)] }));
+    const plain = worthsOf(bookOf([fund], typed('2026-07', [9000, 9100, 9150, 11300]), { rows: [row('2026-09-23', 'Fund', -2000)] }));
+    for (const w of [small, late, plain]) expect(w.months.flatMap((m) => w.underway(m, '$ fund'))).toEqual([]);
+  });
+
   it('explains the first value when that is about what came of it, and otherwise that was there before', () => {
     const months = monthRange('2026-01', '2026-06');
     const rows = months.map((m) => row(`${m}-05`, 'Fund', -200));
@@ -189,7 +212,11 @@ describe('a loan', () => {
   const w = worthsOf(b).of([loan]);
 
   it('costs its interest, over what was owed', () => {
-    expect(w.earned('2025-10', '2026-10')!.rate).toBeCloseTo((500 * 12) / 114500, 2);
+    expect(w.earned('2025-10', '2026-10')).toEqual({ rate: expect.closeTo((500 * 12) / 114500, 10), isYearly: true, since: '2025-10-21' });
+    // A value that was typed in wrong doesn't make it cost more.
+    const slip = worthsOf({ ...b, worth: { ...b.worth, '2026-10': { '$ loan': -109000 } } }).of([loan]);
+    expect(slip.earned('2025-10', '2026-10')!.rate).toBeCloseTo((500 * 12) / 114500, 10);
+    expect(w.earned('2026-10', '2026-10')).toBeUndefined();
     expect([w.added('2025-10', '2026-10'), w.growth('2025-10', '2026-10')]).toEqual([12000, 0]);
   });
 
@@ -200,7 +227,8 @@ describe('a loan', () => {
   });
 
   it('goes on costing the interest in the plan', () => {
-    expect(w.earned('2026-12', '2027-12')!.rate).toBeGreaterThan(0.05);
+    // 480 a month, over what is owed at the start of each month: 106,000 at first and 95,000 at last.
+    expect(w.earned('2026-12', '2027-12')!.rate).toBeCloseTo((480 * 12) / 100500, 10);
     expect(w.worth('2027-02')).toBe(-104000);
   });
 });

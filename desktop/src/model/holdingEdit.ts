@@ -34,6 +34,9 @@ export function canType(h: Holding, when: string, today: string): boolean {
 export const worthAt = (book: Book, when: string, key: string): Entry | null =>
   (when === GROWTH ? book.holdings.find((h) => h.key === key)?.rate : (book.worth[when]?.[key] ?? book.expect[when]?.[key])) ?? null;
 
+/** Whether a month lacks a value where one is typed in as a rule, going by the three months before it. */
+export const isMissed = (book: Book, month: string, key: string) => worthAt(book, month, key) === null && [1, 2, 3].some((n) => worthAt(book, addMonths(month, -n), key) !== null);
+
 /** Growth as it is typed: "6" and "6%" are both 6% a year. Null when it is blank, undefined when it can't be read. */
 export function readGrowth(text: string): number | null | undefined {
   const t = squash(text).replace(/\s?%$/, '');

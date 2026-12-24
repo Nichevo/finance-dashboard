@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addMonths, monthRange } from './dates';
-import { earned, yearlyRate, yearsBetween, type Flow } from './returns';
+import { earned, rateOf, yearlyRate, yearsBetween, type Flow } from './returns';
 
 const day = (month: string) => `${month}-21`;
 /** What it comes to when all of this earns the same rate. */
@@ -57,6 +57,17 @@ describe('what was earned', () => {
     expect(its.since).toBe('2026-03-21');
     expect(its.rate).toBeCloseTo(0.02, 3);
     expect(earned(from, [most], to)!.rate).toBeCloseTo(its.rate, 3);
+  });
+
+  it('says so when hardly anything was in it for most of the time', () => {
+    const [from, to] = [{ date: '2025-12-21', worth: 100 }, { date: '2026-12-21', worth: 16 }];
+    const out = (amount: number) => [{ date: '2026-01-21', amount }];
+    // It made 16 while there was 100 in it, and then all of that came out.
+    const its = earned(from, out(-100), to)!;
+    expect([its.isThin, its.rate > 1, rateOf(its)]).toEqual([true, true, undefined]);
+    // An ordinary return is one, however little was left, and so is a high one on money that stayed.
+    expect(rateOf(earned(from, out(-85), to))).toBeLessThan(0.1);
+    expect(rateOf(earned(from, [], { ...to, worth: 190 }))).toBeCloseTo(0.9, 2);
   });
 
   it('starts with the first money there was', () => {

@@ -47,9 +47,10 @@ const w = worthsOf(book, f);
 const month = (when: string): Row => ({ is: 'month', when, ahead: when > w.last });
 const year = (when: string): Row => ({ is: 'year', when });
 /** What the cell of a column says, by its key or its heading. */
-function says(r: Row, of: string, show: Show = 'worth'): string {
-  const column = holdingBlocks(book, w, { show, folded: new Set(), months: w.months, all: true }).flatMap((b) => b.columns).find((c) => c.key === of || c.heading === of)!;
-  const { figure, says: text, more } = holdingSays(book, w, f, show, r, column);
+function says(r: Row, of: string, show: Show = 'worth', b: Book = book): string {
+  const [figures, worths] = b === book ? [f, w] : [figuresOf(b), worthsOf(b)];
+  const column = holdingBlocks(b, worths, { show, folded: new Set(), months: worths.months, all: true }).flatMap((x) => x.columns).find((c) => c.key === of || c.heading === of)!;
+  const { figure, says: text, more } = holdingSays(b, worths, figures, show, r, column);
   return [figure, text, more].filter(Boolean).join(' | ');
 }
 
@@ -72,6 +73,25 @@ describe('what a value says', () => {
     expect(says(month('2025-12'), '$ fund')).toBe('$1,000.00 | Its first value, which counts as paid in | Fund in Planning goes into it');
     expect(says(month('2026-04'), '$ fund')).toBe('$1,211.50 | No value typed in for April, so it goes on from the month before | Fund in Planning goes into it');
     expect(says(month('2025-11'), '$ fund')).toBe('No value for this month');
+  });
+
+  it('explains a value that nobody types in like a forecast', () => {
+    const put: Holding = { key: '$ put', name: 'Put in', is: 'apart', plus: 20 };
+    const b = { ...book, holdings: [...holdings, put], worth: { ...book.worth, '2025-12': { ...book.worth['2025-12'], '$ put': 100 } } };
+    expect([says(month('2026-01'), '$ put', 'worth', b), says(month('2026-05'), '$ put', 'worth', b)]).toEqual([
+      '$120.00 | No value typed in for January, so it goes on from the month before | $20 goes into it every month',
+      '$200.00 | $180 the month before and $20 paid in | $20 goes into it every month',
+    ]);
+  });
+
+  it('says why money counts in another month than the one it moved in', () => {
+    const worth = (february: number, march: number) => ({ ...book.worth, '2026-02': { ...book.worth['2026-02'], '$ fund': february }, '2026-03': { ...book.worth['2026-03'], '$ fund': march } });
+    const out = { ...book, worth: worth(600, 550), rows: [...book.rows, row('2026-02-24', 'Fund', 600)] };
+    expect(says(month('2026-02'), '$ fund', 'worth', out)).toBe('$600.00 | Down $550 in a month: $500 taken out and $50 lost | The $600 of 24 February counts here, because this value is already without it');
+    const into = { ...book, worth: worth(1200, 2150), rows: [...book.rows, row('2026-02-18', 'Fund', -1000)] };
+    expect(says(month('2026-03'), '$ fund', 'worth', into)).toBe('$2,150.00 | Up $950 in a month, all paid in | The $1,000 of 18 February counts here, because the value before it didn’t have it yet');
+    const typed: Book = { ...book, plan: [...plan, { key: '# work', name: 'Work', income: false, holds: 'typed' }], holdings: holdings.map((h) => (h.key === '$ fund' ? { ...h, paid: ['fund', '# work'] } : h)), worth: worth(1200, 2150), typed: { '2026-02': { '# work': 1000 } } };
+    expect(says(month('2026-03'), '$ fund', 'worth', typed)).toMatch(/\| The \$1,000 of February counts here, because the value before it didn’t have it yet$/);
   });
 
   it('says what a loan was paid off, or that more is owed', () => {
@@ -122,8 +142,16 @@ describe('what was paid in, the gain and the return', () => {
     expect(says({ is: 'all', when: '' }, '$ gold')).toBe('−4.0% | What it grew since 21 December 2025, which is less than a year | $500 paid in and $480 at the end');
   });
 
+  it('is left out when it would say little', () => {
+    // It made 160 before all of it was sold but for that.
+    const sold = { ...book, worth: Object.fromEntries(Object.keys(values).map((m, i) => [m, { '$ fund': [1000, 150, 150, 150, 160][i] }])), rows: [row('2026-01-10', 'Fund', 1000)] };
+    expect(says({ is: 'all', when: '' }, '$ fund', 'worth', sold)).toBe('No percentage, because hardly anything was in it for most of that time | $160 at the end');
+    expect(says(month('2026-05'), '$ fund', 'rate', sold)).toMatch(/^No percentage/);
+  });
+
   it('is what a loan costs', () => {
-    expect(says({ is: 'all', when: '' }, '$ loan')).toMatch(/^\d\.\d% \| What it costs in a year: the interest since 21 December 2025, as a part of what you owed \| \$200 interest$/);
+    // 200 in five months, in which 8,980 was owed on average.
+    expect(says({ is: 'all', when: '' }, '$ loan')).toBe('5.3% | What it costs in a year: the interest since 21 December 2025, as a part of what you owed | $200 interest');
   });
 
   it('asks for the growth that isn’t there, and only of what can grow', () => {

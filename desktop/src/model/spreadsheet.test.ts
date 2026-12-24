@@ -3,6 +3,8 @@ import { loadedBook, sheetCopy } from '../sample/loaded';
 import { emptyBook, rowMonth, spent, type Book } from './book';
 import { fromSerial, monthRange } from './dates';
 import { figuresOf } from './figures';
+import { addHolding, enterWorth, GROWTH } from './holdingEdit';
+import { worthsOf } from './holdings';
 import { constant, readLinear } from './linear';
 import { makeXlsx } from './makeXlsx';
 import { enter } from './planEdit';
@@ -38,17 +40,19 @@ function workOut(formula: string, tab: Grid, file: Workbook): number {
   const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
   // Dividing by nothing is the only thing that can go wrong in these.
   const a = readLinear(formula.replace(/^IFERROR\((.*),""\)$/, '$1'), (text) => {
-    const ifs = text.match(/^SUMIFS\('Bank rows'!\$H:\$H,'Bank rows'!\$I:\$I,(?:"=(.*?)"|([A-Z]+)\$2),'Bank rows'!\$B:\$B,\$A(\d+)\)/);
+    const ifs = text.match(/^SUMIFS\('Bank rows'!\$H:\$H,'Bank rows'!\$I:\$I,(?:"=(.*?)"|(?:(\w+)!)?([A-Z]+)\$2)((?:,'Bank rows'!\$[A-Z]:\$[A-Z],(?:"[<>]=?"&)?\$[A-Z]\d+)+)\)/);
     if (ifs) {
-      const name = (ifs[2] ? tab.text(2, colNumber(ifs[2])) : ifs[1].replace(/~/g, '')).toLowerCase();
+      const name = (ifs[3] ? (ifs[2] ? file.sheet(ifs[2])! : tab).text(2, colNumber(ifs[3])) : ifs[1].replace(/~/g, '')).toLowerCase();
       const list = file.sheet('Bank rows')!;
+      const rules = [...ifs[4].matchAll(/!\$([A-Z]):\$[A-Z],(?:"([<>]=?)"&)?\$([A-Z])(\d+)/g)].map(([, col, is = '=', c, r]) => ({ col: colNumber(col), is, to: tab.number(Number(r), colNumber(c))! }));
+      const fits = (r: number) => rules.every(({ col, is, to }) => (is === '=' ? list.number(r, col) === to : is === '>' ? list.number(r, col)! > to : list.number(r, col)! <= to));
       let n = 0;
-      for (let r = 2; r <= list.lastRow; r++) if (list.text(r, 9).toLowerCase() === name && list.number(r, 2) === tab.number(Number(ifs[3]), 1)) n += list.number(r, 8)!;
+      for (let r = 2; r <= list.lastRow; r++) if (list.text(r, 9).toLowerCase() === name && fits(r)) n += list.number(r, 8)!;
       return { length: ifs[0].length, is: constant(n) };
     }
     const fn = text.match(/^(SUM|AVERAGE)\(([^)]*)\)/);
     if (fn) return { length: fn[0].length, is: constant(sum(cells(fn[2])) / (fn[1] === 'SUM' ? 1 : cells(fn[2]).length || 1)) };
-    const one = text.match(/^\$?[A-Z]+\$?\d+/);
+    const one = text.match(/^(?:\w+!)?\$?[A-Z]+\$?\d+/);
     return one && { length: one[0].length, is: constant(sum(cells(one[0]))) };
   });
   return a!.plus;
@@ -57,7 +61,7 @@ function workOut(formula: string, tab: Grid, file: Workbook): number {
 /** Works every formula out again, and gives back how many there are. */
 function check(file: Workbook): number {
   let formulas = 0;
-  for (const name of ['Planning', 'Years']) {
+  for (const name of file.names.filter((n) => n !== 'Bank rows')) {
     const tab = file.sheet(name)!;
     for (const [r, c, x] of tab.cells()) {
       if (!x.f) continue;
@@ -69,8 +73,8 @@ function check(file: Workbook): number {
 }
 
 describe('the spreadsheet copy', () => {
-  it('has tabs for the planning table, the years and the rows', () => {
-    expect(wb.names).toEqual(['Planning', 'Years', 'Bank rows', 'About this copy']);
+  it('has tabs for the planning table, the years, the holdings and the rows', () => {
+    expect(wb.names).toEqual(['Planning', 'Years', 'Holdings', 'Returns', 'Bank rows', 'About this copy']);
     expect(wb.sheet('About this copy')!.text(1, 1)).toBe('A copy of everything in your Finance Tool, made on 1 December 2026.');
   });
 
@@ -194,6 +198,92 @@ describe('the spreadsheet copy', () => {
   });
 
   it('copes with an empty book', () => {
-    expect(open(emptyBook()).sheet('Bank rows')!.lastRow).toBe(1);
+    const empty = open(emptyBook());
+    expect(empty.sheet('Bank rows')!.lastRow).toBe(1);
+    expect(empty.names).toEqual(['Planning', 'Years', 'Bank rows', 'About this copy']);
+  });
+});
+
+describe('the holdings in it', () => {
+  const w = worthsOf(book);
+  const one = (name: string) => book.holdings.find((h) => h.name === name)!;
+  const tab = wb.sheet('Holdings')!;
+  const blockAt = (t: Grid, name: string) => find(t, (r, _, v) => r === 1 && v === name)[1];
+  /** The column with this heading in a block. */
+  const columnIn = (t: Grid, block: string, name: string) => {
+    for (let c = blockAt(t, block); ; c++) if (t.text(2, c) === name) return c;
+  };
+  const rowFor = (t: Grid, month: string) => find(t, (r, c, v) => c === 1 && r > 3 && fromSerial(Number(v)).startsWith(month))[0];
+  const cellOf = (t: Grid, block: string, name: string, month: string) => {
+    const [row, col] = [rowFor(t, month), columnIn(t, block, name)];
+    return { row, letter: colLetters(col), v: t.number(row, col), f: t.formula(row, col) };
+  };
+  const planned = (name: string, month: string) => `Planning!${colLetters(columnOf(planning, name))}${monthRow(month)}`;
+
+  it('have the same values, with a formula wherever one goes on from another', () => {
+    for (const m of w.months) expect([m, cellOf(tab, 'Totals', 'Wealth', m).v]).toEqual([m, expect.closeTo(w.of(book.holdings.filter((h) => h.is !== 'apart' && h.is !== 'rate')).worth(m)!, 6)]);
+    const fund = cellOf(tab, 'Investments', 'Index fund', '2026-11');
+    expect([fund.v, fund.f]).toEqual([w.at('2026-11', '$ index fund'), '']);
+    // Typed as an amount in another currency.
+    const shares = cellOf(tab, 'Investments', 'US shares', '2026-11');
+    expect(shares.f).toMatch(new RegExp(`^[\\d.]+/${cellOf(tab, 'Exchange rates', 'USD', '2026-11').letter}${shares.row}$`));
+    const next = cellOf(tab, 'Investments', 'Index fund', '2027-05');
+    const above = `${next.letter}${next.row - 1}`;
+    expect(next.f).toBe(`${above}+${above}*${next.letter}$3/12+${planned('Index fund', '2027-05')}+${planned('Fund from work', '2027-05')}`);
+    // What is paid off after the day of the values is in those of the month after.
+    const loan = cellOf(tab, 'Loans and cards', 'House loan', '2027-05');
+    expect(loan.f).toBe(`${loan.letter}${loan.row - 1}+${planned('Loan', '2027-04')}`);
+    expect([tab.number(3, columnIn(tab, 'Investments', 'Index fund')), tab.text(3, 1)]).toEqual([0.072, 'Expected a year']);
+    expect([fromSerial(tab.number(rowFor(tab, '2025-11'), 2)!), tab.formula(rowFor(tab, '2025-11'), 2), tab.formula(rowFor(tab, '2026-11'), 2)]).toEqual(['2025-11-19', '', `A${rowFor(tab, '2026-11')}+20`]);
+  });
+
+  it('have what was paid in up to the day of the values, from the bank rows of those days', () => {
+    for (const name of ['Index fund', 'Retirement fund', 'US shares']) {
+      for (const m of w.months) expect([name, m, cellOf(tab, 'Paid in so far', name, m).v]).toEqual([name, m, expect.closeTo(w.of([one(name)]).added(null, m), 6)]);
+    }
+    const [from, later, ahead] = ['2025-10', '2026-06', '2027-05'].map((m) => cellOf(tab, 'Paid in so far', 'Index fund', m));
+    expect(from.f).toBe(`${cellOf(tab, 'Investments', 'Index fund', '2025-10').letter}${from.row}`);
+    expect(later.f).toBe(`${later.letter}${later.row - 1}+SUMIFS('Bank rows'!$H:$H,'Bank rows'!$I:$I,Planning!${colLetters(columnOf(planning, 'Index fund'))}$2,'Bank rows'!$A:$A,">"&$B${later.row - 1},'Bank rows'!$A:$A,"<="&$B${later.row})+${planned('Fund from work', '2026-06')}`);
+    expect(ahead.f).toBe(`${ahead.letter}${ahead.row - 1}+${planned('Index fund', '2027-05')}+${planned('Fund from work', '2027-05')}`);
+    const [worth, paid, gain] = [cellOf(tab, 'Investments', 'Total', '2026-12'), cellOf(tab, 'Paid in so far', 'Total', '2026-12'), cellOf(tab, 'Paid in so far', 'Gain', '2026-12')];
+    expect([gain.f, gain.v]).toEqual([`${worth.letter}${worth.row}-${paid.letter}${paid.row}`, expect.closeTo(worth.v! - paid.v!, 6)]);
+  });
+
+  it('have their returns by year on a tab of their own', () => {
+    const returns = wb.sheet('Returns')!;
+    const at = (label: string, name: string) => returns.get(rowOf(returns, label), columnOf(returns, name))?.v;
+    const fund = w.of([one('Index fund')]);
+    expect([at('2026', 'Index fund'), at('Return a year, so far', 'Index fund')]).toEqual([fund.earned('2025-12', '2026-12')!.rate, fund.earned(null, '2026-12')!.rate]);
+    expect(at('Gain so far', 'All of them')).toBeCloseTo(w.of(book.holdings.filter((h) => h.is === 'investment')).growth(null, '2026-12'), 6);
+    expect([at('Return, last 12 months', 'House loan'), at('Paid in so far', 'House loan')]).toEqual([w.of([one('House loan')]).earned('2025-12', '2026-12')!.rate, undefined]);
+    // Halfway through a year, that year is only about its months so far.
+    const some = { ...book, worth: Object.fromEntries(Object.entries(book.worth).filter(([m]) => m <= '2026-08')) };
+    expect(rowOf(open(some).sheet('Returns')!, '2026 so far')).toBeGreaterThan(0);
+  });
+
+  it('fold away when they are hidden in the tool', () => {
+    for (const block of ['Investments', 'Paid in so far']) {
+      const at = columnIn(tab, block, 'Old fund');
+      expect([tab.hidden.has(at), tab.folds.get(at), tab.folds.get(at + 1), tab.folds.get(blockAt(tab, block)) ?? 0]).toEqual([true, 2, 1, 0]);
+    }
+  });
+
+  it('are still right with what was typed in here, and with money that went both ways', () => {
+    const more = (date: string, category: string, amount: number) => ({ ...book.rows.find((r) => r.kind === 'account')!, id: `${date}${category}`, date, category, amount: -amount, month: undefined });
+    let b: Book = { ...book, rows: [...book.rows, more('2026-05-25', 'Index fund', 400), more('2026-08-03', 'Index fund', -250)], typed: { ...book.typed, '2026-03': { ...book.typed['2026-03'], 'index fund': 75 } }, extra: { ...book.extra, '2026-04': { ...book.extra['2026-04'], 'index fund': 30 } } };
+    b = addHolding(b, { name: 'Gold', is: 'investment', paid: ['gifts', 'dividends'], plus: 15 }).book;
+    b = enterWorth(b, [
+      { when: '2026-07', key: '$ gold', entry: 900 }, { when: '2026-10', key: '$ gold', entry: '500+450' }, { when: GROWTH, key: '$ gold', entry: 0.04 },
+      { when: '2026-09', key: '$ index fund', entry: null }, { when: '2027-03', key: '$ index fund', entry: 40000 }, { when: '2027-04', key: '$ us shares', entry: '7000/usd' },
+    ], '2026-12-24');
+    const file = open(b);
+    expect(check(file)).toBeGreaterThan(1500);
+    const [now, t] = [worthsOf(b), file.sheet('Holdings')!];
+    expect([cellOf(t, 'Investments', 'Gold', '2026-10').f, cellOf(t, 'Investments', 'Index fund', '2026-09').f]).toEqual(['500+450', expect.stringMatching(/^G\d+\+G\d+\*G\$3\/12\+Planning!/)]);
+    expect([cellOf(t, 'Investments', 'Index fund', '2027-03').v, cellOf(t, 'Investments', 'US shares', '2027-04').f]).toEqual([40000, expect.stringMatching(/^7000\/[A-Z]+\d+$/)]);
+    for (const key of ['$ gold', '$ index fund']) {
+      const h = b.holdings.find((x) => x.key === key)!;
+      for (const m of now.months.filter((x) => now.at(x, key) !== undefined)) expect([key, m, cellOf(t, 'Paid in so far', h.name, m).v]).toEqual([key, m, expect.closeTo(now.of([h]).added(null, m), 6)]);
+    }
   });
 });

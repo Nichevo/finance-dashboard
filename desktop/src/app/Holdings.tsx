@@ -3,9 +3,9 @@ import type { Book } from '../model/book';
 import { addMonths, dateLabel, monthOf, monthShort } from '../model/dates';
 import { writeEntry, type Entry } from '../model/entry';
 import { figuresOf } from '../model/figures';
-import { canType, GROWTH, hiddenHoldings, isHolding, readGrowth, withHoldingShown, worthAt, writeGrowth, type WorthCell } from '../model/holdingEdit';
+import { canType, GROWTH, hiddenHoldings, isHolding, isMissed, readGrowth, withHoldingShown, worthAt, writeGrowth, type WorthCell } from '../model/holdingEdit';
 import { isCounted, worthsOf, type Holding, type Worths } from '../model/holdings';
-import { holdingBlocks, WEALTH, type HoldingBlock, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
+import { holdingBlocks, holdingColour, WEALTH, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
 import { isWorthForGoogle } from '../model/holdingsToGoogle';
 import { rowsFrom, timeOf } from '../model/planTable';
 import { addYear, dropYear, lastAdded, nextYear } from '../model/planYears';
@@ -17,7 +17,7 @@ import { useChosen } from './chosen';
 import { list, money, plural } from './format';
 import { Grid, type Cell, type GridHandle, type GridText, type Selection } from './Grid';
 import { hidingIt, HoldingDialog, whyAway } from './HoldingDialog';
-import { BOTTOM, figureOf, figureText, holdingSays, isBottom, timeText, type Row } from './holdingWords';
+import { BOTTOM, figureOf, figureText, holdingSays, isBottom, THIN, timeText, type Row } from './holdingWords';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
@@ -43,11 +43,6 @@ const HEAD = 158;
 /** What was done to some cells, for the step in Undo and for the message about it. */
 const DONE = { typing: 'Changed', filling: 'Filled', pasting: 'Pasted', clearing: 'Emptied' };
 const FOOT = (Object.keys(BOTTOM) as Summary[]).map((is) => ({ is, when: is === 'expected' ? GROWTH : '' }));
-
-const COLOURS: Record<string, string> = { [WEALTH]: 'grey', investment: 'c0', loan: 'c4', account: 'c3' };
-const APART = ['c2', 'c5', 'c8', 'c6'];
-/** What stands apart takes turns in the colours that the others don't have. */
-const colourOf = (blocks: HoldingBlock[], b: HoldingBlock) => COLOURS[b.key] ?? (b.key.startsWith('rate') ? 'grey' : APART[blocks.filter((x) => x.key.startsWith('apart')).indexOf(b) % APART.length]);
 
 export function Holdings({ state, session, toGoogle }: { state: State; session: Session; toGoogle: () => void }) {
   const { book } = state;
@@ -88,7 +83,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
           return {
             key: c.key,
             width: Math.ceil(Math.max(alone, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.is !== 'one' }, texts.map((line) => line[n].text))) * view.size),
-            className: ['cell', colourOf(blocks, b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
+            className: ['cell', holdingColour(blocks, b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
             title: `${c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
             head: (
               <>
@@ -108,7 +103,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   const bands = blocks.map((b) => ({
     key: b.key,
     columns: b.columns.length,
-    className: `band ${colourOf(blocks, b)}`,
+    className: `band ${holdingColour(blocks, b)}`,
     head: b.folds ? (
       <button aria-expanded={b.open} title={`${b.open ? 'Fold' : 'Open'} ${b.name}`} onClick={() => toggle(b.key)}>
         <span aria-hidden="true">{b.open ? '▾' : '▸'}</span> {b.name}
@@ -380,6 +375,7 @@ function textOf(book: Book, w: Worths, show: Show, r: Row, c: HoldingColumn): Gr
   const isGrowth = r.is === 'expected' && c.is === 'one';
   const entry = isGrowth || (isMonth && isValue) ? worthAt(book, r.when, c.key) : null;
   const { n, as } = its;
+  if (its.isThin) return { text: '–', className: 'part', title: THIN };
   // Nothing at all stays blank, so that the figures stand out.
   if (n === undefined || (as === 'money' && Math.abs(n) < 0.005 && entry === null)) return { text: '', className: isGrowth || isMonth ? markOf(book, r, c) : undefined };
   const isCost = c.earns === 'costs';
@@ -389,7 +385,7 @@ function textOf(book: Book, w: Worths, show: Show, r: Row, c: HoldingColumn): Gr
   const className = [
     isGain && !isCost && (n < -small ? 'minus' : n > small && !isAhead ? 'plus' : ''),
     entry !== null && (isGrowth || isAhead) && 'typed',
-    isMonth && isValue && !isAhead && entry === null && 'missed',
+    isMonth && isValue && !isAhead && isMissed(book, r.when, c.key) && 'missed',
     its.since && 'part',
     markOf(book, r, c),
   ].filter(Boolean).join(' ');

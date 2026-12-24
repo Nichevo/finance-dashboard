@@ -4,9 +4,11 @@
  */
 import { strFromU8, unzipSync } from 'fflate';
 import { rowMonth, spent, type Book, type PlanColumn, type Txn } from './book';
+import { AHEAD, bankSum, COLOURS, first, NOTE, PAST, PLANNING, ROWS } from './copyParts';
 import { dateLabel, toSerial } from './dates';
 import { formulaFor, reachOf } from './entry';
 import { figuresOf, type Figures } from './figures';
+import { HOLDINGS, holdingTabs, RETURNS } from './holdingsCopy';
 import { makeXlsx, type Maker, type OutCell, type OutTab } from './makeXlsx';
 import { monthsFor, type Measure } from './measures';
 import { entryAt } from './planEdit';
@@ -17,41 +19,10 @@ import { catKey } from './text';
 import { colLetters } from './xlsx';
 
 const PROGRAM = 'Finance Tool';
-const PLANNING = 'Planning';
-const ROWS = 'Bank rows';
 /** What the category column says for a row that still needs one. Rows that don't count have nothing there. */
 const UNDECIDED = 'To decide';
 /** The first row below the names of the blocks and of the columns. */
 const TOP = 3;
-
-/** The planning table's colours: behind a block's name, its totals, and its other headings. */
-const COLOURS: Record<string, [string, string, string]> = {
-  grey: ['5A646F', 'E8ECF0', 'EDF0F4'],
-  income: ['2F7442', 'DCF2DF', 'E3F6E6'],
-  c0: ['37649E', 'DCEDFF', 'E3F2FF'],
-  c1: ['8E5318', 'FDE6D5', 'FFECDD'],
-  c2: ['765190', 'F2E5FD', 'F6EBFF'],
-  c3: ['007576', 'D2F3F2', 'DAF7F6'],
-  c4: ['96484A', 'FFE3E2', 'FFE9E8'],
-  c5: ['566D22', 'E6F0D7', 'EBF4DE'],
-  c6: ['5E599C', 'E8E9FF', 'EDEEFF'],
-  c7: ['7E5D00', 'F6EAD2', 'F9EFDA'],
-  c8: ['006D93', 'D5F0FE', 'DDF5FF'],
-  c9: ['8F486C', 'FEE2EE', 'FFE8F3'],
-  c10: ['00765A', 'D6F3E8', 'DDF7ED'],
-};
-/** Behind the months and the years: over, still ahead, and for budgets. */
-const PAST = 'FFE2C1';
-const AHEAD = 'CFF3D5';
-const BUDGET = 'ECEFF3';
-
-/**
- * What a formula looks for: the heading of its column. A few signs mean something else there, such as "?" for any
- * letter, so a heading with one of those is written into the formula, where it can be marked as plain text.
- */
-const lookFor = (name: string, heading: string) => (/[*?~]|^[<=>]/.test(name) ? `"=${name.replace(/[*?~]/g, '~$&').replace(/"/g, '""')}"` : heading);
-
-const first = (month: string) => toSerial(`${month}-01`);
 
 /** Every bank row, oldest first. */
 function rowsTab(rows: Txn[], nameOf: (category: string) => string): OutTab {
@@ -157,7 +128,7 @@ function planningTab(book: Book, figures: Figures, columns: Column[]): OutTab {
     if (ahead || plan?.holds) return v === undefined ? undefined : { v, look: 'typed' };
     const extra = book.extra[m]?.[c.key] ?? 0;
     const more = extra ? `${extra < 0 ? '-' : '+'}${Math.abs(extra)}` : '';
-    return { v, f: `${plan?.income ? '-' : ''}SUMIFS('${ROWS}'!$H:$H,'${ROWS}'!$I:$I,${lookFor(c.name, `${letter}$${TOP - 1}`)},'${ROWS}'!$B:$B,$A${row})${more}`, look: 'total' };
+    return { v, f: `${plan?.income ? '-' : ''}${bankSum(c.name, `${letter}$${TOP - 1}`, `'${ROWS}'!$B:$B,$A${row}`)}${more}`, look: 'total' };
   };
   const over = figures.months.filter((m) => m <= figures.over).length;
   return {
@@ -192,31 +163,38 @@ function yearsTab(book: Book, figures: Figures, columns: Column[]): OutTab {
     const year = sums(y, figures.months.filter((m) => m.startsWith(y)), `${y}-12` <= figures.over ? PAST : AHEAD);
     if (!book.entered[y]) continue;
     const at = (is: 'budget' | 'left', c: Column) => cellAt(book, figures, { is, when: y }, c);
-    const budget = add(`Budget ${y}`, BUDGET, (c, row) => {
+    const budget = add(`Budget ${y}`, NOTE, (c, row) => {
       if (c.measure) return measureCell(c.measure, columns, at('budget', c), row, row, 12);
       const e = book.entered[y][c.key];
       if (e !== undefined) return { v: at('budget', c), f: typeof e === 'string' ? e : undefined, look: 'typed' };
       return at('budget', c) === undefined ? undefined : { v: at('budget', c), f: partsFormula(c.plan!, columns, row), look: 'sum' };
     });
-    add(`Left ${y}`, BUDGET, (c) => (at('left', c) === undefined ? undefined : { v: at('left', c), f: c.income ? `${c.letter}${year}-${c.letter}${budget}` : `${c.letter}${budget}-${c.letter}${year}`, look: 'total' }));
+    add(`Left ${y}`, NOTE, (c) => (at('left', c) === undefined ? undefined : { v: at('left', c), f: c.income ? `${c.letter}${year}-${c.letter}${budget}` : `${c.letter}${budget}-${c.letter}${year}`, look: 'total' }));
   }
   sums('Last 12 months', lastTwelve(figures), PAST);
   sums('Next 12 months', nextTwelve(figures), AHEAD);
   return { name: 'Years', ...layout(columns, TOP), rows };
 }
 
-function aboutTab(now: string): OutTab {
+function aboutTab(now: string, hasHoldings: boolean): OutTab {
   const lines = [
     `A copy of everything in your Finance Tool, made on ${dateLabel(now.slice(0, 10))}.`,
     '',
     `${PLANNING} has the same groups and colours as the tool. Orange months are over: each figure adds up your bank rows with one formula. Green months are forecasts, with the same rules that you typed in. A number in blue was typed in.`,
     'Years adds up each year, with your budget for it and what is left of that.',
+    ...(hasHoldings
+      ? [
+          `${HOLDINGS} has what everything is worth. Orange months have the values that you typed in. Green ones go on from the month above them, with the growth that you expect, which is at the top, and what ${PLANNING} pays in. What you paid into each investment is on the right.`,
+          `${RETURNS} has what each investment returned, by year.`,
+        ]
+      : []),
     'Columns that are hidden in the tool are folded away here. Click a + above the letters of the columns to see them.',
     `${ROWS} has every row from your statements. A row without a category isn’t counted, and “${UNDECIDED}” still needs one.`,
     '',
     'To carry on without the tool:',
     `1. Type or paste new rows at the bottom of ${ROWS}, and copy the Month formula down.`,
     `2. When a month is over, copy its row in ${PLANNING} from the month above it, except for the date. Then the bank rows count instead of the forecasts.`,
+    ...(hasHoldings ? [`3. Type what everything is worth over the forecasts in ${HOLDINGS}. The months below it go on from there.`] : []),
     '',
     'If you change this file, the tool leaves it alone and makes its next copy under another name.',
   ];
@@ -229,8 +207,12 @@ export function spreadsheetOf(book: Book, from: string, now: string): Uint8Array
   const columns = columnsOf(book, figures);
   // Categories count as the same whatever their capitals, and the formulas match on the heading.
   const names = new Map(columns.filter((c) => !c.plan?.holds && !c.measure).map((c) => [catKey(c.name), c.name]));
+  const letters = new Map(columns.map((c) => [c.key, c.letter]));
+  const places = new Map(figures.months.map((m, i) => [m, TOP + i]));
+  const cellOf = (key: string, row: string | number | undefined) => (letters.has(key) && row ? `${PLANNING}!${letters.get(key)}${row}` : undefined);
+  const holdings = holdingTabs(book, figures, { at: (key, month) => cellOf(key, places.get(month)), nameOf: (key) => cellOf(key, `$${TOP - 1}`) });
   const maker: Maker = { program: PROGRAM, from };
-  return makeXlsx([planningTab(book, figures, columns), yearsTab(book, figures, columns), rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c), aboutTab(now)], maker);
+  return makeXlsx([planningTab(book, figures, columns), yearsTab(book, figures, columns), ...holdings, rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c), aboutTab(now, holdings.length > 0)], maker);
 }
 
 /** Which version of the master file this copy was made from. Null when something other than the tool saved it last. */

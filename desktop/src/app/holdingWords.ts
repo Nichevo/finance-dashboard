@@ -2,8 +2,8 @@
 import type { Book } from '../model/book';
 import { addMonths, dateLabel, MONTH_NAMES } from '../model/dates';
 import type { Figures } from '../model/figures';
-import { worthAt } from '../model/holdingEdit';
-import type { Holding, Worths } from '../model/holdings';
+import { isMissed, worthAt } from '../model/holdingEdit';
+import type { Holding, Moved, Worths } from '../model/holdings';
 import { dayOf, holdingAt, KINDS_COUNTED, spanOf, summaryAt, WEALTH, yearTo, type HoldingColumn, type HoldingFigure, type Show, type Summary } from '../model/holdingsTable';
 import type { TableRow } from '../model/planTable';
 import { dollars, list, money, percent, whole } from './format';
@@ -13,6 +13,9 @@ export type Row = TableRow | { is: Summary; when: string };
 
 export const BOTTOM: Record<Summary, string> = { paid: 'Paid in so far', gain: 'Gain so far', twelve: 'Return, last 12 months', all: 'Return a year, so far', expected: 'Expected a year' };
 export const isBottom = (row: Row): row is { is: Summary; when: string } => row.is in BOTTOM;
+
+/** Why there is no return. */
+export const THIN = 'No percentage, because hardly anything was in it for most of that time';
 
 const four = new Intl.NumberFormat('en-NZ', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 /** A figure as the table shows it, or with its cents. */
@@ -91,21 +94,21 @@ function returned({ w, f }: Facts, c: HoldingColumn, from: string | null, to: st
     const interest = c.of.reduce((n, h) => n + (h.interest ? f.sum(months.filter((m) => w.at(m, h.key)), h.interest) : 0), 0);
     return [`What it costs in a year: the interest ${time}, as a part of what you owed`, `${dollars(interest)} interest`];
   }
-  const start = from === null ? 0 : (c.sums.worth(from) ?? 0);
+  const [start, added] = [from === null ? 0 : (c.sums.worth(from) ?? 0), c.sums.added(from, to)];
   return [
-    its.isYearly ? `The yearly interest at which a savings account would have come to the same, ${time}` : `What it grew since ${dateLabel(its.since)}, which is less than a year`,
-    list([...(isSome(start) ? [`${dollars(start)} at the start`] : []), paidText(c.sums.added(from, to)), `${dollars(c.sums.worth(to) ?? 0)} at the end`]),
+    its.isThin ? THIN : its.isYearly ? `The yearly interest at which a savings account would have come to the same, ${time}` : `What it grew since ${dateLabel(its.since)}, which is less than a year`,
+    list([...(isSome(start) ? [`${dollars(start)} at the start`] : []), ...(isSome(added) ? [paidText(added)] : []), `${dollars(c.sums.worth(to) ?? 0)} at the end`]),
   ];
 }
 
-function bottomSays(facts: Facts, what: Summary, c: HoldingColumn, n: number | undefined): Words {
+function bottomSays(facts: Facts, what: Summary, c: HoldingColumn, { n, isThin }: HoldingFigure): Words {
   const { w } = facts;
   if (what === 'expected') {
     if (c.is !== 'one') return [n === undefined ? '' : 'What you expect of all of them together, going by what each is worth now'];
     if (c.of[0].is === 'loan' || c.of[0].is === 'rate') return [''];
     return [n === undefined ? 'Type how much you expect it to grow in a year, such as 5%. Its forecasts then go by that.' : 'What you expect it to grow in a year. Its forecasts go by this.'];
   }
-  if (n === undefined) return [''];
+  if (n === undefined && !isThin) return [''];
   if (what === 'paid') return paidUpTo(facts, c, w.last);
   if (what === 'gain') return gainAt(c, w.last);
   return what === 'twelve' ? returned(facts, c, addMonths(w.last, -12), w.last, 'over the last 12 months') : returned(facts, c, null, w.last);
@@ -128,6 +131,13 @@ function sourceOf(book: Book, h: Holding): string {
   return `${list(names)} in Planning ${h.is === 'loan' ? `pay${s} it off` : `go${s && 'es'} into it`}${h.plus ? `, and ${dollars(h.plus)} every month` : ''}`;
 }
 
+const monthName = (day: string) => MONTH_NAMES[Number(day.slice(5, 7)) - 1];
+/** Why money counts in a month that it didn't move in. */
+function underwayText({ amount: n, date, was = date, isRough }: Moved): string {
+  const why = was > date ? `this value ${n > 0 ? 'already has it' : 'is already without it'}` : `the value before it ${n > 0 ? 'didn’t have it yet' : 'still had it'}`;
+  return `The ${amount(n)} of ${isRough ? '' : `${Number(was.slice(8))} `}${monthName(was)} counts here, because ${why}`;
+}
+
 /** What one holding was worth in a month, or at the end of a year. */
 function worthSays({ book, w, f }: Facts, row: Exclude<TableRow, { is: 'now' }>, c: HoldingColumn, n: number | undefined, time: string, before: string): Words {
   const [h] = c.of;
@@ -137,7 +147,8 @@ function worthSays({ book, w, f }: Facts, row: Exclude<TableRow, { is: 'now' }>,
   if (h.is === 'rate') return [n === undefined ? 'No rate for this month, so the last one before it counts' : `What one New Zealand dollar buys in ${h.name}`];
   const source = sourceOf(book, h);
 
-  if (row.is === 'month' && row.ahead) {
+  const isOnItsOwn = isMonth && n !== undefined && entry === null && !isMissed(book, row.when, h.key);
+  if (row.is === 'month' && (row.ahead || isOnItsOwn)) {
     const step = w.step(row.when, h.key);
     if (entry !== null) return ['Typed in', step && `Its forecast is ${dollars(step.before + step.growth + step.added)}`];
     if (!step) return ['No forecast'];
@@ -149,7 +160,7 @@ function worthSays({ book, w, f }: Facts, row: Exclude<TableRow, { is: 'now' }>,
     return [parts.length > 1 ? list(parts) : 'The same as the month before', source];
   }
   if (n === undefined) return [isMonth ? 'No value for this month' : ''];
-  const month = MONTH_NAMES[Number(to.slice(5)) - 1];
+  const month = monthName(to);
   if (isMonth && entry === null) return [`No value typed in for ${month}, so it goes on from the month before`, source];
   if (isMonth && w.at(from, h.key) === undefined) return [`Its first value${w.startOf(h.key) ? ', which counts as paid in' : ''}`, source];
 
@@ -160,8 +171,9 @@ function worthSays({ book, w, f }: Facts, row: Exclude<TableRow, { is: 'now' }>,
     return [h.paid?.length && paid + growth >= 0.5 ? `${amount(paid + growth)} paid off ${time}${isSome(interest) ? `, besides ${amount(interest)} interest` : ''}` : owed(paid + growth, before), source];
   }
   const its = h.is === 'investment' ? c.sums.earned(...yearTo(w, row)) : undefined;
-  const back = its?.isYearly ? `${percent(its.rate)} return ${isMonth ? 'over 12 months' : time}. ` : '';
-  return [moved(paid, growth, time), `${back}${source}${isMonth && w.isGuessed(row.when, h.key) ? `. For ${month} that is still the forecast, until its bank rows are here` : ''}`];
+  const back = its?.isYearly && !its.isThin ? `${percent(its.rate)} return ${isMonth ? 'over 12 months' : time}. ` : '';
+  const underway = isMonth ? w.underway(row.when, h.key).map(underwayText) : [];
+  return [moved(paid, growth, time), underway.length ? underway.join('. ') : `${back}${source}${isMonth && w.isGuessed(row.when, h.key) ? `. For ${month} that is still the forecast, until its bank rows are here` : ''}`];
 }
 
 /** What a cell means. */
@@ -170,7 +182,7 @@ export function holdingSays(book: Book, w: Worths, f: Figures, show: Show, row: 
   const its = figureOf(w, show, row, c);
   const said = ([says, more = '']: Words): Said => ({ figure: figureText(its, true), says, more });
   if (row.is === 'now') return said(['']);
-  if (isBottom(row)) return said(bottomSays(facts, row.is, c, its.n));
+  if (isBottom(row)) return said(bottomSays(facts, row.is, c, its));
 
   const span = spanOf(w, row);
   const isMonth = row.is === 'month';

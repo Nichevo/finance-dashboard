@@ -7,6 +7,7 @@ import { addMonths } from './dates';
 import { valueDate, type Holding, type Sums, type Worths } from './holdings';
 import type { Hidden, Why } from './planHide';
 import type { TableRow } from './planTable';
+import { rateOf, type Earned } from './returns';
 
 export type Show = 'worth' | 'paid' | 'gain' | 'rate';
 
@@ -40,6 +41,11 @@ export interface HoldingBlock {
 export const WEALTH = 'wealth';
 /** The kinds that make up your wealth, and what they are called together. */
 export const KINDS_COUNTED = { investment: 'Investments', loan: 'Loans and cards', account: 'Accounts' } as const;
+
+const COLOURS: Record<string, string> = { [WEALTH]: 'grey', investment: 'c0', loan: 'c4', account: 'c3' };
+const APART = ['c2', 'c5', 'c8', 'c6'];
+/** The colour of a block, from the planning table's. What stands apart takes turns in the ones that the others don't have. */
+export const holdingColour = (blocks: HoldingBlock[], b: HoldingBlock) => COLOURS[b.key] ?? (b.key.startsWith('rate') ? 'grey' : APART[blocks.filter((x) => x.key.startsWith('apart')).indexOf(b) % APART.length]);
 
 /** What a loan costs is only known when the plan has its interest and what is paid off. */
 const earnsOf = (h: Holding): HoldingColumn['earns'] => (h.is === 'investment' ? 'gains' : h.is === 'loan' && h.interest && h.paid?.length ? 'costs' : undefined);
@@ -111,17 +117,18 @@ export interface HoldingFigure {
   as: 'money' | 'percent' | 'rate';
   /** The day that a return started, when that is less than a year before. */
   since?: string;
+  /** Set when there is no return because hardly anything was in it for most of the time. */
+  isThin?: true;
 }
+
+const returnOf = (its: Earned | undefined): HoldingFigure => ({ n: rateOf(its), as: 'percent', ...(its && !its.isYearly ? { since: its.since } : {}), ...(its?.isThin ? { isThin: true } : {}) });
 
 export function holdingAt(w: Worths, show: Show, row: TableRow, c: HoldingColumn): HoldingFigure {
   if (row.is === 'now') return { as: 'money' };
   const [from, to] = spanOf(w, row);
   if (c.is === 'added') return { n: c.sums.added(from, to), as: 'money' };
   if (c.is === 'growth') return { n: c.sums.growth(from, to), as: 'money' };
-  if (c.is === 'return' || (show === 'rate' && c.key !== WEALTH)) {
-    const its = c.earns && c.sums.earned(...yearTo(w, row));
-    return { n: its?.rate, as: 'percent', ...(its && !its.isYearly ? { since: its.since } : {}) };
-  }
+  if (c.is === 'return' || (show === 'rate' && c.key !== WEALTH)) return returnOf(c.earns && c.sums.earned(...yearTo(w, row)));
   if (show === 'worth' || c.key === WEALTH) return { n: c.sums.worth(to), as: c.of[0]?.is === 'rate' ? 'rate' : 'money' };
   if (c.sums.worth(to) === undefined) return { as: 'money' };
   return { n: show === 'paid' ? c.sums.added(null, to) : c.sums.growth(null, to), as: 'money' };
@@ -136,8 +143,7 @@ export function summaryAt(w: Worths, what: Summary, c: HoldingColumn): HoldingFi
   if (!c.earns || (c.is !== 'one' && c.is !== 'total') || (c.earns === 'costs' && as === 'money')) return { as };
   if (what === 'paid') return { as, n: c.sums.added(null, w.last) };
   if (what === 'gain') return { as, n: c.sums.growth(null, w.last) };
-  const its = c.sums.earned(what === 'twelve' ? addMonths(w.last, -12) : null, w.last);
-  return { as, n: its?.rate, ...(its && !its.isYearly ? { since: its.since } : {}) };
+  return returnOf(c.sums.earned(what === 'twelve' ? addMonths(w.last, -12) : null, w.last));
 }
 
 /** What all of them together are expected to grow in a year, going by what each of them is worth now. */

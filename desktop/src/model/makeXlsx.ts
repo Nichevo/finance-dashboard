@@ -20,6 +20,11 @@ const LOOKS = {
   /** One that was typed in is blue, as people who work with money do it. */
   typed: [166, 'blue'],
   share: [167, 'bold'],
+  percent: [167, 'plain'],
+  /** A percentage that was typed in. */
+  growth: [167, 'blue'],
+  /** What one dollar buys in another currency. */
+  rate: [168, 'plain'],
 } as const;
 export type Look = keyof typeof LOOKS;
 
@@ -97,7 +102,7 @@ class Styles {
     };
     return (
       `<styleSheet xmlns="${MAIN}">` +
-      '<numFmts count="4"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0;\\-#,##0;"/><numFmt numFmtId="167" formatCode="0.0%"/></numFmts>' +
+      '<numFmts count="5"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0;\\-#,##0;"/><numFmt numFmtId="167" formatCode="0.0%"/><numFmt numFmtId="168" formatCode="0.0000"/></numFmts>' +
       list('fonts', Object.values(FONTS).map((f) => `<font>${f}<name val="Calibri"/><family val="2"/></font>`)) +
       list('fills', [...this.fills.keys()].map(fill)) +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +

@@ -4,7 +4,7 @@
  * of a category, or the figures of a column that is typed in by hand.
  */
 import { rowMonth, spent, type Book, type PlanColumn, type Txn } from './book';
-import { addMonths, monthRange } from './dates';
+import { addDays, addMonths, monthRange } from './dates';
 import type { Entry } from './entry';
 import { figuresOf, type Figures } from './figures';
 import { earned, type Earned, type Flow } from './returns';
@@ -45,6 +45,9 @@ export const withPlanKey = (holdings: Holding[], was: string, key: string): Hold
 export const VALUE_DAY = 21;
 /** The day for money that is only known by its month. */
 const MIDDLE = 15;
+/** Money can be on its way for this many days when the values are taken. It has to be at least this part of them to tell. */
+const UNDERWAY = 10;
+const LARGE = 0.1;
 /** A holding's first value fits what was paid in before it when that would have grown or shrunk by no more than this in a year. */
 const LIKELY = 0.5;
 
@@ -68,7 +71,16 @@ export interface Sums {
   added(from: string | null, to: string): number;
   /** What it is worth more than that. */
   growth(from: string | null, to: string): number;
+  /** What it returned. For loans that is what they cost: their interest, as a part of what was owed. */
   earned(from: string | null, to: string): Earned | undefined;
+}
+
+/** `isPlanned` is money that is only in a forecast yet, and `isRough` is only known by its month. */
+export interface Moved extends Flow {
+  isPlanned?: true;
+  isRough?: true;
+  /** The day that it moved, when it counts from another day because the values say so. */
+  was?: string;
 }
 
 /** What a month comes to when no value is typed in for it. */
@@ -90,6 +102,8 @@ export interface Worths {
   step(month: string, key: string): Step | undefined;
   /** Whether what went in since the month before is only what was planned, because the bank rows aren't here yet. */
   isGuessed(month: string, key: string): boolean;
+  /** What counts in a month although it moved on the other side of its values, or of those before them. */
+  underway(month: string, key: string): Moved[];
   /** The first value, when the money that went in before it doesn't explain it. Then it counts as paid in. */
   startOf(key: string): Flow | undefined;
   of(holdings: Holding[]): Sums;
@@ -101,21 +115,16 @@ interface Series {
   /** The first month with a value. -1 when there is none. */
   first: number;
   /** What went in, in the order of the days. What it had at first counts as well, when nothing explains it. */
-  flows: Flow[];
-  /** The same with a loan's interest in it, which is what the loan costs. */
-  costs: Flow[];
-  /** For each month, what went in up to its values, and how many of `costs` that is. */
+  flows: Moved[];
+  /** For each month, what went in up to its values, and how many of `flows` that is. */
   paid: number[];
   count: number[];
+  /** For a loan, its interest up to each month. */
+  interest?: number[];
   isPaidFor: boolean;
 }
 
 const byDate = (a: Flow, b: Flow) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-
-/** `isPlanned` is money that is only in a forecast yet. */
-interface Moved extends Flow {
-  isPlanned?: true;
-}
 
 /** When the money of some of the plan's columns moved: bank rows have a day, and other figures only a month. */
 function moneyOf(book: Book, f: Figures, keys: Iterable<string>): (key: string) => Moved[] {
@@ -144,7 +153,7 @@ function moneyOf(book: Book, f: Figures, keys: Iterable<string>): (key: string) 
         continue;
       }
       const typed = m > f.over ? undefined : book.typed[m]?.[key];
-      put(m, typed ?? (m > f.over ? undefined : book.extra[m]?.[key]));
+      put(m, typed ?? (m > f.over ? undefined : book.extra[m]?.[key]), MIDDLE, { isRough: true });
       if (typed !== undefined || !own.length) continue;
       for (const r of own) flows.push({ date: r.date, amount: spent(r) });
       const all = own.reduce((n, r) => n + spent(r), 0);
@@ -158,6 +167,29 @@ function moneyOf(book: Book, f: Figures, keys: Iterable<string>): (key: string) 
     done.set(key, had);
     return had;
   };
+}
+
+/**
+ * Money can still be on its way when the values are taken: it has left an investment by the 21st, and is in the bank on
+ * the 23rd. One month then seems to have lost that much, and the next one to have grown by it. Where the values say so
+ * clearly, the money counts on their side of that day. `from` and `to` are the first and last month with a value.
+ */
+function onArrival(flows: Moved[], typed: Series['worth'], dates: string[], from: number, to: number): Moved[] {
+  const out = [...flows];
+  const into = (i: number) => out.reduce((n, x) => (x.date <= dates[i] && (i === from || x.date > dates[i - 1]) ? n + x.amount : n), 0);
+  for (let i = from; i < to; i++) {
+    const [before, now, after] = [i > from ? typed[i - 1] : 0, typed[i], typed[i + 1]];
+    if (before === undefined || now === undefined || after === undefined) continue;
+    const [first, last] = [addDays(dates[i], -UNDERWAY), addDays(dates[i], UNDERWAY)];
+    out.forEach((x, n) => {
+      if (x.date < first || x.date > last || x.was || x.isPlanned || Math.abs(x.amount) < LARGE * Math.max(before, now)) return;
+      const [grew, next] = [now - before - into(i), after - now - into(i + 1)];
+      const isHere = x.date > dates[i];
+      const by = isHere ? x.amount : -x.amount;
+      if (Math.abs(grew - by) + Math.abs(next + by) < (Math.abs(grew) + Math.abs(next)) / 2) out[n] = { ...x, date: isHere ? dates[i] : addDays(dates[i], 1), was: x.date };
+    });
+  }
+  return out;
 }
 
 export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
@@ -212,7 +244,7 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
       worth.push(step ? step.before + step.growth + step.added : has);
     });
     const first = worth.findIndex((v) => v !== undefined);
-    const none: Series = { worth, first, flows: [], costs: [], paid: months.map(() => 0), count: months.map(() => 0), isPaidFor: true };
+    const none: Series = { worth, first, flows: [], paid: months.map(() => 0), count: months.map(() => 0), isPaidFor: true };
     if (first < 0 || h.is === 'rate') return none;
 
     // ---- what went in: on its own day up to the last value, and after that the way the forecasts have it ----
@@ -231,10 +263,10 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
         real.push({ date: dates[i], amount: paid });
         if (interest && plan) charged.push({ date: dates[i], amount: (sumOf([interest], months[i]) * paid) / plan });
       }
-    }
+    } else if (h.is !== 'loan') real = onArrival(real, typed, dates, first, lastTyped);
     const ahead = months.flatMap((m, i): Flow[] => (i > lastTyped && i >= first ? [{ date: dates[i], amount: planned(h, m) }] : []));
     const fixed = months.flatMap((_, i): Flow[] => (h.plus && i > first && i <= lastTyped ? [{ date: dates[i], amount: h.plus }] : []));
-    const all = [...real, ...fixed].sort(byDate);
+    const all: Moved[] = [...real, ...fixed].sort(byDate);
     // It can have been in the table for a while before there was anything in it.
     const from = worth.findIndex((v) => v);
     const [day, start] = [dates[from] ?? '', worth[from] ?? 0];
@@ -245,13 +277,7 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
       isPaidFor = !!its && Math.abs(its.rate) <= LIKELY;
     }
     const flows = [...(isPaidFor ? all : [{ date: day, amount: start }, ...all.filter((x) => x.date > day)]), ...ahead];
-    const costs = !interest
-      ? flows
-      : [
-          ...flows,
-          ...charged,
-          ...months.flatMap((m, i): Flow[] => (i > lastTyped ? [{ date: dates[i], amount: sumOf([interest], inMonth(h, m)) }] : [])),
-        ].sort(byDate);
+    const cost = interest && [...charged, ...months.flatMap((m, i): Flow[] => (i > lastTyped ? [{ date: dates[i], amount: sumOf([interest], inMonth(h, m)) }] : []))].sort(byDate);
     const upTo = <T>(list: Flow[], start: T, add: (n: T, x: Flow) => T) => {
       let [n, k] = [start, 0];
       return dates.map((date) => {
@@ -259,7 +285,8 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
         return n;
       });
     };
-    return { worth, first, flows, costs, paid: upTo(flows, 0, (n, x) => n + x.amount), count: upTo(costs, 0, (n) => n + 1), isPaidFor };
+    const sum = (n: number, x: Flow) => n + x.amount;
+    return { worth, first, flows, paid: upTo(flows, 0, sum), count: upTo(flows, 0, (n) => n + 1), ...(cost ? { interest: upTo(cost, 0, sum) } : {}), isPaidFor };
   };
   const series = new Map(holdings.map((h) => [h.key, seriesOf(h)]));
 
@@ -271,6 +298,13 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
     if (from < 0 || !s.flows.length || s.flows[0].date > dates[from]) return { start: 0, paid: 0, count: 0 };
     const start = s.worth[s.first]!;
     return { start: 0, paid: s.paid[s.first] - start, count: s.count[s.first], more: { date: dates[s.first], amount: start } };
+  };
+  /** The interest over what was owed. A month counts with what was owed at its start, for a twelfth of a year. */
+  const costOf = (loans: Series[], a: number, b: number): Earned | undefined => {
+    const from = Math.max(a, Math.min(...loans.map((s) => s.first)));
+    const sum = (n: (s: Series) => number) => loans.reduce((total, s) => total + n(s), 0);
+    const owed = -sum((s) => s.worth.slice(from, b).reduce<number>((n, v) => n + (v ?? 0), 0)) / 12;
+    return owed > 0 ? { rate: sum((s) => s.interest![b] - s.interest![from]) / owed, since: dates[from], isYearly: true } : undefined;
   };
   const of = (some: Holding[]): Sums => {
     const each = some.map((h) => series.get(h.key)!);
@@ -290,9 +324,10 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
         const [a, b] = span(from, to);
         if (b < 0) return undefined;
         const there = each.filter((s) => s.first >= 0 && b >= s.first);
+        if (there.length && there.every((s) => s.interest)) return costOf(there, a, b);
         const flows = there.flatMap((s) => {
           const { count, more } = during(s, a);
-          return [...(more ? [more] : []), ...s.costs.slice(count, s.count[b])];
+          return [...(more ? [more] : []), ...s.flows.slice(count, s.count[b])];
         });
         const sum = (n: (s: Series) => number) => there.reduce((total, s) => total + n(s), 0);
         return earned({ date: dates[Math.max(a, 0)], worth: sum((s) => during(s, a).start) }, flows, { date: dates[b], worth: sum((s) => s.worth[b] ?? 0) });
@@ -307,6 +342,10 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
     isGuessed: (month, key) => {
       const i = place.get(month) ?? 0;
       return month <= last && !!byKey.get(key)?.paid?.some((k) => moneyIn(k).some((x) => x.isPlanned && x.date > (dates[i - 1] ?? '') && x.date <= dates[i]));
+    },
+    underway: (month, key) => {
+      const i = place.get(month) ?? -1;
+      return series.get(key)!.flows.filter((x) => x.was && x.date <= (dates[i] ?? '') && x.date > (dates[i - 1] ?? ''));
     },
     startOf: (key) => {
       const s = series.get(key);

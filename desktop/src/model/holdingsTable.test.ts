@@ -55,6 +55,19 @@ describe('the columns', () => {
 });
 
 describe('the figures', () => {
+  it('leave a return out when hardly anything was in it for most of the time', () => {
+    const sold: Book = {
+      ...book,
+      holdings: [{ key: '$ sold', name: 'Sold', is: 'investment', paid: ['# sold'] }],
+      plan: [...book.plan, { key: '# sold', name: 'Sold', income: false, holds: 'typed' }],
+      typed: { '2026-01': { '# sold': -12000 } },
+      worth: { '2025-12': { '$ sold': 10000 }, '2026-01': { '$ sold': 100 }, '2026-12': { '$ sold': 120 } },
+    };
+    const now = worthsOf(sold);
+    const [c] = holdingBlocks(sold, now, { show: 'rate', folded: new Set(), months: now.months }).at(-1)!.columns.slice(-1);
+    expect(holdingAt(now, 'rate', { is: 'year', when: '2026' }, c)).toEqual({ n: undefined, as: 'percent', isThin: true });
+  });
+
   const at = (show: Show, row: TableRow, key: string) => holdingAt(w, show, row, column(key, show)).n;
   const own = (key: string) => w.of(book.holdings.filter((h) => h.key === key));
 
