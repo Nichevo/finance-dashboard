@@ -30,12 +30,14 @@ interface Props {
   onDone: () => void;
   onAll: (e: Entry | null) => void;
   onRows: () => void;
+  /** Goes to what is behind the figure, when there is something. */
+  onBreakdown?: () => void;
   /** Opens what the column itself can be changed in. */
   onColumn: () => void;
 }
 
 /** What the chosen cell is, with a box to change it in and the usual ways to fill it. */
-export function CellBar({ box, book, figures, bankRows, bankSum, row, column, plan, text, picked, later, onType, onDone, onAll, onRows, onColumn }: Props) {
+export function CellBar({ box, book, figures, bankRows, bankSum, row, column, plan, text, picked, later, onType, onDone, onAll, onRows, onBreakdown, onColumn }: Props) {
   const v = column.words ? undefined : cellAt(book, figures, row, column);
   const e = plan && (row.is === 'month' || row.is === 'budget') && text !== null ? entryAt(book, plan, row.when, figures.over) : null;
   const ahead = row.is === 'month' && row.ahead;
@@ -87,6 +89,7 @@ export function CellBar({ box, book, figures, bankRows, bankSum, row, column, pl
           </>
         ) : null
       }
+      link={onBreakdown && { text: 'See what’s behind it', go: onBreakdown }}
     >
       {(send) => (
         <>

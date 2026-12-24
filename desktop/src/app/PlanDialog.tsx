@@ -121,7 +121,8 @@ export function PlanDialog({ book, figures, hidden, subject, onDo, onClose }: Pr
     onClose();
   };
   const remove = () => {
-    onDo([{ do: 'remove', key: column!.key }], `removing ${column!.name}`, `Took ${column!.name} out of the plan.`, column!.key);
+    const isBrokenDown = plan.some((c) => c.detail && c.under === column!.key);
+    onDo([{ do: 'remove', key: column!.key }], `removing ${column!.name}`, `Took ${column!.name} out of the plan${isBrokenDown ? ', and what is behind it out of Breakdowns' : ''}.`, column!.key);
     onClose();
   };
   const inSheet = column && book.google?.plan?.columns[column.key];

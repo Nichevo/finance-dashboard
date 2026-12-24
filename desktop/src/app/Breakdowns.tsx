@@ -15,7 +15,7 @@ import { shape } from '../model/shape';
 import { yearAfter } from './addYear';
 import { Bar, sumText } from './Bar';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
-import { useChosen } from './chosen';
+import { useChosen, type Place } from './chosen';
 import { DetailDialog, type DetailSubject } from './DetailDialog';
 import { detailSays, detailText } from './detailWords';
 import type { EntryBoxHandle } from './EntryBox';
@@ -25,7 +25,7 @@ import { Grid, type Cell, type GridHandle, type GridText, type Heading } from '.
 import { hiding, whyHidden } from './PlanDialog';
 import type { Session, State } from './session';
 import { HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
-import { breakable, readOver, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
+import { breakable, readOver, showing, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
 
 interface View extends TableView {
   /** The blocks that are folded to the plan's own figure. */
@@ -35,14 +35,23 @@ interface View extends TableView {
 const readView = readOver<View>({ ...USUAL, folded: [] });
 const HEAD = 112;
 
+interface Props {
+  state: State;
+  session: Session;
+  toGoogle: () => void;
+  /** The cell to open on, when you come from the plan. */
+  first?: Place;
+  toPlanning: (at: Place) => void;
+}
+
 /** What is behind the plan's figures: the readings and prices of a bill, or what something is made up of. */
-export function Breakdowns({ state, session, toGoogle }: { state: State; session: Session; toGoogle: () => void }) {
+export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Props) {
   const { book } = state;
   const { plan } = book;
   const figures = useMemo(() => figuresOf(book), [book]);
   /** What formulas call the columns. */
   const called = useMemo(() => namesOf(book), [book]);
-  const [view, setView] = useSaved('breakdowns view', readView);
+  const [view, setView] = useSaved('breakdowns view', readView, first && ((v) => ({ ...showing(v, first.when, figures.over), folded: v.folded.filter((k) => k !== first.key) })));
   const grid = useRef<GridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<Copied<Entry> | null>(null);
@@ -141,10 +150,11 @@ export function Breakdowns({ state, session, toGoogle }: { state: State; session
   // It opens on the first month ahead, whose bills are the next ones to type in.
   const nextMonth = nextTwelve(figures)[0] ?? '';
   const now = rows.findIndex((r) => (r.is === 'month' ? r.when === nextMonth : r.is === 'year' && r.when === nextMonth.slice(0, 4)));
-  const { chosen, choose, stay, goTo, goBack } = useChosen<TableRow>({
+  const { chosen, choose, stay, goTo, goBack } = useChosen({
     grid, rows, columns,
     start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c) => c.detail)) },
     again: [from, view.rows, view.size],
+    first,
     // What folded away is behind the plan's own figure.
     headOf: (key) => (byKey.get(key)?.detail ? byKey.get(key)!.under : undefined),
   });
@@ -296,6 +306,7 @@ export function Breakdowns({ state, session, toGoogle }: { state: State; session
         figure={said.figure}
         says={said.says}
         more={how && sumText(picked.map((p) => p.n), (n) => inDigits(n, how))}
+        link={at.column.detail ? undefined : { text: 'Go to it in Planning', go: () => toPlanning({ when: at.row.when, key: at.column.key }) }}
       >
         {(send) =>
           isAhead && !!at.column.detail && !at.column.words && (

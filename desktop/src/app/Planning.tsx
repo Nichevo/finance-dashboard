@@ -18,7 +18,7 @@ import { yearAfter } from './addYear';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { allNames } from './categories';
 import { CellBar } from './CellBar';
-import { useChosen } from './chosen';
+import { useChosen, type Place } from './chosen';
 import type { EntryBoxHandle } from './EntryBox';
 import { list, percent, plural, whole } from './format';
 import { calledIn, whyNot } from './formulaWords';
@@ -26,22 +26,31 @@ import { Grid, type Cell, type GridHandle, type GridText, type Heading } from '.
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
-import { COLUMNS, useFolds, useView, type View } from './planView';
+import { COLUMNS, useFolds, useView, withColumn, type View } from './planView';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
-import { breakable, useYears, widthFor, widthOfText } from './tableView';
+import { breakable, showing, useYears, widthFor, widthOfText } from './tableView';
 import { TypesDialog } from './TypesDialog';
 
 const HEAD = 112;
 /** The window that is open to change the plan in. */
 type Shaping = { is: 'column'; subject: Subject } | { is: 'types' | 'measures'; isNew?: boolean };
 
-export function Planning({ state, session, toGoogle }: { state: State; session: Session; toGoogle: () => void }) {
+interface Props {
+  state: State;
+  session: Session;
+  toGoogle: () => void;
+  /** The cell to open on, when you come from what is behind it. */
+  first?: Place;
+  toBreakdowns: (at: Place) => void;
+}
+
+export function Planning({ state, session, toGoogle, first, toBreakdowns }: Props) {
   const { book } = state;
   const { plan } = book;
   const figures = useMemo(() => figuresOf(book), [book]);
   const bank = useMemo(() => addUp(book.rows), [book.rows]);
-  const [view, setView] = useView();
+  const [view, setView] = useView(first && ((v) => withColumn(plan, showing(v, first.when, figures.over), first.key)));
   const grid = useRef<GridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<Copied<Entry> | null>(null);
@@ -200,10 +209,11 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const nextMonth = twelve[1][0] ?? '';
   const now = rows.findIndex((r) => (r.is === 'month' ? r.when === nextMonth : r.is === 'year' && r.when === nextMonth.slice(0, 4)));
   const start = now < 0 ? Math.max(0, rows.length - 1) : now;
-  const { chosen, choose, stay, goTo, goBack } = useChosen<TableRow>({
+  const { chosen, choose, stay, goTo, goBack } = useChosen({
     grid, rows, columns,
     start: { row: start, col: Math.max(0, columns.findIndex((c) => !c.total)) },
     again: [from, view.rows, view.size],
+    first,
     // What folded away is in the total for its group.
     headOf: (key) => byKey.get(key)?.under,
   });
@@ -330,6 +340,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   ];
 
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
+  const isBrokenDown = (at.row.is === 'month' || at.row.is === 'year') && plan.some((c) => c.detail && c.under === at.column.key && !hidden.has(c.key));
   const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' ? [] : (cellAt(book, figures, r, c) ?? [])));
   const later = rows.slice(chosen.at.row + 1).filter((r) => r.is === 'month' && r.ahead);
   /** The chosen cell stays in view when other columns come beside it. */
@@ -395,6 +406,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
         onDone={() => grid.current?.focus()}
         onAll={(e) => put(later.map((r) => ({ when: r.when, key: at.column.key, entry: e })), 'filling')}
         onRows={() => onOpen(chosen.at)}
+        onBreakdown={isBrokenDown ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
         onColumn={() => shapeColumn(at.column)}
       />
       <Grid

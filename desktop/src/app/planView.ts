@@ -29,13 +29,26 @@ export function readView(saved: string | null): View {
   }
 }
 
-export const useView = () => useSaved('planning view', readView);
+export const useView = (open?: (saved: View) => View) => useSaved('planning view', readView, open);
+
+type Folds = Pick<View, 'columns' | 'folded' | 'closed'>;
 
 /** What is folded at first: every group when there is a column for each, and always the expense types with parts. */
-export function useFolds(plan: PlanColumn[], view: View): ReadonlySet<string> {
-  return useMemo(() => {
-    const [heads, wholes] = [headsOf(plan), new Set(typesWithin(typesOf(plan)).values())];
-    const usual = () => plan.filter((c) => wholes.has(c.key) || (view.columns === 'groups' && heads.has(c.key))).map((c) => c.key);
-    return new Set([...(view.folded ?? usual()), ...view.closed]);
-  }, [plan, view.folded, view.closed, view.columns]);
+function foldsOf(plan: PlanColumn[], { columns, folded, closed }: Folds): ReadonlySet<string> {
+  const [heads, wholes] = [headsOf(plan), new Set(typesWithin(typesOf(plan)).values())];
+  const usual = () => plan.filter((c) => wholes.has(c.key) || (columns === 'groups' && heads.has(c.key))).map((c) => c.key);
+  return new Set([...(folded ?? usual()), ...closed]);
+}
+
+export function useFolds(plan: PlanColumn[], { columns, folded, closed }: View): ReadonlySet<string> {
+  return useMemo(() => foldsOf(plan, { columns, folded, closed }), [plan, columns, folded, closed]);
+}
+
+/** The view with the groups open that this column is in. */
+export function withColumn(plan: PlanColumn[], view: View, key: string): View {
+  const under = new Map(plan.map((c) => [c.key, c.under]));
+  const folded = new Set(foldsOf(plan, view));
+  let isFolded = false;
+  for (let k = under.get(key); k; k = under.get(k)) isFolded = folded.delete(k) || isFolded;
+  return isFolded ? { ...view, folded: [...folded].filter((k) => !view.closed.includes(k)) } : view;
 }

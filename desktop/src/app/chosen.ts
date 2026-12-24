@@ -3,27 +3,39 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Cell, GridHandle, Selection } from './Grid';
 
 /** A cell by what it is and not by where it stands, because rows and columns come and go. */
-export interface Spot<R> {
-  row: R;
+export interface Spot {
+  row: { is: string; when: string };
   key: string;
 }
 
-interface Options<R> {
+/** A column in a month, or in a year ("2027"), to go to in another table. */
+export interface Place {
+  when: string;
+  key: string;
+}
+
+interface Options {
   grid: RefObject<GridHandle | null>;
-  rows: R[];
+  rows: Spot['row'][];
   columns: { key: string }[];
   /** The cell that is chosen at first. The table opens on its row, and does that again when one of `again` changes. */
   start: Cell;
   again: unknown[];
+  /** Where it opens instead, for someone who comes from another table. */
+  first?: Place;
   /** What a column is in when it folded away. */
   headOf: (key: string) => string | undefined;
 }
 
-export function useChosen<R extends { is: string; when: string }>({ grid, rows, columns, start, again, headOf }: Options<R>) {
-  const [spots, setSpots] = useState<{ at: Spot<R>; to: Spot<R> } | null>(null);
-  /** Set when the chosen cell has to be scrolled to, once it is there: just into view, or with what comes under it. */
-  const follow = useRef<'just' | 'well' | null>(null);
-  const cellOf = ({ row, key }: Spot<R>): Cell => {
+export function useChosen({ grid, rows, columns, start, again, first, headOf }: Options) {
+  const [spots, setSpots] = useState<{ at: Spot; to: Spot } | null>(() => {
+    if (!first) return null;
+    const spot = { row: { is: first.when.length === 4 ? 'year' : 'month', when: first.when }, key: first.key };
+    return { at: spot, to: spot };
+  });
+  /** Set when the chosen cell has to be scrolled to, once it is there: just into view, with what comes under it, or with the columns that are in it as well. */
+  const follow = useRef<'just' | 'well' | 'all' | null>(first ? 'all' : null);
+  const cellOf = ({ row, key }: Spot): Cell => {
     const same = rows.findIndex((r) => r.is === row.is && r.when === row.when);
     // A month that folded away is in the row for its year.
     const r = same >= 0 ? same : rows.findIndex((x) => x.is === 'year' && x.when === row.when.slice(0, 4));
@@ -32,13 +44,15 @@ export function useChosen<R extends { is: string; when: string }>({ grid, rows, 
     return { row: r < 0 ? start.row : r, col: Math.max(0, columns.findIndex((c) => c.key === k)) };
   };
   const chosen: Selection = spots ? { at: cellOf(spots.at), to: cellOf(spots.to) } : { at: start, to: start };
-  const spotOf = (c: Cell): Spot<R> => ({ row: rows[c.row], key: columns[c.col].key });
+  const spotOf = (c: Cell): Spot => ({ row: rows[c.row], key: columns[c.col].key });
+  useLayoutEffect(() => grid.current?.show(start.row), again); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    if (follow.current === 'well') grid.current?.show(chosen.at.row);
+    const { row, col } = chosen.at;
+    if (follow.current && follow.current !== 'just') grid.current?.show(row);
+    if (follow.current === 'all') grid.current?.reveal({ row, col: Math.max(col, columns.findLastIndex((c) => headOf(c.key) === columns[col]?.key)) });
     if (follow.current) grid.current?.reveal(chosen.at);
     follow.current = null;
   });
-  useLayoutEffect(() => grid.current?.show(start.row), again); // eslint-disable-line react-hooks/exhaustive-deps
   return {
     chosen,
     choose: (s: Selection) => setSpots({ at: spotOf(s.at), to: spotOf(s.to) }),
@@ -47,7 +61,7 @@ export function useChosen<R extends { is: string; when: string }>({ grid, rows, 
       if (spots) follow.current = 'just';
     },
     /** Chooses another cell, which can be one that comes with the next change, and scrolls to it. */
-    goTo: (to: Partial<Spot<R>>, how: 'just' | 'well' = 'just') => {
+    goTo: (to: Partial<Spot>, how: 'just' | 'well' = 'just') => {
       const spot = { ...spotOf(chosen.at), ...to };
       setSpots({ at: spot, to: spot });
       follow.current = how;

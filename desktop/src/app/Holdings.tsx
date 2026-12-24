@@ -134,7 +134,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
 
   // It opens on this month, whose values are the next ones to type in.
   const now = rows.findIndex((r) => (r.is === 'month' ? r.when === thisMonth : r.is === 'year' && r.when === thisMonth.slice(0, 4)));
-  const { chosen, choose, stay, goTo, goBack } = useChosen<Row>({
+  const { chosen, choose, stay, goTo, goBack } = useChosen({
     grid, columns,
     rows: all,
     start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c) => c.is === 'one')) },

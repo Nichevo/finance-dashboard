@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readView } from './planView';
+import { loadedBook } from '../sample/loaded';
+import { readView, withColumn } from './planView';
+import { showing } from './tableView';
 
 describe('how the planning table was left', () => {
   it('starts with a row for each month and a column for each category', () => {
@@ -15,5 +17,26 @@ describe('how the planning table was left', () => {
     const of = (zoom: string) => readView(JSON.stringify({ zoom, empty: true, back: 2 }));
     expect(['years', 'months', 'categories'].map((z) => [of(z).rows, of(z).columns])).toEqual([['years', 'groups'], ['months', 'groups'], ['months', 'categories']]);
     expect(of('years')).toEqual({ ...readView(null), rows: 'years', columns: 'groups', back: 2 });
+  });
+});
+
+describe('coming from another table', () => {
+  const months = readView(null);
+  const years = { ...months, rows: 'years' as const };
+
+  it('opens the year that a month is in, and goes back far enough', () => {
+    expect(showing(months, '2027-03', '2026-11')).toEqual(months);
+    expect(showing({ ...months, turned: ['2026', '2027'] }, '2027-03', '2026-11').turned).toEqual(['2026']);
+    expect([showing(years, '2027-03', '2026-11').turned, showing({ ...years, turned: ['2027'] }, '2027-03', '2026-11').turned]).toEqual([['2027'], ['2027']]);
+    expect([showing(months, '2022-03', '2026-11').back, showing({ ...years, yearsBack: 2 }, '2022', '2026-11')]).toEqual([4, { ...years, yearsBack: 4 }]);
+  });
+
+  it('opens the groups that a column is in, and leaves the others as they are', () => {
+    const { plan } = loadedBook();
+    expect(withColumn(plan, months, 'power')).toBe(months);
+    const inGroups = withColumn(plan, { ...months, columns: 'groups' }, 'loan');
+    expect(inGroups.folded).toEqual(expect.arrayContaining(['= food', '= car']));
+    expect([inGroups.folded!.includes('= home'), inGroups.folded!.includes('= loan costs')]).toEqual([false, false]);
+    expect(withColumn(plan, { ...months, folded: ['= food', '= home'], closed: ['totals'] }, 'power').folded).toEqual(['= food']);
   });
 });

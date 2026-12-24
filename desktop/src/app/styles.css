@@ -754,6 +754,9 @@ select {
 .cell-bar small strong.bad {
   color: var(--bad);
 }
+.cell-bar .says .link {
+  color: var(--accent);
+}
 .cell-bar .ways {
   display: flex;
   flex: none;

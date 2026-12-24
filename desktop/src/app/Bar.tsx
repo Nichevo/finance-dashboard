@@ -19,11 +19,13 @@ interface Props {
   says: string;
   /** What comes under that in smaller letters. */
   more?: ReactNode;
+  /** Goes to another table, for more about this cell. */
+  link?: { text: string; go: () => void };
   /** Buttons behind it. `send` types something into the cell. */
   children?: (send: (text: string) => void) => ReactNode;
 }
 
-export function Bar({ ref, name, onColumn, where, text, onType, onDone, figure, says, more, children }: Props) {
+export function Bar({ ref, name, onColumn, where, text, onType, onDone, figure, says, more, link, children }: Props) {
   const [typed, setTyped] = useState<string | null>(null);
   /** Why it can't be what was typed. */
   const [why, setWhy] = useState<string | null>(null);
@@ -77,6 +79,12 @@ export function Bar({ ref, name, onColumn, where, text, onType, onDone, figure, 
             </span>
             <small className="cut muted" title={typeof more === 'string' ? more : undefined}>
               {more}
+              {more && link && ' · '}
+              {link && (
+                <button className="link" onClick={link.go}>
+                  {link.text}
+                </button>
+              )}
             </small>
           </>
         )}
