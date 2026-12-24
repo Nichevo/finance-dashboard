@@ -747,6 +747,13 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A long sum gets the second line as well, when there is nothing else for it. */
+.cell-bar .cut:has(+ small:empty) {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .cell-bar small strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
