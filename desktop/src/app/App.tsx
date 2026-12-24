@@ -149,6 +149,11 @@ export function App({ session }: { session: Session }) {
         <SaveStatus state={state} session={session} />
         <button aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
           Files and folders
+          {session.isSpareLate() && (
+            <span className="count hot" title="There hasn’t been a spare backup for a week">
+              !
+            </span>
+          )}
         </button>
       </nav>
       <main>

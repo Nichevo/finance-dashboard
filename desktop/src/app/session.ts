@@ -3,7 +3,7 @@
  * file while the tool is open, saves it shortly after each change, and can go
  * back a step. The screens only draw what is in `State`.
  */
-import { ChangedElsewhere, type Computer, type FileInfo, type Settings } from '../files/computer';
+import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type Settings } from '../files/computer';
 import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
 import { compareWithGoogle, type Comparison } from '../model/compare';
 import { monthLabel } from '../model/dates';
@@ -66,6 +66,8 @@ export interface State {
   save: SaveState;
   /** The spreadsheet copy: its name, when it was last found to be up to date, and why it isn't when that failed. */
   copy: { name: string; at: number | null; why: string | null };
+  /** The spare backups: what is there, or why the last one wasn't made. */
+  spare: { busy: boolean; kept: Kept | null; why: string | null };
   check: SheetCheck | null;
   /** Prices of shares and exchange rates, or why there are none. Both are empty until MarketMonitor saves some. */
   prices: Prices | null;
@@ -78,6 +80,10 @@ const LOOK_BACK = 400 * 86_400_000;
 const SAVE_AFTER = 1000;
 const STEPS_BACK = 50;
 const COPY = 'Finance spreadsheet';
+/** A place that is switched off may take half a minute to say so. The window doesn't wait for that. */
+const SPARE_WAIT = 3000;
+/** After this long without a spare backup, it is worth a warning. */
+const SPARE_LATE = 7 * 86_400_000;
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-NZ')} ${n === 1 ? one : more}`;
@@ -98,13 +104,17 @@ function readSheet(book: Book, bytes: Uint8Array, file: string, now: Date): { bo
 export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
-    past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, at: null, why: null }, check: null, prices: null, noPrices: null, toast: null,
+    past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, at: null, why: null },
+    spare: { busy: false, kept: null, why: null }, check: null, prices: null, noPrices: null, toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
   private stamp = '';
   /** The stamp of the version that the spreadsheet copy was made from. */
   private copied = '';
+  /** What the last spare backup was made from. */
+  private sparedFrom = '';
+  private sparing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
   private notStatements = new Set<string>();
@@ -158,6 +168,8 @@ export class Session {
     this.set({ phase: 'ready', why: null, settings, book, past: [], news: null, save: { is: 'saved', at: null } });
     await this.look();
     await this.price();
+    // What the last one missed, if the place for it was off then.
+    void this.keepSpare();
     return true;
   }
 
@@ -453,12 +465,63 @@ export class Session {
     return this.queue;
   }
 
-  /** Saves what isn't saved yet, and brings the spreadsheet copy up to date. */
+  /** Saves what isn't saved yet, and brings the spreadsheet copy and the spare backup up to date. */
   async finish() {
     await this.queue;
     if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
     if (this.copied !== this.stamp) await this.makeCopy();
+    await Promise.race([this.keepSpare(), new Promise((done) => setTimeout(done, SPARE_WAIT))]);
   }
+
+  // ---- the spare backup ----
+
+  /** Asks for the folder that the spare backups go in, and makes the first one. */
+  async chooseSpare() {
+    const settings = this.state.settings!;
+    const spare = await this.computer.chooseFolder('Choose a folder for your spare backups', settings.spare ?? undefined);
+    if (spare) await this.useSpare(spare);
+  }
+
+  /** Null stops making them. The ones that are there stay. */
+  async useSpare(spare: string | null) {
+    const settings = { ...this.state.settings!, spare, spared: null };
+    await this.computer.saveSettings(settings);
+    this.set({ settings, spare: { busy: !!spare, kept: null, why: null } });
+    // One that is still being made goes to the folder before this one.
+    await this.sparing;
+    await this.keepSpare(true);
+  }
+
+  /** Makes the spare backup, unless it was already made from what there is now. One at a time. */
+  keepSpare(anyway = false): Promise<void> {
+    this.sparing ??= this.makeSpare(anyway).finally(() => (this.sparing = undefined));
+    return this.sparing;
+  }
+
+  private async makeSpare(anyway: boolean) {
+    const { phase, settings, save } = this.state;
+    const from = `${this.stamp} ${this.copied}`;
+    if (phase !== 'ready' || !settings?.spare || save.is !== 'saved' || (from === this.sparedFrom && !anyway)) return;
+    this.set({ spare: { ...this.state.spare, busy: true } });
+    // While it is busy, another folder can be chosen.
+    const isStill = () => this.state.settings?.spare === settings.spare;
+    try {
+      const kept = await this.computer.keepSpare();
+      if (!isStill()) return;
+      this.sparedFrom = from;
+      const next = { ...this.state.settings!, spared: this.now().getTime() };
+      this.set({ settings: next, spare: { busy: false, kept, why: null } });
+      await this.computer.saveSettings(next);
+    } catch (e) {
+      if (isStill()) this.set({ spare: { ...this.state.spare, busy: false, why: messageOf(e) } });
+    }
+  }
+
+  /** Whether there hasn't been a spare backup for a week, although there should be. */
+  isSpareLate = () => {
+    const { settings, spare } = this.state;
+    return !!settings?.spare && !!spare.why && this.now().getTime() - (settings.spared ?? 0) > SPARE_LATE;
+  };
 
   /**
    * Makes the spreadsheet copy, unless the one that is there was made from this version of the master file. A copy
@@ -520,5 +583,6 @@ export class Session {
     }
     if (!this.state.news) await this.look();
     await this.price();
+    if (this.state.spare.why) void this.keepSpare();
   }
 }

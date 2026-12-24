@@ -6,10 +6,11 @@ use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use chrono::{NaiveDate, NaiveDateTime};
-use serde::Serialize;
+use serde::{Serialize, de::IgnoredAny};
 
 use crate::files::{reason, swap_in};
 
@@ -62,6 +63,17 @@ pub fn read(folder: &Path) -> Result<Option<SavedBook>, String> {
     Ok(Some(SavedBook { text, stamp }))
 }
 
+/// The file as it is, and when it last changed. Only when nothing is missing from it.
+pub fn whole(folder: &Path) -> Result<(Vec<u8>, SystemTime), String> {
+    let bytes = current(folder)?
+        .ok_or_else(|| format!("There is no master file in {}.", folder.display()))?;
+    serde_json::from_slice::<IgnoredAny>(&bytes).map_err(|_| format!("{FILE} is damaged."))?;
+    let changed = fs::metadata(folder.join(FILE))
+        .and_then(|m| m.modified())
+        .map_err(|e| format!("{FILE} couldn’t be read: {}", reason(&e)))?;
+    Ok((bytes, changed))
+}
+
 pub fn stamp(folder: &Path) -> Result<Option<String>, String> {
     Ok(current(folder)?.map(|bytes| stamp_of(&bytes)))
 }
@@ -87,7 +99,7 @@ pub fn write(
         if was.is_none() {
             back_up(folder, &format!("{STEM} {} replaced.json", at(now)), &bytes)?;
         }
-        let daily = format!("{STEM} {}.json", now.date());
+        let daily = daily(now.date());
         if !folder.join(BACKUPS).join(&daily).exists() {
             back_up(folder, &daily, &bytes)?;
             prune(&folder.join(BACKUPS));
@@ -123,6 +135,10 @@ fn back_up(folder: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
         })
 }
 
+pub fn daily(day: NaiveDate) -> String {
+    format!("{STEM} {day}.json")
+}
+
 /// The day a daily backup is from. Any other file in the folder isn't one, and is left alone.
 fn day_of(path: &Path) -> Option<NaiveDate> {
     let day = path
@@ -135,16 +151,19 @@ fn day_of(path: &Path) -> Option<NaiveDate> {
     (day.len() == 10).then(|| day.parse().ok()).flatten()
 }
 
-/// Removes daily backups that are old, apart from the first one of each month.
-fn prune(backups: &Path) {
-    let Ok(entries) = fs::read_dir(backups) else {
-        return;
-    };
-    let mut daily: Vec<(NaiveDate, PathBuf)> = entries
+/// The daily backups in a folder, oldest first.
+pub fn days(backups: &Path) -> io::Result<Vec<(NaiveDate, PathBuf)>> {
+    let mut daily: Vec<_> = fs::read_dir(backups)?
         .flatten()
         .filter_map(|e| Some((day_of(&e.path())?, e.path())))
         .collect();
     daily.sort();
+    Ok(daily)
+}
+
+/// Removes daily backups that are old, apart from the first one of each month.
+pub fn prune(backups: &Path) {
+    let daily = days(backups).unwrap_or_default();
     let mut months = HashSet::new();
     let old = daily.len().saturating_sub(DAILY);
     for (n, (day, path)) in daily.iter().enumerate() {

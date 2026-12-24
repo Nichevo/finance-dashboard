@@ -42,6 +42,7 @@ export function tauriComputer(): Computer {
     stamp: (folder) => call('book_stamp', { folder }),
     writeBook: (folder, text, was) => call('write_book', { folder, text, was }),
     setAside: (folder, text) => call('set_aside', { folder, text }),
+    keepSpare: () => call('keep_spare'),
     readSpreadsheet: async (name) => {
       const bytes = new Uint8Array(await call<ArrayBuffer>('read_spreadsheet', { name }));
       return bytes.length ? bytes : null;

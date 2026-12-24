@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { chromium, type Page } from 'playwright-core';
@@ -290,9 +290,19 @@ try {
   for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
   console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings, the returns and the shares`);
 
+  // Choosing the folder for spare backups takes a window of Windows itself, so this chooses it.
+  const spare = join(root, 'NAS');
+  mkdirSync(spare);
+  // Windows itself says where the app keeps its settings, so they aren't in the folder above.
+  const settings = join(process.env.APPDATA!, 'app.financetool.desktop', 'settings.json');
+  writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), spare }));
+
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
   console.log('ok  it opens again without questions');
+  await until('the spare backup is made', () => readdirSync(spare).length === 2);
+  const [first, sheetToo] = readdirSync(spare).map((name) => join(spare, name));
+  if (readFileSync(first, 'utf8') !== readFileSync(master, 'utf8') || !readFileSync(sheetToo).equals(readFileSync(spreadsheet))) throw new Error('The spare backup isn’t the same as the files.');
 
   // An older copy that is open in Excel, which lets nobody else change it.
   writeFileSync(spreadsheet, spreadsheetOf(bookInFile(), 'an older version', new Date().toISOString()));
@@ -301,7 +311,15 @@ try {
   await page.getByRole('button', { name: 'Files and folders' }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
+  const make = page.getByRole('button', { name: 'Make it now' });
+  renameSync(spare, `${spare} is off`);
+  await make.click();
+  await page.getByText('isn’t there right now').waitFor();
   await picture(page, '13 files and folders');
+  renameSync(`${spare} is off`, spare);
+  await make.click();
+  await page.getByText('1 day so far').waitFor();
+  console.log('ok  the spare backup says when its folder is off');
   excel.kill();
   await once(excel, 'exit');
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
