@@ -27,6 +27,10 @@ const listOf = (c: PlanColumn, when: string, over: string) => (c.holds === 'word
 /** What is entered in a cell. Null when that is nothing, or a figure that comes from somewhere else. */
 export const entryAt = (book: Book, c: PlanColumn, when: string, over = lastOver(book)): Entry | null => book[listOf(c, when, over)][when]?.[c.key] ?? null;
 
+/** Whether nothing in this month came from the Google sheet, because it was added here. */
+export const isNewHere = (book: Book, month: string) =>
+  [book.entered, book.forecast, book.words].every((list) => Object.keys(list[month] ?? {}).every((key) => book.changed[month]?.[key]?.was === null));
+
 /** The book with one cell of a list changed. Undefined takes the cell out. */
 function put<N extends keyof Lists>(book: Book, name: N, when: string, key: string, v: Lists[N][string][string] | undefined): Book {
   const row = { ...book[name][when], [key]: v };
@@ -82,6 +86,7 @@ export function enter(book: Book, cells: CellEntry[]): Book {
     if (sameEntry(was, now)) continue;
     const before = next.changed[when]?.[key];
     if (!before) next = put(next, 'changed', when, key, { was });
+    else if (before.added) next = put(next, 'changed', when, key, { was: before.was });
     else if (sameEntry(before.was, now)) next = put(next, 'changed', when, key, undefined);
     next = putEntry(next, c, when, over, now);
   }
@@ -118,6 +123,9 @@ export interface Clash {
 /**
  * Takes the changes that were made here over to a book that was just read from a fresh copy of the sheet. One that
  * is in Google by now is done. Where Google was changed as well since, its version stays.
+ *
+ * A year that was added here can come into the sheet as well, as a copy of the rows of the year before. Then the
+ * sheet's own rules count from there on, and what was typed into that year here is still a change to them.
  */
 export function keepChanges(fresh: Book, mine: Book): { book: Book; clashes: Clash[] } {
   const [over, wasOver] = [lastOver(fresh), lastOver(mine)];
@@ -125,14 +133,22 @@ export function keepChanges(fresh: Book, mine: Book): { book: Book; clashes: Cla
   const clashes: Clash[] = [];
   let book = fresh;
   for (const [when, cells] of Object.entries(mine.changed)) {
-    for (const [key, { was }] of Object.entries(cells)) {
+    const isNew = !isYear(when) && when > wasOver && isNewHere(mine, when);
+    const isThere = Object.keys(fresh.entered[when] ?? {}).length > 0;
+    for (const [key, change] of Object.entries(cells)) {
       const c = columns.get(key);
       // A forecast for a month that is over by now has done its work.
       if (!c || (listOf(c, when, wasOver) === 'entered' && !isYear(when) && when <= over)) continue;
       const entry = entryAt(mine, c, when, wasOver);
       const google = entryAt(fresh, c, when, over);
-      if (sameEntry(entry, google)) continue;
-      if (sameEntry(was, google)) book = put(putEntry(book, c, when, over, entry), 'changed', when, key, { was });
+      const keep = (as: typeof change) => (book = put(putEntry(book, c, when, over, entry), 'changed', when, key, as));
+      if (isNew && !isThere) {
+        keep(change);
+        continue;
+      }
+      if (change.added || sameEntry(entry, google)) continue;
+      const isCopied = isNew && sameEntry(google, entryAt(fresh, c, addMonths(when, -12), over));
+      if (isCopied || sameEntry(change.was, google)) keep({ was: google });
       else clashes.push({ when, name: c.name, mine: entry, google });
     }
   }

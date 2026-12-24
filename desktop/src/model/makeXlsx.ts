@@ -19,6 +19,7 @@ const LOOKS = {
   sum: [166, 'bold'],
   /** One that was typed in is blue, as people who work with money do it. */
   typed: [166, 'blue'],
+  share: [167, 'bold'],
 } as const;
 export type Look = keyof typeof LOOKS;
 
@@ -47,6 +48,8 @@ export interface OutTab {
   widths?: number[];
   /** How deep each column folds away under the one in front of it, from the first column on. */
   folds?: number[];
+  /** Which of them are folded away. */
+  hidden?: boolean[];
   /** How many rows and columns stay in view, and the row to start at below them. */
   freeze?: { rows: number; columns: number; start?: number };
   /** Filter buttons on the first row. */
@@ -94,7 +97,7 @@ class Styles {
     };
     return (
       `<styleSheet xmlns="${MAIN}">` +
-      '<numFmts count="3"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0;\\-#,##0;"/></numFmts>' +
+      '<numFmts count="4"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0;\\-#,##0;"/><numFmt numFmtId="167" formatCode="0.0%"/></numFmts>' +
       list('fonts', Object.values(FONTS).map((f) => `<font>${f}<name val="Calibri"/><family val="2"/></font>`)) +
       list('fills', [...this.fills.keys()].map(fill)) +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
@@ -150,8 +153,11 @@ export function makeXlsx(tabs: OutTab[], maker?: Maker): Uint8Array {
       }
       if (cells) rows.push(`<row r="${r + 1}">${cells}</row>`);
     }
-    const { widths = [], folds = [] } = tab;
-    const cols = Array.from({ length: Math.max(widths.length, folds.length) }, (_, i) => `<col min="${i + 1}" max="${i + 1}" width="${widths[i] ?? 10}" customWidth="1"${folds[i] ? ` outlineLevel="${folds[i]}"` : ''}/>`).join('');
+    const { widths = [], folds = [], hidden = [] } = tab;
+    const cols = Array.from({ length: Math.max(widths.length, folds.length) }, (_, i) => {
+      const fold = `${folds[i] ? ` outlineLevel="${folds[i]}"` : ''}${hidden[i] ? ' hidden="1"' : ''}${hidden[i + 1] && !hidden[i] ? ' collapsed="1"' : ''}`;
+      return `<col min="${i + 1}" max="${i + 1}" width="${widths[i] ?? 10}" customWidth="1"${fold}/>`;
+    }).join('');
     const filter = tab.filter ? `<autoFilter ref="A1:${colLetters(tab.rows[0].length)}${tab.rows.length}"/>` : '';
     put(`xl/worksheets/sheet${t + 1}.xml`, `<worksheet xmlns="${MAIN}">${folds.length ? '<sheetPr><outlinePr summaryRight="0"/></sheetPr>' : ''}${view(tab, !t)}${cols && `<cols>${cols}</cols>`}<sheetData>${rows.join('')}</sheetData>${filter}</worksheet>`);
   });

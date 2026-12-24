@@ -3,6 +3,7 @@ import { spent, type Txn } from '../model/book';
 import { dayLabel } from '../model/dates';
 
 const two = new Intl.NumberFormat('en-NZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const one = new Intl.NumberFormat('en-NZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const none = new Intl.NumberFormat('en-NZ', { maximumFractionDigits: 0 });
 
 /** $1,234.50, with a real minus sign. Amounts that round to nothing are $0.00, never -$0.00. */
@@ -21,6 +22,12 @@ export function dollars(n: number): string {
 export function whole(n: number): string {
   const s = none.format(Math.abs(n));
   return `${n < 0 && s !== '0' ? '−' : ''}${s}`;
+}
+
+/** 51.6% */
+export function percent(n: number): string {
+  const s = one.format(Math.abs(n) * 100);
+  return `${n < 0 && s !== '0.0' ? '−' : ''}${s}%`;
 }
 
 /** What a row did to your pocket: $74.50 out, or +$6,200.00 in. */

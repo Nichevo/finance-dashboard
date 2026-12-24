@@ -27,25 +27,35 @@ next copy under another name.
 ## The planning table
 
 Months go down, and the sheet's groups go across, each with its total in front of its categories. Months that
-are over have what the bank rows come to. The ones after them have forecasts.
+are over are orange and have what the bank rows come to. The ones after them are green and have forecasts.
 
 - Click a cell and type. A forecast is a number, a sum such as `17.5*2*4`, or a rule: `last year`,
   `last month*1.02`, `3 months ago`, `average 12`. Arrow keys, copy, paste, fill down (Ctrl+D or the small
   square) and undo work as in a sheet.
-- Each year has a budget row to type into. A year's total can be typed at the Years zoom, and is spread
-  over the months of it that are still ahead.
+- The rows are years or months, and the columns are groups or categories. Years and groups also fold away one
+  by one, and the rows with year totals and budgets can be hidden.
+- Each year has a budget row to type into. When the rows are years, a year's total can be typed as well, and is
+  spread over the months of it that are still ahead.
+- A column hides by itself when nothing goes on in it any more: no figures for twelve months, no forecasts and
+  no budget. Right-click a heading to hide or show one yourself, or tick **Hidden columns** to see them all.
+- Expense types, such as needs and wants, add up categories from every group. The ✎ beside them opens the
+  list of categories, to tick what each type counts.
+- Percentages of income and averages stand beside the totals. You choose what they are about, and over how
+  many months.
+- **+ Add** makes a category, a group, an expense type, a percentage or the next year. The forecasts of that year
+  go on like those of the year before, without the costs that only come once.
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
-  or group. **+ Category** makes a new one.
-- Years and groups fold away, and so do the rows with year totals and budgets.
+  or group.
 
 ## How it fits together
 
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:
   - statements (`statements.ts`, `wise.ts`), categories for them (`suggest.ts`, `work.ts`), the master file
     (`book.ts`) and the bank rows added up (`totals.ts`)
-  - planning: rules (`linear.ts`, `entry.ts`), every figure (`figures.ts`), typing (`planEdit.ts`), new
-    categories and groups and moving them (`shape.ts`), and what the table shows (`planTable.ts`,
-    `planDrop.ts`)
+  - planning: rules (`linear.ts`, `entry.ts`), every figure (`figures.ts`), typing (`planEdit.ts`), another
+    year (`planYears.ts`), new categories and groups and moving them (`shape.ts`), expense types
+    (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`), and what the table shows
+    (`planTable.ts`, `planDrop.ts`)
   - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`), the way
     there and back (`googleSync.ts`, `planToGoogle.ts`) and comparing (`compare.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `makeXlsx.ts`)
@@ -72,7 +82,11 @@ are over have what the bank rows come to. The ones after them have forecasts.
   changed in the sheet as well, the sheet's version stays, and the tool says so.
 - How the plan is arranged here stays too. A fresh copy of the sheet doesn't undo a new category, another
   name or another group, and what goes to the sheet has the names that it uses.
-- However a plan is rearranged, what is left over never changes, and no total counts anything twice.
+- However a plan is rearranged, what is left over never changes, and no total counts anything twice. Totals
+  count a hidden column like any other.
+- A percentage goes over the months up to the one that it stands beside, and in the row of a year over that year.
+- A year that was added here stays until the sheet has its months. The sheet's forecasts count from then on, except
+  where something else was typed here.
 - A category that the tool filled in doesn't count as evidence for later rows until it is in the sheet.
 - A save never replaces a version of the master file that this PC hasn't seen. You choose which one to
   keep, and the other one goes into the backups folder.

@@ -329,11 +329,14 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
       put(out.entered, year, c, (f && isOwn(c) && entryFrom(f, row, c, numberAt)) || value);
     }
   }
+  let below = Infinity;
+  for (const [row, , cell] of grid.cells()) if (row > rows[rows.length - 1] && (cell.f || (cell.v ?? '') !== '')) below = Math.min(below, row);
   out.place = {
     tab: found.name,
     over: months.get(over)!,
     columns: Object.fromEntries(all.map((c) => [keys.get(c)!, c])),
     rows: Object.fromEntries([...months, ...budgets].map(([row, m]) => [m, row])),
+    below: below < Infinity ? below : 0,
   };
   return out;
 }

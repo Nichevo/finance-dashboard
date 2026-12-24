@@ -8,8 +8,10 @@ import { dateLabel, toSerial } from './dates';
 import { formulaFor, reachOf } from './entry';
 import { figuresOf, type Figures } from './figures';
 import { makeXlsx, type Maker, type OutCell, type OutTab } from './makeXlsx';
+import { monthsFor, type Measure } from './measures';
 import { entryAt } from './planEdit';
-import { blocksOf, cellAt, colourOf, isGroup, lastTwelve, nextTwelve, yearsOf, type TableColumn } from './planTable';
+import { hiddenColumns } from './planHide';
+import { blocksOf, cellAt, colourOf, lastTwelve, nextTwelve, sumAt, yearsOf, type TableColumn, type TableRow } from './planTable';
 import { COLUMNS, TABLE_NAMES } from './statements';
 import { catKey } from './text';
 import { colLetters } from './xlsx';
@@ -80,22 +82,19 @@ function rowsTab(rows: Txn[], nameOf: (category: string) => string): OutTab {
 
 interface Column extends TableColumn {
   letter: string;
-  /** Missing for categories that the plan has no column for. */
+  /** Missing for categories that the plan has no column for, and for percentages and averages. */
   plan?: PlanColumn;
   /** The name over it, when it is the first of its block. */
   band?: string;
-  heading: string;
   fills: [string, string, string];
 }
 
-/** The planning table's columns, with everything open and those that have nothing in them as well. */
+/** The planning table's columns, with everything open. The hidden ones are there as well, folded away. */
 function columnsOf(book: Book, figures: Figures): Column[] {
   const byKey = new Map(book.plan.map((c) => [c.key, c]));
-  const blocks = blocksOf(book, figures, { folded: new Set(), months: figures.months, empty: true });
+  const blocks = blocksOf(book, figures, { folded: new Set(), months: figures.months, hidden: hiddenColumns(book, figures), all: true });
   return blocks
-    .flatMap((b, n) =>
-      b.columns.map((c, i) => ({ ...c, plan: byKey.get(c.key), heading: isGroup(b) && !i ? 'Total' : c.name, fills: COLOURS[colourOf(blocks, n)], ...(i ? {} : { band: b.name }) })),
-    )
+    .flatMap((b, n) => b.columns.map((c, i) => ({ ...c, plan: byKey.get(c.key), fills: COLOURS[colourOf(blocks, n)], ...(i ? {} : { band: b.name }) })))
     .map((c, i) => ({ ...c, letter: colLetters(i + 2) }));
 }
 
@@ -119,9 +118,23 @@ function partsFormula(c: PlanColumn, columns: Column[], row: number): string {
   return runs(c.adds).join('+') + takes;
 }
 
-const layout = (columns: Column[], start: number): Pick<OutTab, 'widths' | 'folds' | 'freeze'> => ({
+/**
+ * A percentage or an average: over the months in these rows, or in one row that has a whole year or more in it. `months`
+ * is how many there are.
+ */
+function measureCell(m: Measure & { income?: string }, columns: Column[], v: number | undefined, from: number, to: number, months: number): OutCell | undefined {
+  if (v === undefined) return undefined;
+  const all = (key: string | undefined) => {
+    const { letter } = columns.find((c) => c.key === key)!;
+    return from === to ? `${letter}${to}` : `SUM(${letter}${from}:${letter}${to})`;
+  };
+  return m.as === 'share' ? { v, f: `IFERROR(${all(m.of)}/${all(m.income)},"")`, look: 'share' } : { v, f: `${all(m.of)}/${months}`, look: 'sum' };
+}
+
+const layout = (columns: Column[], start: number): Pick<OutTab, 'widths' | 'folds' | 'hidden' | 'freeze'> => ({
   widths: [13, ...columns.map((c) => (c.words ? 30 : Math.max(9, ...c.heading.split(/\s/).map((w) => w.length + 2))))],
-  folds: [0, ...columns.map((c) => c.depth)],
+  folds: [0, ...columns.map((c) => c.depth + (c.hidden ? 1 : 0))],
+  hidden: [false, ...columns.map((c) => !!c.hidden)],
   freeze: { rows: TOP - 1, columns: 1, start },
 });
 
@@ -129,8 +142,13 @@ const layout = (columns: Column[], start: number): Pick<OutTab, 'widths' | 'fold
 function planningTab(book: Book, figures: Figures, columns: Column[]): OutTab {
   const cell = (c: Column, m: string, row: number): OutCell | undefined => {
     const { plan, letter } = c;
-    const v = figures.at(m, c.key);
     const ahead = m > figures.over;
+    if (c.measure) {
+      const line: TableRow = { is: 'month', when: m, ahead };
+      const cell = measureCell(c.measure, columns, cellAt(book, figures, line, c), row + 1 - c.measure.months, row, monthsFor(c.measure, figures, line).length);
+      return { ...cell, fill: c.fills[1] };
+    }
+    const v = figures.at(m, c.key);
     if (c.words) return { v: book.words[m]?.[c.key] };
     const e = plan && !(c.total && ahead) ? entryAt(book, plan, m, figures.over) : null;
     if (typeof e === 'string') return reachOf(e) > row - TOP ? { v, look: 'typed' } : { v, f: formulaFor(e, (n) => `${letter}${row - n}`).slice(1), look: 'total' };
@@ -165,13 +183,17 @@ function yearsTab(book: Book, figures: Figures, columns: Column[]): OutTab {
     const some = months.filter((m) => place.has(m));
     if (!some.length) return 0;
     const [from, to] = [place.get(some[0]), place.get(some[some.length - 1])];
-    return add(label, fill, (c) => ({ v: figures.sum(some, c.key), f: `SUM(${PLANNING}!${c.letter}${from}:${c.letter}${to})`, look: c.total ? 'sum' : 'total', ...(c.total ? { fill: c.fills[1] } : {}) }));
+    return add(label, fill, (c, row) => {
+      if (c.measure) return { ...measureCell(c.measure, columns, sumAt(figures, some, c), row, row, some.length), fill: c.fills[1] };
+      return { v: figures.sum(some, c.key), f: `SUM(${PLANNING}!${c.letter}${from}:${c.letter}${to})`, look: c.total ? 'sum' : 'total', ...(c.total ? { fill: c.fills[1] } : {}) };
+    });
   };
   for (const y of yearsOf(figures)) {
     const year = sums(y, figures.months.filter((m) => m.startsWith(y)), `${y}-12` <= figures.over ? PAST : AHEAD);
     if (!book.entered[y]) continue;
     const at = (is: 'budget' | 'left', c: Column) => cellAt(book, figures, { is, when: y }, c);
     const budget = add(`Budget ${y}`, BUDGET, (c, row) => {
+      if (c.measure) return measureCell(c.measure, columns, at('budget', c), row, row, 12);
       const e = book.entered[y][c.key];
       if (e !== undefined) return { v: at('budget', c), f: typeof e === 'string' ? e : undefined, look: 'typed' };
       return at('budget', c) === undefined ? undefined : { v: at('budget', c), f: partsFormula(c.plan!, columns, row), look: 'sum' };
@@ -189,6 +211,7 @@ function aboutTab(now: string): OutTab {
     '',
     `${PLANNING} has the same groups and colours as the tool. Orange months are over: each figure adds up your bank rows with one formula. Green months are forecasts, with the same rules that you typed in. A number in blue was typed in.`,
     'Years adds up each year, with your budget for it and what is left of that.',
+    'Columns that are hidden in the tool are folded away here. Click a + above the letters of the columns to see them.',
     `${ROWS} has every row from your statements. A row without a category isn’t counted, and “${UNDECIDED}” still needs one.`,
     '',
     'To carry on without the tool:',
@@ -205,7 +228,7 @@ export function spreadsheetOf(book: Book, from: string, now: string): Uint8Array
   const figures = figuresOf(book);
   const columns = columnsOf(book, figures);
   // Categories count as the same whatever their capitals, and the formulas match on the heading.
-  const names = new Map(columns.filter((c) => !c.plan?.holds).map((c) => [catKey(c.name), c.name]));
+  const names = new Map(columns.filter((c) => !c.plan?.holds && !c.measure).map((c) => [catKey(c.name), c.name]));
   const maker: Maker = { program: PROGRAM, from };
   return makeXlsx([planningTab(book, figures, columns), yearsTab(book, figures, columns), rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c), aboutTab(now)], maker);
 }

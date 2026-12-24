@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { demoComputer, type DemoComputer } from '../files/demo';
 import { readBook } from '../model/book';
+import { figuresOf } from '../model/figures';
 import { readyForGoogle, waiting } from '../model/googleSync';
 import { makeXlsx } from '../model/makeXlsx';
+import { withShown } from '../model/planHide';
+import { tick, typeTicks, typeChanges } from '../model/planTypes';
+import { addYear } from '../model/planYears';
 import { madeFrom } from '../model/spreadsheet';
 import { openWorkbook } from '../model/xlsx';
 import { fakeRows } from '../sample/world';
@@ -170,6 +174,23 @@ describe('the planning table', () => {
     expect(s.get().book).toMatchObject({ plan, changed });
     expect(s.get().check).toMatchObject({ added: 0, changed: [], gone: 0, clashes: [] });
     expect(s.get().check!.comparison.months.every((m) => !m.differences.length)).toBe(true);
+  });
+
+  it('adds a year, hides a column and changes the expense types, each as one step', async () => {
+    const { pc, s } = await begun();
+    const before = s.get().book;
+    s.plan(addYear, 'adding 2029', 'Added 2029.');
+    s.plan((b) => withShown(b, figuresOf(b), 'pets', false), 'hiding Pets');
+    s.shape(typeChanges(s.get().book.plan, tick(typeTicks(s.get().book.plan), '= must-haves', ['parking'], true)), 'changing the expense types');
+    s.plan((b) => b, 'nothing');
+    expect(s.get().past.map((p) => p.label)).toEqual(['adding 2029', 'hiding Pets', 'changing the expense types']);
+    await s.finish();
+    const saved = readBook(pc.saved!.text);
+    expect([saved.until, saved.show, saved.plan.find((c) => c.key === '= must-haves')!.adds]).toEqual(['2029', { pets: false }, expect.arrayContaining(['parking'])]);
+    await s.loadSheet((await pc.downloads())[0]);
+    expect(s.get().book).toMatchObject({ until: '2029', show: { pets: false }, changed: saved.changed, shape: saved.shape });
+    for (let n = 0; n < 4; n++) await s.undo();
+    expect(s.get().book).toBe(before);
   });
 
   it('puts a block for the sheet on the clipboard, or says why it can’t', async () => {

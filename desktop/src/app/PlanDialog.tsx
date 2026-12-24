@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import type { Book, PlanColumn } from '../model/book';
+import { monthLabel } from '../model/dates';
+import type { Figures } from '../model/figures';
 import { moneyIn } from '../model/planColumns';
+import { lastUsed, type Hidden, type Why } from '../model/planHide';
 import { countedIn, familyOf, keyAfter, keyFor, nameProblem, NO_GROUP, notesOf, placesFor, planWith, type Change } from '../model/shape';
 import { list } from './format';
 import { Dialog } from './parts';
@@ -17,6 +20,10 @@ export interface Subject {
 
 const NEW_GROUP = 'new';
 
+/** What hiding a column, or showing it again, is called in Undo and in the message about it. */
+export const hiding = (name: string, isShown: boolean): [label: string, toast: string] =>
+  isShown ? [`showing ${name}`, `${name} is always in the table now.`] : [`hiding ${name}`, `Hid ${name}. Tick “Hidden columns” to see it again.`];
+
 /** The totals that count it now and didn't before, or the other way round, in a sentence for each. */
 export function countNews(before: PlanColumn[], after: PlanColumn[], key: string, was = key): string {
   const income = moneyIn(after).has(key);
@@ -27,11 +34,26 @@ export function countNews(before: PlanColumn[], after: PlanColumn[], key: string
   return `${them(more, 'counts it now.', 'count it now.')}${them(less, 'doesn’t count it any more.', 'don’t count it any more.')}`;
 }
 
-/**
- * Adding a category or a group, and changing its name, its group and the totals that count it. `onDo` gets
- * the key that it has after that.
- */
-export function PlanDialog({ book, subject, onDo, onClose }: { book: Book; subject: Subject; onDo: (changes: Change[], label: string, toast: string, key?: string) => void; onClose: () => void }) {
+/** Why a column is hidden, in a sentence. */
+export function whyHidden(book: Book, f: Figures, key: string, why: Why): string {
+  if (why === 'you') return 'You hid this one.';
+  if (why === 'apart') return 'Your plan has no column for it, so no total counts it.';
+  const last = lastUsed(book, f, key);
+  return last ? `Nothing in it since ${monthLabel(last)}.` : 'Nothing in it yet.';
+}
+
+interface Props {
+  book: Book;
+  figures: Figures;
+  hidden: Hidden;
+  subject: Subject;
+  /** `key` is what the column is known by after the changes. `isShown` is only given when it should be another way. */
+  onDo: (changes: Change[], label: string, toast: string, key: string, isShown?: boolean) => void;
+  onClose: () => void;
+}
+
+/** Adding a category or a group, and changing its name, its group, the totals that count it and whether it is in the table. */
+export function PlanDialog({ book, figures, hidden, subject, onDo, onClose }: Props) {
   const { plan } = book;
   const column = plan.find((c) => c.key === subject.key);
   const incomes = moneyIn(plan);
@@ -50,6 +72,8 @@ export function PlanDialog({ book, subject, onDo, onClose }: { book: Book; subje
   const notes = column && notesOf(plan, column.key);
   const [withNotes, setWithNotes] = useState(!!notes);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  const why = column && hidden.get(column.key);
+  const [isHidden, setHidden] = useState(!!why);
   const [tried, setTried] = useState(false);
 
   // ---- what saving does ----
@@ -84,17 +108,19 @@ export function PlanDialog({ book, subject, onDo, onClose }: { book: Book; subje
 
   const save = () => {
     if (problem || groupProblem) return setTried(true);
+    const isShown = column && isHidden !== !!why ? !isHidden : undefined;
+    if (!changes.length && isShown !== undefined) onDo([], ...hiding(column!.name, isShown), column!.key, isShown);
     if (changes.length) {
       const done = changes.reduce(planWith, plan);
       const to = place === NEW_GROUP ? groupName.trim() : chosen?.key ? plan.find((c) => c.key === chosen.key)!.name : chosen?.income ? 'Income' : null;
       const moved = !column || (column.under ?? '') !== (under ?? '');
       const what = !column ? `Added ${typed}${to ? ` to ${to}` : ''}.` : moved ? `Moved ${typed} ${to ? `to ${to}` : 'out of its group'}.` : typed !== subject.name ? `${subject.name} is called ${typed} now.` : `Changed ${typed}.`;
-      onDo(changes, !column ? `adding ${typed}` : moved ? `moving ${typed}` : typed !== subject.name ? `renaming ${subject.name}` : `changing ${typed}`, what + (column ? countNews(plan, done, key, column.key) : ''), key);
+      onDo(changes, !column ? `adding ${typed}` : moved ? `moving ${typed}` : typed !== subject.name ? `renaming ${subject.name}` : `changing ${typed}`, what + (column ? countNews(plan, done, key, column.key) : ''), key, isShown);
     }
     onClose();
   };
   const remove = () => {
-    onDo([{ do: 'remove', key: column!.key }], `removing ${column!.name}`, `Took ${column!.name} out of the plan.`);
+    onDo([{ do: 'remove', key: column!.key }], `removing ${column!.name}`, `Took ${column!.name} out of the plan.`, column!.key);
     onClose();
   };
   const inSheet = column && book.google?.plan?.columns[column.key];
@@ -148,6 +174,14 @@ export function PlanDialog({ book, subject, onDo, onClose }: { book: Book; subje
           <label className="tick">
             <input type="checkbox" checked={withNotes} onChange={(e) => setWithNotes(e.target.checked)} />
             A column for notes beside it
+          </label>
+        )}
+        {column && (
+          <label className="tick">
+            <input type="checkbox" checked={isHidden} onChange={(e) => setHidden(e.target.checked)} />
+            <span>
+              Hide it in the table {why && <small className="muted">{whyHidden(book, figures, column.key, why)}</small>}
+            </span>
           </label>
         )}
         {inSheet && <p className="small muted">This changes the plan here. Your Google sheet can stay the way it is.</p>}

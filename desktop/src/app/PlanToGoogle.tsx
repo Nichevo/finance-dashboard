@@ -3,7 +3,7 @@ import type { Book } from '../model/book';
 import { monthLabel, MONTH_NAMES } from '../model/dates';
 import { lastOver } from '../model/figures';
 import { isYear } from '../model/planEdit';
-import type { PlanBlock, PlanNews, PlanPaste } from '../model/planToGoogle';
+import type { NewYear, PlanBlock, PlanNews, PlanPaste } from '../model/planToGoogle';
 import { list, plural } from './format';
 import type { Session } from './session';
 
@@ -13,6 +13,52 @@ function span(from: string, to = from): string {
   if (from === to) return monthLabel(from);
   const short = (m: string) => MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3);
   return `${short(from)}${from.slice(0, 4) === to.slice(0, 4) ? '' : ` ${from.slice(0, 4)}`} to ${short(to)} ${to.slice(0, 4)}`;
+}
+
+/** How a year that was added here gets into the sheet. */
+function YearToGoogle({ year, tab }: { year: NewYear; tab: string }) {
+  const { copy, insert, once, then } = year;
+  if (year.unsure) {
+    return (
+      <p>
+        <strong>{year.year}</strong> is new here, and the tool keeps it. To have it in your sheet too, load a fresh copy below first. This list then says which rows to copy.
+      </p>
+    );
+  }
+  if (!copy) {
+    return (
+      <p>
+        <strong>{year.year}</strong> is new here, and the tool keeps it. Once you add it to your sheet and load a fresh copy, the forecasts from your sheet count.
+      </p>
+    );
+  }
+  return (
+    <>
+      <p>
+        <strong>{year.year}</strong> is new here, and the tool keeps it. To have it in your sheet too, copy your own rows there:
+      </p>
+      <ol className="steps">
+        {insert && (
+          <li>
+            Insert {plural(insert.rows, 'row')} above row <strong className="address">{insert.above}</strong> of the <strong>{tab}</strong> tab, to make room.
+          </li>
+        )}
+        <li>
+          Copy rows <strong className="address">{copy[0]}</strong> to <strong className="address">{copy[1]}</strong>
+          {!insert && (
+            <>
+              {' '}
+              of the <strong>{tab}</strong> tab
+            </>
+          )}
+          , click <strong className="address">A{year.into}</strong> and press <kbd>Ctrl</kbd> <kbd>V</kbd>.
+        </li>
+        {once.length > 0 && <li>Empty {list(once.map((c) => `${c.cell} (${c.name}, ${span(c.when)})`))}, because {once.length === 1 ? 'that only comes' : 'those only come'} once.</li>}
+        <li>Load a fresh copy below. After that, this list has what you typed into {year.year} yourself.</li>
+      </ol>
+      {then.length > 0 && <p>Then {list(then)} can go there the same way.</p>}
+    </>
+  );
 }
 
 /** What was changed in the planning table and isn't in the sheet yet, in blocks to copy and paste. */
@@ -25,9 +71,11 @@ export function PlanChanges({ book, paste, session }: { book: Book; paste: PlanP
   const { rows, over: there } = book.google!.plan!;
   return (
     <section className="card plan-changes">
-      <p>
-        <strong>{plural(cells, 'cell')}</strong> that you changed in Planning {cells === 1 ? 'isn’t' : 'aren’t'} in your sheet yet. The tool keeps {cells === 1 ? 'it' : 'them'} either way, so copy {cells === 1 ? 'it' : 'them'} when you want your sheet to have {cells === 1 ? 'it' : 'them'} too.
-      </p>
+      {cells > 0 && (
+        <p>
+          <strong>{plural(cells, 'cell')}</strong> that you changed in Planning {cells === 1 ? 'isn’t' : 'aren’t'} in your sheet yet. The tool keeps {cells === 1 ? 'it' : 'them'} either way, so copy {cells === 1 ? 'it' : 'them'} when you want your sheet to have {cells === 1 ? 'it' : 'them'} too.
+        </p>
+      )}
       {over > there && rows[over] && (
         <p className="muted">
           Your sheet still has forecasts for {monthLabel(over)}, in row {rows[over]}. Fill in that month there the way you always do.
@@ -71,7 +119,8 @@ export function PlanChanges({ book, paste, session }: { book: Book; paste: PlanP
         </p>
       )}
       {paste.noRow.length > 0 && <p>Your sheet has no row for {list(paste.noRow.map((w) => `the ${span(w)}`))}, so that only stays here until it has one.</p>}
-      <p className="muted small">They leave this list once a fresh copy of your sheet has them.</p>
+      {cells > 0 && <p className="muted small">They leave this list once a fresh copy of your sheet has them.</p>}
+      {paste.newYear && <YearToGoogle year={paste.newYear} tab={paste.tab} />}
     </section>
   );
 }
@@ -85,6 +134,7 @@ export function PlanDifferences({ news }: { news: PlanNews }) {
     lines.push(`${c.name} is a new category here${c.group ? `, in ${c.group}` : ''}.${rows}`);
   }
   for (const c of news.added.filter((a) => a.is === 'notes')) lines.push(`${c.name} is a new column for notes here.`);
+  for (const c of news.added.filter((a) => a.is === 'type')) lines.push(`${c.name} is a new expense type here.`);
   for (const c of news.renamed) lines.push(`${c.name} is still called ${c.was} in your sheet. The tool uses that name for the rows it copies there.`);
   for (const c of news.moved) lines.push(`${c.name} is ${c.to ? `in ${c.to}` : 'in no group'} here, and ${c.from ? `in ${c.from}` : 'in no group'} in your sheet.${c.to || c.from ? ` So ${list([c.from, c.to].filter((x) => x !== undefined))} ${c.to && c.from ? 'have other totals' : 'has another total'} there.` : ''}`);
   for (const c of news.removed) lines.push(`${c.name} isn’t in the plan here any more${c.is === 'category' ? ', so no total here counts it' : ''}.`);
