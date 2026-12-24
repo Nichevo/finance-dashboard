@@ -44,6 +44,35 @@ describe('typing into the planning table', () => {
   });
 });
 
+describe('typing in what is behind the figures', () => {
+  it('stays entered in a month that is over, and formulas go on from there', () => {
+    const b = enter(book, [{ when: '2026-11', key: '# days', entry: 31 }, { when: '2026-10', key: '# bill', entry: '[# units]*0.3' }]);
+    expect([b.entered['2026-11']['# days'], b.entered['2026-10']['# bill'], b.typed]).toEqual([31, '[# units]*0.3', book.typed]);
+    expect(figuresOf(b).at('2026-11', '# bill')).toBeCloseTo(f.at('2026-11', '# bill')! + 0.95, 6);
+    expect(figuresOf(b).at('2026-10', '# bill')).toBeCloseTo(f.at('2026-10', '# units')! * 0.3, 6);
+    expect(b.changed).toEqual({ '2026-11': { '# days': { was: 30 } }, '2026-10': { '# bill': { was: book.entered['2026-10']['# bill'] } } });
+    expect(enter(b, [{ when: '2026-11', key: '# days', entry: 30 }, { when: '2026-10', key: '# bill', entry: book.entered['2026-10']['# bill'] }]).changed).toEqual({});
+  });
+
+  it('knows a small difference in a price, and there is no budget for it', () => {
+    const b = enter(book, [{ when: '2026-11', key: '# price a unit', entry: 0.3016 }]);
+    expect(b.changed).toEqual({ '2026-11': { '# price a unit': { was: 0.3012 } } });
+    expect([canEnter(column('# days'), '2026-11'), canEnter(column('# days'), '2026'), canEnter(column('# read by'), '2026-11')]).toEqual([true, false, true]);
+    expect(enter(book, [{ when: '2026', key: '# days', entry: 365 }])).toBe(book);
+  });
+
+  it('is kept through a fresh copy of the sheet, also for a month that is over', () => {
+    const mine = enter(book, [{ when: '2026-11', key: '# price a unit', entry: 0.3016 }, { when: '2026-12', key: '# days', entry: 31 }]);
+    const { book: b, clashes } = again(mine);
+    expect([b.changed, b.entered, clashes]).toEqual([mine.changed, mine.entered, []]);
+    const later = sheetCopy({ to: '2026-12' });
+    const next = again(mine, later);
+    // The sheet has 31 days for December as well by now.
+    expect(next.book.changed).toEqual({ '2026-11': { '# price a unit': { was: 0.3012 } } });
+    expect(next.clashes).toEqual([]);
+  });
+});
+
 describe('a rule for a whole year', () => {
   const year = (y: string, key: string) => f.sum(f.months.filter((m) => m.startsWith(y)), key);
 
@@ -95,7 +124,7 @@ describe('a fresh copy of the sheet', () => {
     copy.planning.entered['2027'].groceries = 7500;
     const { book: b, clashes } = again(mine, copy);
     expect(Object.keys(b.changed)).toEqual(['2027-02']);
-    expect(clashes).toEqual([{ when: '2027', name: 'Groceries', mine: 7300, google: 7500 }]);
+    expect(clashes).toEqual([{ when: '2027', key: 'groceries', name: 'Groceries', mine: 7300, google: 7500 }]);
     expect(b.entered['2027'].groceries).toBe(7500);
   });
 

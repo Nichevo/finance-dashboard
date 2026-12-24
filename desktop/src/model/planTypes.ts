@@ -3,7 +3,7 @@
  * of all spending that they split up. The ticks are changed first, and become changes to the plan in one go.
  */
 import type { PlanColumn } from './book';
-import { countsOf, headsOf, moneyIn, spendingTotal, typesOf } from './planColumns';
+import { countsOf, headsOf, mainOf, moneyIn, spendingTotal, typesOf } from './planColumns';
 import { typesWithin } from './planTable';
 import { keyFor, planWith, type Change } from './shape';
 
@@ -38,7 +38,7 @@ export function typeTicks(plan: PlanColumn[]): TypeTicks[] {
 export function typeLines(plan: PlanColumn[]): TypeLine[] {
   const [heads, incomes] = [headsOf(plan), moneyIn(plan)];
   const counted = new Set(typeTicks(plan).flatMap((t) => [...t.counts]));
-  const partsOf = (group?: string) => plan.filter((c) => (group ? c.under === group : !heads.has(c.under ?? '')) && (!c.holds || c.holds === 'typed' || heads.has(c.key)) && !incomes.has(c.key));
+  const partsOf = (group?: string) => mainOf(plan).filter((c) => (group ? c.under === group : !heads.has(c.under ?? '')) && (!c.holds || c.holds === 'typed' || heads.has(c.key)) && !incomes.has(c.key));
   const linesFor = (c: PlanColumn, depth: number): TypeLine[] => {
     if (!heads.has(c.key)) return [{ key: c.key, name: c.name, depth, group: false, categories: [c.key] }];
     const lines = partsOf(c.key).flatMap((p) => linesFor(p, depth + 1));

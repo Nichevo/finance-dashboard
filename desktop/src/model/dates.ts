@@ -36,6 +36,9 @@ export function addMonths(month: string, n: number): string {
   return `${Math.floor(i / 12)}-${pad((i % 12) + 1)}`;
 }
 
+/** How many months the second one comes after the first. Between years, it is twelve for each. */
+export const monthsApart = (from: string, to: string) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
+
 /** Every month from the first to the last, both included. */
 export function monthRange(from: string, to: string): string[] {
   const out: string[] = [];

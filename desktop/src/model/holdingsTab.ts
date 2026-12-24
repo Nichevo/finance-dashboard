@@ -25,8 +25,9 @@ export interface HoldingsTab {
   days: Record<string, number>;
   /** The forecasts, as Google shows them. */
   figures: SheetFigure[];
-  /** By key, the number of the column, and the cell with the growth. */
+  /** By key, the number of the column, the one that has its forecasts when that is another, and the cell with the growth. */
   columns: Record<string, number>;
+  ahead: Record<string, number>;
   growth: Record<string, string>;
   /** The column with the days. */
   dates?: number;
@@ -125,7 +126,7 @@ export function besidesPlan(grid: Grid, rows: number[], over: number, plan: Read
 const sameStep = (s: Step) => JSON.stringify([s.cell ?? s.grows, s.adds, s.plus]);
 
 export function readHoldings({ grid, nameRow, monthCol, months, over, keys }: PlanSheet, today: string): HoldingsTab {
-  const out: HoldingsTab = { holdings: [], worth: {}, expect: {}, days: {}, figures: [], columns: {}, growth: {} };
+  const out: HoldingsTab = { holdings: [], worth: {}, expect: {}, days: {}, figures: [], columns: {}, ahead: {}, growth: {} };
   const rows = [...months.keys()];
   const top = rows[0];
   /** The last row that can have a value: later ones are what somebody expects. */
@@ -198,6 +199,7 @@ export function readHoldings({ grid, nameRow, monthCol, months, over, keys }: Pl
 
   // ---- how they go on ----
   const rules = new Map<number, Step>();
+  const elsewhere = new Map<number, number>();
   const usual = (c: Column): Step | undefined => {
     const ahead = [...c.steps].filter(([r]) => r > current).map(([, s]) => s);
     const times = new Map<string, number>();
@@ -214,7 +216,9 @@ export function readHoldings({ grid, nameRow, monthCol, months, over, keys }: Pl
     const rule = usual(c);
     const same = c.others.map((r) => grid.formula(r, c.col).match(/^\s*\$?([A-Z]{1,3})\$?(\d+)\s*$/i)).filter((m, i) => m && Number(m[2]) === c.others[i]);
     const of = same.length >= 6 ? colNumber(same.at(-1)![1].toUpperCase()) : 0;
-    if (rule && byCol.has(of) && !rules.has(of)) rules.set(of, rule);
+    if (!rule || !byCol.has(of) || rules.has(of)) continue;
+    rules.set(of, rule);
+    elsewhere.set(of, c.col);
   }
   for (const c of columns) {
     if (rules.has(c.col) || !counted.has(c.col)) continue;
@@ -250,6 +254,7 @@ export function readHoldings({ grid, nameRow, monthCol, months, over, keys }: Pl
     const key = keyOf.get(c.col)!;
     const rule = rules.get(c.col);
     out.columns[key] = c.col;
+    if (elsewhere.has(c.col)) out.ahead[key] = elsewhere.get(c.col)!;
     const values = c.typed.map((r) => grid.number(r, c.col)!).filter((v) => v).slice(-24);
     const isOwed = values.reduce((a, b) => a + b, 0) < 0;
     const paid = [...new Set([...(rule?.adds ?? []).filter((a) => a.times > 0), ...running.filter((x) => baseOf(x.name) === baseOf(c.name)).flatMap((x) => usual(x)?.adds ?? [])].flatMap((a) => keys.get(a.col) ?? []))];

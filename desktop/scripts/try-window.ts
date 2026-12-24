@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * holdings, copying for Google, closing and opening again. GitHub runs it after every Windows build.
+ * breakdowns, holdings, copying for Google, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -193,6 +193,24 @@ try {
   await (await cellOf(page, '▸ 2029', 'Left over')).waitFor();
   await picture(page, '6 years and groups');
 
+  // A bill that is pasted in one row, past the units that are worked out from its reading, and a formula that is clicked together.
+  await screens.getByRole('button', { name: 'Breakdowns' }).click();
+  await (await cellOf(page, 'Dec 2026', 'Days')).click();
+  powershell("Set-Clipboard -Value (@('31', '0.3105', '0.97', '60800', 'Them') -join [char]9)");
+  await page.keyboard.press('Control+V');
+  const december = () => bookInFile().entered['2026-12'];
+  await until('a bill that was pasted is saved', () => december()['# meter'] === 60800 && december()['# price a day'] === 0.97 && bookInFile().words['2026-12']?.['# read by'] === 'Them');
+  if (december()['# units'] !== '[# meter] - [# meter] last month') throw new Error(`The units aren’t worked out from the reading, but are ${december()['# units']}.`);
+  await (await cellOf(page, 'Dec 2026', 'Bill')).click();
+  await page.keyboard.type('=');
+  await (await cellOf(page, 'Dec 2026', 'Units')).click();
+  await page.keyboard.type('*');
+  await (await cellOf(page, 'Dec 2026', 'Price a unit')).click();
+  await picture(page, '7 a formula');
+  await page.keyboard.press('Enter');
+  await until('a formula with the names of the cells that were clicked is saved', () => december()['# bill'] === '[# units]*[# price a unit]');
+  await picture(page, '8 breakdowns');
+
   // What something is worth this month, how much it is expected to grow, and what everything returned.
   await screens.getByRole('button', { name: 'Holdings' }).click();
   await (await cellOf(page, 'Dec 2026', 'Index fund')).click();
@@ -203,17 +221,18 @@ try {
   await page.keyboard.type('8');
   await page.keyboard.press('Enter');
   await until('the growth that is expected is saved', () => bookInFile().holdings.find((h) => h.key === '$ index fund')?.rate === 0.08);
-  await picture(page, '7 holdings');
+  await picture(page, '9 holdings');
   await page.getByRole('group', { name: 'Figures' }).getByRole('button', { name: 'Return' }).click();
   const back = await (await cellOf(page, 'Return, last 12 months', 'Index fund')).textContent();
   if (!/^−?\d+\.\d%$/.test(back!)) throw new Error(`The return over twelve months is ${back}.`);
   console.log(`ok  the return over twelve months is ${back}`);
-  await picture(page, '8 returns');
+  await picture(page, '10 returns');
 
   await screens.getByRole('button', { name: /^Google/ }).click();
   await page.getByText('2029 is new here').waitFor();
   for (const [what, name, right] of [
     ['the forecast', 'Groceries, January 2027', /^=[A-Z]+\d+\*1\.03$/],
+    ['the bill', 'Days (Power) to Read by (Power), December 2026', /^31\t0\.3105\t0\.97\t60800\t=([A-Z]+)(\d+)-\1\d+\t=[A-Z]+\2\*[A-Z]+\2\tThem$/],
     ['the value', 'Index fund, December 2026', /^=29000\+500$/],
     ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
   ] as const) {
@@ -233,7 +252,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '9 google');
+    if (table === 'Main bank') await picture(page, '11 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -245,8 +264,8 @@ try {
   const made = openWorkbook(readFileSync(spreadsheet));
   const rows = made.sheet('Bank rows')!.lastRow - 1;
   if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
-  if (!made.sheet('Holdings') || !made.sheet('Returns')) throw new Error('The spreadsheet copy lacks what everything is worth, or the returns.');
-  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the holdings and the returns`);
+  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
+  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings and the returns`);
 
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
@@ -259,7 +278,7 @@ try {
   await page.getByRole('button', { name: 'Files and folders' }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
-  await picture(page, '10 files and folders');
+  await picture(page, '12 files and folders');
   excel.kill();
   await once(excel, 'exit');
   await page.getByRole('button', { name: 'Bring it up to date' }).click();

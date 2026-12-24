@@ -3,6 +3,8 @@ import { CAT_FOOD, googleCopy, statementFolder, wiseZip } from '../sample/files'
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import { emptyBook, makeTxn, spent, type Book } from './book';
+import { monthRange } from './dates';
+import { figuresOf } from './figures';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle, waiting } from './googleSync';
 import { readFile } from './statements';
@@ -61,6 +63,20 @@ describe('settling a row', () => {
     expect(waiting(c.book)).toHaveLength(waiting(done).length - 2);
     // Nothing else moved.
     expect(c.book.rows.filter((r, i) => r !== done.rows[i])).toHaveLength(2);
+  });
+
+  it('counts in the forecasts that look back at its month', () => {
+    const [r] = waiting(done).filter((x) => x.kind === 'card' && x.amount > 0);
+    const ahead = (b: Book) => b.forecast['2027-01'].groceries;
+    const before = figuresOf(done);
+    expect(before.over).toBe('2026-12');
+    // The average of the last twelve months, with December's own rows in it.
+    expect(ahead(done)).toBeCloseTo(before.sum(monthRange('2026-01', '2026-12'), 'groceries') / 12, 6);
+    const c = choose(done, r.id, 'Groceries');
+    const more = [r, ...c.also].reduce((n, x) => n + spent(x), 0);
+    expect(ahead(c.book) - ahead(done)).toBeCloseTo(more / 12, 6);
+    // What was expected of December itself stays.
+    expect(c.book.forecast['2026-12']).toEqual(start.forecast['2026-12']);
   });
 
   it('takes “not counted” as an answer', () => {

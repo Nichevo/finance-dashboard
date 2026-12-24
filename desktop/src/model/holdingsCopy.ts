@@ -51,8 +51,11 @@ const widthOf = (heading: string, alone = '') => Math.max(9, alone.length + 1, .
 /** Without the plus that it starts with. */
 const formula = (parts: string) => parts.replace(/^\+/, '') || undefined;
 
+/** Where these tabs have something for a month. Undefined when they don't. */
+type CellOf = (key: string, month: string) => string | undefined;
+
 /** Every month going down, with what each of them was worth or will be. What was paid into the investments is behind that. */
-function monthsTab(book: Book, figures: Figures, planning: PlanningCells, w: Worths, blocks: HoldingBlock[]): { tab: OutTab; cellOf: (key: string, month: string) => string } {
+function monthsTab(book: Book, figures: Figures, planning: PlanningCells, w: Worths, blocks: HoldingBlock[]): { tab: OutTab; cellOf: CellOf } {
   const { months } = w;
   const plan = new Map(book.plan.map((c) => [c.key, c]));
   const letters = new Map<string, string>();
@@ -181,11 +184,12 @@ function monthsTab(book: Book, figures: Figures, planning: PlanningCells, w: Wor
       }),
     ],
   };
-  return { tab, cellOf: (key, month) => `${HOLDINGS}!${cellIn(key, TOP + months.indexOf(month))}` };
+  const rows = new Map(months.map((m, i) => [m, TOP + i]));
+  return { tab, cellOf: (key, month) => (letters.has(key) && rows.has(month) ? `${HOLDINGS}!${cellIn(key, rows.get(month)!)}` : undefined) };
 }
 
 /** How each investment did so far and in every year, and what the loans cost. */
-function returnsTab(w: Worths, blocks: HoldingBlock[], cellOf: (key: string, month: string) => string): OutTab {
+function returnsTab(w: Worths, blocks: HoldingBlock[], cellOf: CellOf): OutTab {
   const columns = blocks.flatMap((b) => b.columns.map((c, i) => ({ ...c, b, fills: COLOURS[holdingColour(blocks, b)], ...(i ? {} : { band: b.name }) }))).map((c, i) => ({ ...c, letter: colLetters(i + 2) }));
   type Cell = (c: (typeof columns)[number]) => OutCell | undefined;
   const line = (label: string, fill: string, cell: Cell): (OutCell | undefined)[] => [{ v: label, look: 'head', fill }, ...columns.map((c) => (c.is === 'one' ? cell(c) : { ...cell(c), fill: c.fills[1] }))];
@@ -225,12 +229,12 @@ function returnsTab(w: Worths, blocks: HoldingBlock[], cellOf: (key: string, mon
 }
 
 /** The tabs with the holdings. There are none when nothing is known about them. */
-export function holdingTabs(book: Book, figures: Figures, planning: PlanningCells): OutTab[] {
+export function holdingTabs(book: Book, figures: Figures, planning: PlanningCells): { tabs: OutTab[]; cellOf: CellOf } {
   const w = worthsOf(book, figures);
   const options = { folded: new Set<string>(), months: w.months, hidden: hiddenHoldings(book, w), all: true };
   const blocks = holdingBlocks(book, w, { show: 'worth', ...options });
-  if (!blocks.length || !w.months.length) return [];
+  if (!blocks.length || !w.months.length) return { tabs: [], cellOf: () => undefined };
   const { tab, cellOf } = monthsTab(book, figures, planning, w, blocks);
   const returns = holdingBlocks(book, w, { show: 'rate', ...options }).filter((b) => b.key !== WEALTH);
-  return [tab, ...(returns.length ? [returnsTab(w, returns, cellOf)] : [])];
+  return { tabs: [tab, ...(returns.length ? [returnsTab(w, returns, cellOf)] : [])], cellOf };
 }

@@ -30,6 +30,17 @@ export interface Merged {
   asGoogle: Book;
 }
 
+/** The forecasts of months that are over stay, to look back at. What is behind the figures comes from the copy in every month. */
+function withOldForecasts(book: Book, { forecast, place }: GoogleCopy['planning']): Book['forecast'] {
+  const details = new Set(book.plan.filter((c) => c.detail).map((c) => c.key));
+  const out = { ...forecast };
+  for (const [month, cells] of Object.entries(book.forecast)) {
+    if (out[month] && month > (place?.over ?? '')) continue;
+    out[month] = { ...Object.fromEntries(Object.entries(cells).filter(([key]) => !details.has(key))), ...out[month] };
+  }
+  return out;
+}
+
 /** Loads a copy of the sheet into the book. Where they differ, the sheet wins, because it is the master. */
 export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: string): Merged {
   const { copy, shape } = withOurNames(theirs, book.shape);
@@ -66,8 +77,7 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
   const read: Book = { ...book, rows, statements: [], memoRules: copy.memoRules.length ? copy.memoRules : book.memoRules, rates, google };
   if (planning.plan.length) {
     const { plan, extra, typed, entered, words } = planning;
-    // The forecasts of months that are over stay, to look back at.
-    Object.assign(read, { plan, extra, typed, entered, words, changed: {}, forecast: { ...book.forecast, ...planning.forecast } });
+    Object.assign(read, { plan, extra, typed, entered, words, changed: {}, forecast: withOldForecasts(book, planning) });
   }
   if (planning.holdings) {
     const { holdings, worth, expect, days } = planning.holdings;

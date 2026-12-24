@@ -7,11 +7,12 @@
  */
 import type { ByMonth, PlanColumn, PlanPlace } from './book';
 import { fromSerial, monthOf } from './dates';
-import { entryFrom, type Entry } from './entry';
+import { readDetails } from './detailsTab';
+import { besidesParts, entryFrom, looksBack, type Entry } from './entry';
 import { besidesPlan, readHoldings, type HoldingsTab } from './holdingsTab';
 import { constant, isConstant, plus, readLinear, thing, type Linear } from './linear';
 import { columnKey, withOverallTotals } from './planColumns';
-import { bankTerms, besidesBank } from './planFormula';
+import { bankTerms, withoutBank } from './planFormula';
 import type { Kind } from './statements';
 import { catKey, squash } from './text';
 import { colLetters, colNumber, type Grid, type Workbook } from './xlsx';
@@ -19,7 +20,7 @@ import { colLetters, colNumber, type Grid, type Workbook } from './xlsx';
 export interface PlanTab {
   plan: PlanColumn[];
   forecast: ByMonth;
-  extra: ByMonth;
+  extra: ByMonth<Entry>;
   typed: ByMonth;
   entered: ByMonth<Entry>;
   words: ByMonth<string>;
@@ -82,8 +83,8 @@ interface BankColumn {
   /** Its first and last row with such a formula. */
   first: number;
   last: number;
-  /** By row, what each formula adds to the bank rows. Null when the tool can't follow it. */
-  extra: Map<number, number | null>;
+  /** By row, what each formula does besides adding up bank rows. */
+  extra: Map<number, string>;
   values: Map<number, number>;
 }
 
@@ -95,7 +96,7 @@ function bankColumnsOf(tab: string, grid: Grid, cells: PlanCell[], kindOf: (col:
     if (!own) continue;
     let had = columns.get(c.col);
     if (!had) columns.set(c.col, (had = { name: '', nameRow: 0, monthCol: 0, income: false, first: c.row, last: 0, extra: new Map(), values: new Map() }));
-    had.extra.set(c.row, besidesBank(c.formula, terms, (r, col) => grid.number(r, col) ?? 0));
+    had.extra.set(c.row, withoutBank(c.formula, terms));
     had.values.set(c.row, c.value);
     had.first = Math.min(had.first, c.row);
     if (c.row < had.last) continue;
@@ -276,13 +277,37 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
     if (under.has(c)) column.under = keys.get(under.get(c)!);
     return column;
   });
-  out.plan = withOverallTotals(columns);
+
+  // ---- the columns that belong with them ----
+  const holdings = readHoldings({ grid, nameRow, monthCol, months, over, keys }, today);
+  /** What formulas can look at, by column number. */
+  const named = new Map([...Object.entries(holdings.columns), ...Object.entries(holdings.ahead)].map(([key, c]) => [c, key]));
+  const elsewhere = new Set([...named.keys(), ...(holdings.dates ? [holdings.dates] : [])]);
+  const details = readDetails({ grid, nameRow, monthCol, months, over, keys, categories: new Set(all.filter((c) => !totals.has(c) && !words.has(c))), taken: elsewhere });
+  for (const [c, d] of details) keys.set(c, d.key);
+  for (const [c, key] of keys) if (!words.has(c) && details.get(c)?.holds !== 'words') named.set(c, key);
+  const keyAt = (c: number) => named.get(c);
+  out.plan = [...withOverallTotals(columns), ...details.values()];
 
   // ---- what is in them ----
   const put = <T>(to: ByMonth<T>, when: string, c: number, v: T) => ((to[when] ??= {})[keys.get(c)!] = v);
   const numberAt = (r: number, c: number) => grid.number(r, c) ?? 0;
+  const entryAt = (row: number, c: number) => (grid.formula(row, c) ? entryFrom(grid.formula(row, c), row, c, numberAt, keyAt, rows[0]) : grid.number(row, c));
   for (const [row, month] of months) {
     const ahead = row > over;
+    for (const [c, { key, name, holds }] of details) {
+      const value = grid.number(row, c);
+      if (holds === 'words') {
+        const text = squash(grid.text(row, c));
+        if (text) put(out.words, month, c, text);
+        continue;
+      }
+      const entry = entryAt(row, c) ?? (ahead ? null : value);
+      if (entry !== null) put(out.entered, month, c, entry);
+      if (value === null) continue;
+      put(out.forecast, month, c, value);
+      if (entry !== null && looksBack(entry)) out.figures.push({ cell: `${colLetters(c)}${row}`, key, name, month, value, of: 'forecast' });
+    }
     for (const c of all) {
       const key = keys.get(c)!;
       const cell = `${colLetters(c)}${row}`;
@@ -301,8 +326,7 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
         if (ahead || odd || t.rows.has(row)) figure({ of: 'total', ...(odd ? { odd } : {}) });
         else if (Math.abs(sum - value) >= 0.005) put(out.typed, month, c, value);
       } else if (ahead) {
-        const f = grid.formula(row, c);
-        const entry = f ? entryFrom(f, row, c, numberAt) : value;
+        const entry = entryAt(row, c);
         if (entry !== null) put(out.entered, month, c, entry);
         if (value === null) continue;
         put(out.forecast, month, c, value);
@@ -311,11 +335,12 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
         if (value) put(out.typed, month, c, value);
       } else {
         const b = bank.get(c)!;
-        const extra = b.extra.get(row);
+        const rest = b.extra.get(row);
+        const extra = rest === undefined ? undefined : besidesParts(rest, row, numberAt, (x) => (keys.has(x) ? keyAt(x) : undefined));
         if (extra === null) out.unread.push(cell);
         else if (extra !== undefined) {
           figure({}, b.values.get(row)!);
-          if (Math.abs(extra) >= 0.005) put(out.extra, month, c, extra);
+          if (typeof extra === 'string' || Math.abs(extra) >= 0.005) put(out.extra, month, c, extra);
         } else if (value !== null) {
           if (value || hasRows(key, month)) put(out.typed, month, c, value);
         } else if (hasRows(key, month)) {
@@ -342,7 +367,6 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
       put(out.entered, year, c, (f && isOwn(c) && entryFrom(f, row, c, numberAt)) || value);
     }
   }
-  const holdings = readHoldings({ grid, nameRow, monthCol, months, over, keys }, today);
   if (holdings.holdings.length) {
     out.holdings = holdings;
     out.figures.push(...holdings.figures);
@@ -352,7 +376,8 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
   out.place = {
     tab: found.name,
     over: months.get(over)!,
-    columns: { ...Object.fromEntries(all.map((c) => [keys.get(c)!, c])), ...holdings.columns },
+    columns: { ...Object.fromEntries([...all, ...details.keys()].map((c) => [keys.get(c)!, c])), ...holdings.columns },
+    ...(Object.keys(holdings.ahead).length ? { ahead: holdings.ahead } : {}),
     rows: Object.fromEntries([...months, ...budgets].map(([row, m]) => [m, row])),
     below: below < Infinity ? below : 0,
     ...(out.holdings ? { growth: holdings.growth, ...(holdings.dates ? { dates: holdings.dates } : {}) } : {}),

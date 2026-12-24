@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Book } from '../model/book';
 import type { Figures } from '../model/figures';
 import { measureAt, measuresOf, withMeasures, type Measure } from '../model/measures';
-import { headsOf, incomeTotal, overallTotals, spendingTotal, typesOf } from '../model/planColumns';
+import { headsOf, incomeTotal, mainOf, overallTotals, spendingTotal, typesOf } from '../model/planColumns';
 import type { Hidden } from '../model/planHide';
 import { dollars, percent } from './format';
 import { Dialog } from './parts';
@@ -11,7 +11,7 @@ const MONTHS = [1, 3, 6, 12, 24];
 
 /** Choosing the percentages of income and the averages that stand next to the totals. */
 export function MeasuresDialog({ book, figures, hidden, isNew, onDo, onClose }: { book: Book; figures: Figures; hidden: Hidden; isNew?: boolean; onDo: (how: (b: Book) => Book, label: string, toast: string) => void; onClose: () => void }) {
-  const { plan } = book;
+  const plan = mainOf(book.plan);
   const income = incomeTotal(plan);
   const fresh = (): Measure => ({ of: (spendingTotal(plan) ?? plan.find((c) => c.holds !== 'words')!).key, as: 'share', months: 12 });
   const [measures, setMeasures] = useState(() => [...measuresOf(book), ...(isNew ? [fresh()] : [])]);

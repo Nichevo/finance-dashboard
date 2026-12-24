@@ -1,14 +1,18 @@
+import type { RefObject } from 'react';
 import type { Book, PlanColumn } from '../model/book';
 import { monthLabel } from '../model/dates';
-import { describeEntry, type Entry } from '../model/entry';
-import type { Figures } from '../model/figures';
+import type { Entry } from '../model/entry';
+import { besidesAt, type Figures } from '../model/figures';
 import { monthsFor } from '../model/measures';
 import { entryAt } from '../model/planEdit';
 import { cellAt, type TableColumn, type TableRow } from '../model/planTable';
 import { Bar, sumText } from './Bar';
+import type { EntryBoxHandle } from './EntryBox';
 import { dollars, money, percent, plural } from './format';
+import { cameFrom } from './formulaWords';
 
 interface Props {
+  box: RefObject<EntryBoxHandle | null>;
   book: Book;
   figures: Figures;
   /** The bank rows behind the figure. */
@@ -22,16 +26,18 @@ interface Props {
   picked: number[];
   /** How many later months the column has. */
   later: number;
-  onType: (text: string) => boolean;
+  onType: (text: string) => string | null;
   onDone: () => void;
   onAll: (e: Entry | null) => void;
   onRows: () => void;
+  /** Goes to what is behind the figure, when there is something. */
+  onBreakdown?: () => void;
   /** Opens what the column itself can be changed in. */
   onColumn: () => void;
 }
 
 /** What the chosen cell is, with a box to change it in and the usual ways to fill it. */
-export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, text, picked, later, onType, onDone, onAll, onRows, onColumn }: Props) {
+export function CellBar({ box, book, figures, bankRows, bankSum, row, column, plan, text, picked, later, onType, onDone, onAll, onRows, onBreakdown, onColumn }: Props) {
   const v = column.words ? undefined : cellAt(book, figures, row, column);
   const e = plan && (row.is === 'month' || row.is === 'budget') && text !== null ? entryAt(book, plan, row.when, figures.over) : null;
   const ahead = row.is === 'month' && row.ahead;
@@ -53,22 +59,21 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
     if (row.is === 'budget') return column.total ? (e === null ? 'What the budgets under it come to' : 'A budget for all of it together') : 'What you plan for the whole year';
     if (column.words) return 'Your note';
     if (column.total) return `${list(plan?.adds)}${plan?.takes ? `, less ${list(plan.takes)}` : ''}`;
-    if (ahead) return e !== null ? describeEntry(e) : v !== undefined ? 'Worked out in your Google sheet' : 'No forecast';
+    if (ahead) return e !== null ? cameFrom(book, figures, { when: row.when, key: column.key }, e) : v !== undefined ? 'Worked out in your Google sheet' : 'No forecast';
     const rows = bankRows ? plural(bankRows, 'bank row') : 'No bank rows';
     if (e !== null) return plan?.holds ? 'Typed in' : `Typed in, instead of ${money(bankSum)} from ${rows.toLowerCase()}`;
-    const extra = plan && book.extra[row.when]?.[plan.key];
+    const extra = plan && besidesAt(book, figures, row.when, plan.key);
     return `${rows}${extra ? `, and your sheet ${extra < 0 ? 'takes off' : 'adds'} ${money(Math.abs(extra))}` : ''}`;
   };
-  const help = row.is === 'year' ? 'That can’t be spread over the months ahead. Type a total for the whole year.' : 'Type a number, a sum such as =12*85, or: last year, last month, average 12.';
   const left = row.is === 'month' ? book.plan.find((c) => c.holds === 'total' && c.takes && c.adds?.some((k) => book.plan.find((x) => x.key === k)?.income)) : undefined;
   const leftOver = left ? (figures.at(row.when, left.key) ?? 0) : 0;
   return (
     <Bar
+      ref={box}
       name={column.name}
       onColumn={onColumn}
       where={row.is === 'month' ? `${monthLabel(row.when)}${ahead ? ', forecast' : ''}` : row.is === 'budget' ? `Budget for ${row.when}` : row.is === 'left' ? `Budget left in ${row.when}` : row.when}
       text={text}
-      help={help}
       onType={onType}
       onDone={onDone}
       figure={v === undefined ? undefined : column.measure?.as === 'share' ? percent(v) : money(v)}
@@ -84,6 +89,7 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
           </>
         ) : null
       }
+      link={onBreakdown && { text: 'See what’s behind it', go: onBreakdown }}
     >
       {(send) => (
         <>

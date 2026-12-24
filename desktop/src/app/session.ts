@@ -6,6 +6,8 @@
 import { ChangedElsewhere, type Computer, type FileInfo, type Settings } from '../files/computer';
 import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
 import { compareWithGoogle, type Comparison } from '../model/compare';
+import { looksAround } from '../model/entry';
+import { goesRound } from '../model/figures';
 import { readGoogleCopy } from '../model/googleCopy';
 import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '../model/googleSync';
 import { enterWorth, type WorthCell } from '../model/holdingEdit';
@@ -276,9 +278,15 @@ export class Session {
     if (next !== this.state.book) this.change(next, label, toast);
   }
 
-  /** Types these into the planning table. */
-  enter(cells: CellEntry[], label: string, toast?: string) {
-    this.plan((b) => enter(b, cells), label, toast);
+  /** Types these into the planning table or the breakdowns. Says why when it can't, and then nothing has changed. */
+  enter(cells: CellEntry[], label: string, toast?: string): string | null {
+    const { book } = this.state;
+    const next = enter(book, cells);
+    // Only a formula that looks at another column can come round to where it started.
+    const some = cells.filter(({ entry }) => entry !== null && looksAround(entry));
+    if (some.length && goesRound(next, some) && !goesRound(book, some)) return 'That would go round in a circle, because the figure would need itself.';
+    this.plan(() => next, label, toast);
+    return null;
   }
 
   /** Changes the categories and groups that the planning table has. */

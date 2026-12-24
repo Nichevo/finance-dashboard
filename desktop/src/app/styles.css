@@ -726,8 +726,11 @@ select {
 }
 .cell-bar > input {
   flex: none;
-  width: 190px;
+  width: auto;
+  min-width: 190px;
+  max-width: 320px;
   padding: 5px 10px;
+  field-sizing: content;
 }
 .cell-bar > input.bad {
   border-color: var(--bad);
@@ -744,12 +747,22 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A long sum gets the second line as well, when there is nothing else for it. */
+.cell-bar .cut:has(+ small:empty) {
+  display: -webkit-box;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .cell-bar small strong {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .cell-bar small strong.bad {
   color: var(--bad);
+}
+.cell-bar .says .link {
+  color: var(--accent);
 }
 .cell-bar .ways {
   display: flex;
@@ -1179,11 +1192,38 @@ select {
   border-radius: 0;
   outline: none;
   box-shadow: 0 3px 12px rgb(17 24 39 / 22%);
-  text-align: right;
 }
 .sheet .editor.bad {
   border-color: var(--bad);
   background: #fdeceb;
+}
+/* Why that can't be. It is as big as the cell, and what it says stands on the side where there is room. */
+.sheet .problem {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+.sheet .problem > span {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  width: max-content;
+  max-width: 340px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bad);
+  box-shadow: 0 3px 12px rgb(17 24 39 / 22%);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.sheet .problem.above > span {
+  top: auto;
+  bottom: calc(100% + 3px);
+}
+.sheet .problem.before > span {
+  right: 0;
+  left: auto;
 }
 .drop-line {
   position: absolute;
@@ -1253,6 +1293,9 @@ select {
 }
 .key > :first-child {
   margin-left: 0;
+}
+.key .worked-out {
+  color: var(--text);
 }
 .key .typed {
   color: #1d4ed8;
@@ -1418,7 +1461,7 @@ select {
   gap: 4px;
   color: var(--muted);
 }
-.plan-form > label > :is(input:not([type='checkbox']), select) {
+.plan-form > label > :is(input:not([type='checkbox']), select, .line > select) {
   padding: 7px 10px;
   color: var(--text);
 }
@@ -1713,11 +1756,8 @@ dialog::backdrop {
     align-content: flex-start;
     min-height: 86px;
   }
-  .planning:not(.holdings) .cell-bar .says {
-    flex-basis: calc(100% - 370px);
-  }
-  .planning:not(.holdings) .cell-bar .where + .says {
-    flex-basis: calc(100% - 170px);
+  .planning:not(.holdings) .cell-bar .ways {
+    flex-basis: 100%;
   }
 }
 /* Then what is in the table goes on a line of its own, and what it has rows and columns for stays beside the heading. */

@@ -165,6 +165,18 @@ describe('the planning table', () => {
     expect(s.get().book).toBe(before);
   });
 
+  it('refuses a formula that would need its own figure', async () => {
+    const { s } = await begun();
+    const type = (when: string, key: string, entry: string) => s.enter([{ when, key, entry }], 'typing');
+    expect(type('2027-01', 'groceries', '[fuel]*2')).toBeNull();
+    const { book } = s.get();
+    expect(type('2027-01', 'fuel', '[groceries] + 1')).toMatch(/^That would go round in a circle/);
+    expect(s.get().book).toBe(book);
+    // The month before doesn't need this one.
+    expect(type('2027-01', 'fuel', '[groceries] last month')).toBeNull();
+    expect(s.get().book).not.toBe(book);
+  });
+
   it('keeps all of it when a fresh copy of the sheet is loaded', async () => {
     const { pc, s } = await begun();
     s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'typing');

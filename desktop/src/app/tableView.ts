@@ -23,9 +23,12 @@ export interface TableView {
 export const USUAL: TableView = { rows: 'months', turned: [], back: 1, yearsBack: 99, totals: true, hidden: false, size: 1 };
 export const SIZES = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4];
 
-/** Something about the screen that is kept on this PC. `read` makes sense of what was saved. */
-export function useSaved<T extends object>(key: string, read: (saved: string | null) => T): [T, (part: Partial<T>) => void] {
-  const [value, set] = useState<T>(() => read(localStorage.getItem(key)));
+/** Something about the screen that is kept on this PC. `read` makes sense of what was saved, and `open` can start with a little more in view. */
+export function useSaved<T extends object>(key: string, read: (saved: string | null) => T, open?: (saved: T) => T): [T, (part: Partial<T>) => void] {
+  const [value, set] = useState<T>(() => {
+    const saved = read(localStorage.getItem(key));
+    return open ? open(saved) : saved;
+  });
   const change = useCallback((part: Partial<T>) => set((v) => ({ ...v, ...part })), []);
   useEffect(() => {
     try {
@@ -35,6 +38,28 @@ export function useSaved<T extends object>(key: string, read: (saved: string | n
     }
   }, [key, value]);
   return [value, change];
+}
+
+/** Makes sense of a saved view: the usual one, with what was saved in place of that. */
+export const readOver = <T extends object>(usual: T) => (saved: string | null): T => {
+  try {
+    return { ...usual, ...(JSON.parse(saved ?? '{}') as Partial<T>) };
+  } catch {
+    return usual;
+  }
+};
+
+/** The view with this month or year in it as well, for someone who comes from another table. `over` is the last month that isn't a forecast. */
+export function showing<V extends TableView>(view: V, when: string, over: string): V {
+  const year = when.slice(0, 4);
+  const [byYear, isTurned] = [view.rows === 'years', view.turned.includes(year)];
+  const reach = byYear ? 'yearsBack' : 'back';
+  const isOpen = when.length === 4 || byYear === isTurned;
+  return {
+    ...view,
+    [reach]: Math.max(view[reach], Number(over.slice(0, 4)) - Number(year)),
+    turned: isOpen ? view.turned : isTurned ? view.turned.filter((y) => y !== year) : [...view.turned, year],
+  };
 }
 
 export interface Years {

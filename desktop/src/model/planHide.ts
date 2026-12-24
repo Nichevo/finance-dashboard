@@ -3,7 +3,7 @@ import { rowMonth, type Book, type PlanColumn } from './book';
 import { addMonths } from './dates';
 import { worth } from './entry';
 import type { Figures } from './figures';
-import { headsOf } from './planColumns';
+import { headsOf, mainOf } from './planColumns';
 import { isYear } from './planEdit';
 import { notesOf } from './shape';
 import { catKey } from './text';
@@ -15,6 +15,9 @@ import { catKey } from './text';
 export type Why = 'you' | 'old' | 'apart';
 /** By key. */
 export type Hidden = ReadonlyMap<string, Why>;
+
+/** Whether there is anything in it in this month. A detail can be a small number, such as a price. */
+const hasSome = (book: Book, f: Figures, c: PlanColumn, m: string) => (c.holds === 'words' ? !!book.words[m]?.[c.key] : Math.abs(f.at(m, c.key) ?? 0) >= (c.detail ? 1e-7 : 0.005));
 
 /**
  * The columns that something goes on in: a figure, a note or a bank row in the last twelve months that are over or in
@@ -37,8 +40,7 @@ function columnsInUse(book: Book, f: Figures): { used: Set<string>; first: Map<s
   }
   const months = f.months.filter((m) => m >= since);
   for (const c of book.plan) {
-    if (c.holds === 'total' || used.has(c.key)) continue;
-    if (months.some((m) => (c.holds === 'words' ? book.words[m]?.[c.key] : Math.abs(f.at(m, c.key) ?? 0) >= 0.005))) used.add(c.key);
+    if (c.holds !== 'total' && !used.has(c.key) && months.some((m) => hasSome(book, f, c, m))) used.add(c.key);
   }
   return { used, first };
 }
@@ -46,7 +48,8 @@ function columnsInUse(book: Book, f: Figures): { used: Set<string>; first: Map<s
 export function hiddenColumns(book: Book, f: Figures): Hidden {
   const out = new Map<string, Why>();
   if (!f.over) return out;
-  const { plan, show = {} } = book;
+  const { show = {} } = book;
+  const plan = mainOf(book.plan);
   const { used, first } = columnsInUse(book, f);
   const heads = headsOf(plan);
   const parts = new Map<string, PlanColumn[]>();
@@ -70,8 +73,9 @@ export function hiddenColumns(book: Book, f: Figures): Hidden {
     if (heads.has(c.key)) for (const p of parts.get(c.key) ?? []) look(p, why, all || own);
   };
   for (const c of plan) if (!c.under || !heads.has(c.under)) look(c);
+  for (const c of book.plan) if (c.detail) look(c);
   // A new category without a column stays in view for some months, so that nobody misses that no total counts it.
-  const columns = new Set(plan.map((c) => c.key));
+  const columns = new Set(book.plan.map((c) => c.key));
   const isNew = addMonths(f.over, -2);
   for (const [key, month] of first) {
     if (columns.has(key) || show[key]) continue;
@@ -89,7 +93,7 @@ export function withShown(book: Book, f: Figures, key: string, isShown: boolean)
   const show = { ...had };
   delete show[key];
   // A column can only be seen when the groups around it can.
-  const groupOf = (k: string) => book.plan.find((c) => c.key === k)?.under;
+  const groupOf = (k: string) => mainOf(book.plan).find((c) => c.key === k)?.under;
   if (isShown) for (let g = groupOf(key); g; g = groupOf(g)) if (show[g] === false) delete show[g];
   const without: Book = { ...rest, ...(Object.keys(show).length ? { show } : {}) };
   return isSo(without) ? without : { ...rest, show: { ...show, [key]: isShown } };
@@ -97,6 +101,6 @@ export function withShown(book: Book, f: Figures, key: string, isShown: boolean)
 
 /** The last month with anything in it, or '' when there never was. */
 export function lastUsed(book: Book, f: Figures, key: string): string {
-  const isWords = book.plan.find((c) => c.key === key)?.holds === 'words';
-  return f.months.findLast((m) => (isWords ? book.words[m]?.[key] : Math.abs(f.at(m, key) ?? 0) >= 0.005)) ?? '';
+  const c = book.plan.find((x) => x.key === key) ?? { key, name: key, income: false };
+  return f.months.findLast((m) => hasSome(book, f, c, m)) ?? '';
 }

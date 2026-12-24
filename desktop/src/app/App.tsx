@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
+import { Breakdowns } from './Breakdowns';
+import type { Place } from './chosen';
 import { clock } from './format';
 import { Google } from './Google';
 import { Holdings } from './Holdings';
@@ -10,7 +12,7 @@ import type { Session, State, Toast } from './session';
 import { Statements } from './Statements';
 import { Welcome } from './Welcome';
 
-type Screen = 'statements' | 'planning' | 'holdings' | 'google' | 'settings';
+type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'google' | 'settings';
 
 function SaveStatus({ state, session }: { state: State; session: Session }) {
   const { save, past } = state;
@@ -76,6 +78,8 @@ function ToastView({ toast, session }: { toast: Toast; session: Session }) {
 export function App({ session }: { session: Session }) {
   const state = useSyncExternalStore(session.subscribe, session.get);
   const [screen, setScreen] = useState<Screen>('statements');
+  /** The cell that a table opens on, for someone who comes from another one. */
+  const [place, setPlace] = useState<Place>();
   const [month, setMonth] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,11 +122,16 @@ export function App({ session }: { session: Session }) {
     );
   }
 
+  const go = (to: Screen, at?: Place) => {
+    setPlace(at);
+    setScreen(to);
+  };
   const left = waiting(state.book).length;
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
   const menu: [Screen, string, number, boolean][] = [
     ['statements', 'Statements', state.news?.fresh ?? left, true],
     ['planning', 'Planning', 0, false],
+    ['breakdowns', 'Breakdowns', 0, false],
     ['holdings', 'Holdings', 0, false],
     ['google', 'Google', ready, false],
   ];
@@ -131,25 +140,26 @@ export function App({ session }: { session: Session }) {
       <nav className="menu" aria-label="Screens">
         <p className="brand">Finance Tool</p>
         {menu.map(([id, label, n, hot]) => (
-          <button key={id} aria-current={screen === id ? 'page' : undefined} onClick={() => setScreen(id)}>
+          <button key={id} aria-current={screen === id ? 'page' : undefined} onClick={() => go(id)}>
             {label}
             {n > 0 && <span className={hot ? 'count hot' : 'count'}>{n.toLocaleString('en-NZ')}</span>}
           </button>
         ))}
         <span className="grow" />
         <SaveStatus state={state} session={session} />
-        <button aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => setScreen('settings')}>
+        <button aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
           Files and folders
         </button>
       </nav>
       <main>
         <SaveProblem state={state} session={session} />
         {screen === 'statements' && (
-          <Statements state={state} session={session} month={month ?? workingMonth(state.book)} setMonth={setMonth} toGoogle={() => setScreen('google')} />
+          <Statements state={state} session={session} month={month ?? workingMonth(state.book)} setMonth={setMonth} toGoogle={() => go('google')} />
         )}
-        {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => setScreen('google')} />}
-        {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => setScreen('google')} />}
-        {screen === 'google' && <Google state={state} session={session} toStatements={() => setScreen('statements')} />}
+        {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
+        {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
+        {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} />}
+        {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
         {screen === 'settings' && <Settings state={state} session={session} />}
       </main>
       {state.toast && <ToastView key={state.toast.id} toast={state.toast} session={session} />}

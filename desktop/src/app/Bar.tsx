@@ -1,7 +1,10 @@
 /** The line above a big table that says what the chosen cell is, with a box to change it in. */
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
+import { EntryBox, type EntryBoxHandle } from './EntryBox';
 
 interface Props {
+  /** The box, when there is one. */
+  ref?: Ref<EntryBoxHandle>;
   name: string;
   /** Opens what the column itself can be changed in. Missing when it can't be changed. */
   onColumn?: () => void;
@@ -9,25 +12,31 @@ interface Props {
   where: string;
   /** What can be edited here. Null when nothing can. */
   text: string | null;
-  /** What to say when that can't be read. */
-  help: string;
-  onType: (text: string) => boolean;
+  /** Says why when it can't be that. */
+  onType: (text: string) => string | null;
   onDone: () => void;
   figure?: string;
   says: string;
   /** What comes under that in smaller letters. */
   more?: ReactNode;
+  /** Goes to another table, for more about this cell. */
+  link?: { text: string; go: () => void };
   /** Buttons behind it. `send` types something into the cell. */
   children?: (send: (text: string) => void) => ReactNode;
 }
 
-export function Bar({ name, onColumn, where, text, help, onType, onDone, figure, says, more, children }: Props) {
+export function Bar({ ref, name, onColumn, where, text, onType, onDone, figure, says, more, link, children }: Props) {
   const [typed, setTyped] = useState<string | null>(null);
-  const [bad, setBad] = useState(false);
+  /** Why it can't be what was typed. */
+  const [why, setWhy] = useState<string | null>(null);
+  const change = (t: string | null) => {
+    setTyped(t);
+    setWhy(null);
+  };
   const send = (t: string) => {
-    if (!onType(t)) return setBad(true);
-    setTyped(null);
-    setBad(false);
+    const problem = onType(t);
+    if (problem !== null) return setWhy(problem);
+    change(null);
     onDone();
   };
   return (
@@ -45,23 +54,24 @@ export function Bar({ name, onColumn, where, text, help, onType, onDone, figure,
         </small>
       </span>
       {text !== null && (
-        <input
+        <EntryBox
+          ref={ref}
           aria-label="What is in this cell"
-          className={bad ? 'bad' : undefined}
-          aria-invalid={bad}
-          value={typed ?? text}
-          onChange={(x) => (setTyped(x.target.value), setBad(false))}
+          className={why ? 'bad' : undefined}
+          aria-invalid={!!why}
+          text={typed ?? text}
+          onText={change}
           onFocus={(x) => x.target.select()}
-          onBlur={() => typed !== null && !bad && send(typed)}
+          onBlur={() => typed !== null && !why && send(typed)}
           onKeyDown={(x) => {
             if (x.key === 'Enter') send(typed ?? text);
-            else if (x.key === 'Escape') (setTyped(null), setBad(false), onDone());
+            else if (x.key === 'Escape') (change(null), onDone());
           }}
         />
       )}
       <span className="says">
-        {bad ? (
-          <span className="bad">{help}</span>
+        {why ? (
+          <span className="bad">{why}</span>
         ) : (
           <>
             <span className="cut" title={says}>
@@ -69,6 +79,12 @@ export function Bar({ name, onColumn, where, text, help, onType, onDone, figure,
             </span>
             <small className="cut muted" title={typeof more === 'string' ? more : undefined}>
               {more}
+              {more && link && ' · '}
+              {link && (
+                <button className="link" onClick={link.go}>
+                  {link.text}
+                </button>
+              )}
             </small>
           </>
         )}

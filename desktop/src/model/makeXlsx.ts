@@ -41,6 +41,8 @@ export interface OutCell {
   /** A formula, without its "=". */
   f?: string;
   look?: Look;
+  /** A number format to use instead of the usual one for that. */
+  format?: string;
   /** The colour behind it, such as "E6F2F6". */
   fill?: string;
 }
@@ -82,9 +84,17 @@ const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\uf
 class Styles {
   private readonly fills = new Map([['none', 0], ['gray125', 1]]);
   private readonly styles = new Map([['0,0,0,', 0]]);
+  /** The first number that a file can use for a format of its own is 164. */
+  private readonly formats = ['d mmm yyyy', 'mmm yyyy', '#,##0;\\-#,##0;', '0.0%', '0.0000'];
 
-  of({ look = 'plain', fill }: OutCell): number {
-    const [format, font] = LOOKS[look];
+  private formatOf(format: string): number {
+    if (!this.formats.includes(format)) this.formats.push(format);
+    return 164 + this.formats.indexOf(format);
+  }
+
+  of({ look = 'plain', format: own, fill }: OutCell): number {
+    const [usual, font] = LOOKS[look];
+    const format = own ? this.formatOf(own) : usual;
     if (fill && !this.fills.has(fill)) this.fills.set(fill, this.fills.size);
     // Names can take more than one line.
     const style = `${format},${Object.keys(FONTS).indexOf(font)},${fill ? this.fills.get(fill) : 0},${look === 'head' ? 'wrap' : ''}`;
@@ -102,7 +112,7 @@ class Styles {
     };
     return (
       `<styleSheet xmlns="${MAIN}">` +
-      '<numFmts count="5"><numFmt numFmtId="164" formatCode="d mmm yyyy"/><numFmt numFmtId="165" formatCode="mmm yyyy"/><numFmt numFmtId="166" formatCode="#,##0;\\-#,##0;"/><numFmt numFmtId="167" formatCode="0.0%"/><numFmt numFmtId="168" formatCode="0.0000"/></numFmts>' +
+      list('numFmts', this.formats.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${esc(f)}"/>`)) +
       list('fonts', Object.values(FONTS).map((f) => `<font>${f}<name val="Calibri"/><family val="2"/></font>`)) +
       list('fills', [...this.fills.keys()].map(fill)) +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +

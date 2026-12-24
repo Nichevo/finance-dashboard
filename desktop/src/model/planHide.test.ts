@@ -57,6 +57,17 @@ describe('columns that hide by themselves', () => {
     expect(hidden(show({ ...book, rows }, 'swimming', true))).toEqual(OLD);
   });
 
+  it('can say more about others, and small numbers count there', () => {
+    const without = (key: string, months = Object.keys(book.entered)) => enter(book, months.map((when) => ({ when, key, entry: null })));
+    expect(hidden(without('# bread'))).toEqual({ ...OLD, '# bread': 'old' });
+    expect(hidden(without('# bread', Object.keys(book.entered).filter((m) => m !== '2026-02')))).toEqual(OLD);
+    const small = enter(without('# bread'), [{ when: '2026-05', key: '# bread', entry: 0.002 }]);
+    expect(hidden(small)).toEqual(OLD);
+    expect([hidden(show(book, '# bread', false)), lastUsed(small, figuresOf(small), '# bread')]).toEqual([{ ...OLD, '# bread': 'you' }, '2026-05']);
+    // What they say more about hides without them: they have a table of their own.
+    expect(hidden(show(book, 'pets', false))).toEqual({ ...OLD, pets: 'you' });
+  });
+
   it('are the categories that never got a column too, except for new ones', () => {
     expect(apart(book)).toEqual(['transfers']);
     expect([apart(show(book, 'transfers', true)), show(show(book, 'transfers', true), 'transfers', false)]).toEqual([[], book]);

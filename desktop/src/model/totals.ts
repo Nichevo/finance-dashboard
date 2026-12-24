@@ -1,5 +1,6 @@
 /** Adds up the bank rows by category and month, in one pass. */
 import { bankColumns, rowMonth, spent, type Book, type PlanColumn, type Txn } from './book';
+import type { Entry } from './entry';
 import type { Kind } from './statements';
 import { catKey } from './text';
 
@@ -38,9 +39,17 @@ export function total(totals: Totals, column: PlanColumn, month: string): number
   return column.income && out ? -out : out;
 }
 
-/** The figure for a category and month: its bank rows and what the planning tab adds to them, or what is typed there instead. */
-export const figure = (book: Book, totals: Totals, column: PlanColumn, month: string): number =>
-  book.typed[month]?.[column.key] ?? total(totals, column, month) + (book.extra[month]?.[column.key] ?? 0);
+/**
+ * What the planning tab adds to a category's bank rows in a month. In months that are over here and not yet in the
+ * sheet, what it does there in its last one goes on, when that looks at other columns.
+ */
+export function besides(book: Book, month: string, key: string): Entry {
+  const own = book.extra[month]?.[key];
+  const over = book.google?.plan?.over;
+  if (own !== undefined || !over || month <= over) return own ?? 0;
+  const last = book.extra[over]?.[key];
+  return typeof last === 'string' ? last : 0;
+}
 
 export const rowCount = (totals: Totals, column: { key: string }, month: string) => totals.get(`${column.key}|${month}`)?.rows ?? 0;
 

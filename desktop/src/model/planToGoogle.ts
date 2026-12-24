@@ -3,11 +3,11 @@
  * differs from the sheet's.
  */
 import type { Book, PlanColumn } from './book';
-import { formulaFor } from './entry';
+import { formulaFor, writeEntry } from './entry';
 import { asText } from './googleSync';
 import { addMonths } from './dates';
 import { lastOver, monthsOf } from './figures';
-import { overallTotals, typesOf } from './planColumns';
+import { fullName, overallTotals, typesOf } from './planColumns';
 import { entryAt, isNewHere, isYear } from './planEdit';
 import { addedMonths, onceOnly } from './planYears';
 import { asInSheet, countOf } from './shape';
@@ -59,6 +59,8 @@ export interface PlanPaste {
   blocks: PlanBlock[];
   /** Cells to empty by hand, because nothing can't be pasted. */
   empty: PlanCell[];
+  /** How many of all those cells only say more about something in the plan. */
+  details: number;
   /** Months and years with changes that the sheet has no row for. */
   noRow: string[];
   newYear?: NewYear;
@@ -92,7 +94,7 @@ function newYearOf(book: Book, added: string[]): NewYear | undefined {
     ...(before[0] > place.over && place.rows[before[0]] && place.rows[last] ? { copy: [place.rows[before[0]], place.rows[last]] } : {}),
     into,
     ...(short > 0 ? { insert: { rows: short, above: place.below } } : {}),
-    once: months.flatMap((when, i) => book.plan.flatMap((c) => (once.has(c.key) && place.columns[c.key] && inSheet(c, before[i]) !== null ? [{ cell: `${colLetters(place.columns[c.key])}${into + i}`, name: c.name, when }] : []))),
+    once: months.flatMap((when, i) => book.plan.flatMap((c) => (once.has(c.key) && place.columns[c.key] && inSheet(c, before[i]) !== null ? [{ cell: `${colLetters(place.columns[c.key])}${into + i}`, name: fullName(book.plan, c), when }] : []))),
     then,
   };
 }
@@ -104,12 +106,16 @@ function newYearOf(book: Book, added: string[]): NewYear | undefined {
 export function planForGoogle(book: Book): PlanPaste | null {
   const place = book.google?.plan;
   if (!place) return null;
-  const out: PlanPaste = { tab: place.tab, blocks: [], empty: [], noRow: [] };
+  const out: PlanPaste = { tab: place.tab, blocks: [], empty: [], details: 0, noRow: [] };
   const over = lastOver(book);
   const added = addedMonths(book, { months: monthsOf(book, over), over });
   const newYear = newYearOf(book, added);
   if (newYear) out.newYear = newYear;
   const columns = new Map(book.plan.map((c) => [c.key, c]));
+  const cellAt = (key: string, row: number) => {
+    const col = place.ahead?.[key] ?? place.columns[key];
+    return col ? `${colLetters(col)}${row}` : undefined;
+  };
   const runs: { col: number; name: string; top: number; whens: string[]; lines: string[] }[] = [];
   const byColumn = new Map<string, string[]>();
   for (const when of Object.keys(book.changed).sort()) for (const key of Object.keys(book.changed[when])) byColumn.set(key, [...(byColumn.get(key) ?? []), when]);
@@ -117,6 +123,7 @@ export function planForGoogle(book: Book): PlanPaste | null {
     const c = columns.get(key);
     const col = place.columns[key];
     if (!c || !col) continue;
+    const name = fullName(book.plan, c);
     for (const when of whens) {
       if (added.includes(when)) continue;
       const row = place.rows[when];
@@ -124,17 +131,19 @@ export function planForGoogle(book: Book): PlanPaste | null {
         if (!out.noRow.includes(when)) out.noRow.push(when);
         continue;
       }
+      if (c.detail) out.details++;
       const e = entryAt(book, c, when, over);
       if (e === null) {
-        out.empty.push({ cell: `${colLetters(col)}${row}`, name: c.name, when });
+        out.empty.push({ cell: `${colLetters(col)}${row}`, name, when });
         continue;
       }
-      const line = c.holds === 'words' ? asText(String(e)) : formulaFor(e, (n) => `${colLetters(col)}${row - n}`);
+      // A formula can look at a column that the sheet doesn't have. Then it gets what that comes to.
+      const line = c.holds === 'words' ? asText(String(e)) : (formulaFor(e, (back, of) => cellAt(of ?? key, row - back)) ?? writeEntry(book.forecast[when]?.[key] ?? 0));
       const last = runs[runs.length - 1];
       if (last?.col === col && last.top + last.lines.length === row && isYear(last.whens[0]) === isYear(when)) {
         last.whens.push(when);
         last.lines.push(line);
-      } else runs.push({ col, name: c.name, top: row, whens: [when], lines: [line] });
+      } else runs.push({ col, name, top: row, whens: [when], lines: [line] });
     }
   }
   runs.sort((a, b) => a.top - b.top || a.lines.length - b.lines.length || a.col - b.col);
@@ -153,16 +162,18 @@ export function planForGoogle(book: Book): PlanPaste | null {
   return out.blocks.length || out.empty.length || out.noRow.length || newYear ? out : null;
 }
 
-type What = 'category' | 'group' | 'notes' | 'type';
+/** A `detail` only says more about something in the plan. */
+type What = 'category' | 'group' | 'notes' | 'type' | 'detail';
 
 /** How the plan here differs from the one in the sheet. */
 export interface PlanNews {
-  /** `group` is the group that it is in, and `rows` how many bank rows Google has no column for. */
+  /** `group` is the group that it is in, or what it says more about, and `rows` how many bank rows Google has no column for. */
   added: { name: string; is: What; group?: string; rows: number }[];
   removed: { name: string; is: What }[];
-  renamed: { name: string; was: string }[];
+  /** `inRows` when bank rows have that name. */
+  renamed: { name: string; was: string; inRows: boolean }[];
   /** Without a name it is in no group. */
-  moved: { name: string; to?: string; from?: string }[];
+  moved: { name: string; is: What; to?: string; from?: string }[];
   /** Totals over several groups that count something here and not in the sheet, or the other way round. */
   counts: { total: string; more: string[]; less: string[] }[];
 }
@@ -171,19 +182,27 @@ export function planNews(book: Book): PlanNews | null {
   const { shape, plan } = book;
   if (!shape) return null;
   const mine = new Set(shape.added.map((c) => c.key));
-  const nameOf = (key: string) => plan.find((c) => c.key === key)?.name ?? shape.removed.find((c) => c.key === key)?.name;
+  const gone = new Set(shape.removed.map((c) => c.key));
+  const columnOf = (key: string) => plan.find((c) => c.key === key) ?? shape.removed.find((c) => c.key === key);
+  const nameOf = (key: string) => columnOf(key)?.name;
   const kept = plan.filter((c) => !mine.has(c.key)).map((c) => asInSheet(c, shape));
   const theirs = [...kept, ...shape.removed];
   const types = new Set([...typesOf(plan), ...typesOf(theirs)].map((c) => c.key));
-  const whatIs = (c: PlanColumn): What => (types.has(c.key) ? 'type' : c.holds === 'total' ? 'group' : c.holds === 'words' ? 'notes' : 'category');
+  const whatIs = (c: PlanColumn): What => (c.detail ? 'detail' : types.has(c.key) ? 'type' : c.holds === 'total' ? 'group' : c.holds === 'words' ? 'notes' : 'category');
   const out: PlanNews = {
     added: shape.added.map((c) => ({
       name: c.name, is: whatIs(c), group: c.under && nameOf(c.under), rows: c.holds ? 0 : book.rows.filter((r) => r.category && catKey(r.category) === c.key).length,
     })),
-    removed: shape.removed.map((c) => ({ name: c.name, is: whatIs(c) })),
-    renamed: shape.names.map((n) => ({ name: n.name, was: n.was.name })),
-    // What comes along with its category goes without saying.
-    moved: Object.entries(shape.under).filter(([key]) => plan.find((c) => c.key === key)?.holds !== 'words').map(([key, u]) => ({ name: nameOf(key)!, to: nameOf(u.is), from: nameOf(u.was) })),
+    // What comes along with its category, or goes with it, goes without saying.
+    removed: shape.removed.filter((c) => !c.detail || !gone.has(c.under!)).map((c) => ({ name: fullName(theirs, c), is: whatIs(c) })),
+    renamed: shape.names.map((n) => {
+      const c = columnOf(n.key);
+      return { name: c ? fullName(plan, c) : n.name, was: n.was.name, inRows: !c?.holds };
+    }),
+    moved: Object.entries(shape.under).flatMap(([key, u]) => {
+      const c = columnOf(key)!;
+      return c.holds === 'words' && !c.detail ? [] : [{ name: c.name, is: whatIs(c), to: nameOf(u.is), from: nameOf(u.was) }];
+    }),
     counts: [],
   };
   for (const t of overallTotals(theirs)) {

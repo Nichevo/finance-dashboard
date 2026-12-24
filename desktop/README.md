@@ -3,7 +3,8 @@
 A Windows app for bank statements, monthly totals and forecasts. It reads the statements you download from
 your bank and Wise, adds only the rows that are new, suggests a category for each one, and adds up
 every category by month. The planning table has those totals and the forecasts after them in one place, to
-type into like a sheet. The holdings table does the same for what you own and owe, and says what it returned.
+type into like a sheet. The breakdowns table has what is behind those figures, such as the readings and prices of
+a power bill. The holdings table has what you own and owe, and says what it returned.
 
 Google Sheets is still the master. The tool copies new rows, changed forecasts and new values in the sheet's own
 order for you to paste, then compares every figure with a fresh copy of the sheet.
@@ -14,7 +15,7 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | --- | --- |
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
-| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
+| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
 | Which folders to use | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 
@@ -32,6 +33,9 @@ are over are orange and have what the bank rows come to. The ones after them are
 - Click a cell and type. A forecast is a number, a sum such as `17.5*2*4`, or a rule: `last year`,
   `last month*1.02`, `3 months ago`, `average 12`. Arrow keys, copy, paste, fill down (Ctrl+D or the small
   square) and undo work as in a sheet.
+- A forecast can look at other columns as well. Type `=` and click a cell to put its name in: `=[Units]*[Price a unit]`,
+  `=[Savings] last month*0.05/12` or `=if([Savings] last month < 0, 50, 0)`. A name goes along when its column gets
+  another one.
 - The rows are years or months, and the columns are groups or categories. Years and groups also fold away one
   by one, and the rows with year totals and budgets can be hidden.
 - Each year has a budget row to type into. When the rows are years, a year's total can be typed as well, and is
@@ -46,6 +50,21 @@ are over are orange and have what the bank rows come to. The ones after them are
   go on like those of the year before, without the costs that only come once.
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
   or group.
+
+## The breakdowns table
+
+Some categories have more to say than one figure a month: the units, the prices and the meter reading of a power
+bill, the kinds of groceries, or income before tax. In this table each of them has a block, with the plan's own figure
+in front of its columns.
+
+- Type the readings, or paste a month in one go. A pasted row passes over the cells that are worked out, such as
+  the units of a bill, so they stay formulas. `[Meter] - [Meter] last month` is one of those.
+- A category's box in the planning table has a link to what is behind it, and from here one goes back.
+- **+ Add** makes a column under any category. You choose whether it has dollars, a percentage, a number or words, and
+  what a whole year of it has: everything added up, the average or the last one.
+- No total counts these columns. A forecast in the plan can look at them, so a price that you type here changes the
+  bills ahead.
+- Columns hide, move, and get another name as in the planning table.
 
 ## The holdings table
 
@@ -66,19 +85,21 @@ colours are those of the planning table: orange is what it was worth, green is a
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:
   - statements (`statements.ts`, `wise.ts`), categories for them (`suggest.ts`, `work.ts`), the master file
     (`book.ts`) and the bank rows added up (`totals.ts`)
-  - planning: rules (`linear.ts`, `entry.ts`), every figure (`figures.ts`), typing (`planEdit.ts`), another
-    year (`planYears.ts`), new categories and groups and moving them (`shape.ts`), expense types
-    (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`), and what the table shows
-    (`planTable.ts`, `planDrop.ts`)
-  - holdings: every value and forecast, and what was paid in (`holdings.ts`), returns (`returns.ts`), typing
+  - planning: rules and formulas (`linear.ts`, `formula.ts`, `entry.ts`) with the names in them (`names.ts`), every
+    figure (`figures.ts`), typing (`planEdit.ts`), another year (`planYears.ts`), new categories and groups and moving
+    them (`shape.ts`), expense types (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`), and
+    what the table shows (`planTable.ts`, `planDrop.ts`)
+  - breakdowns: columns of the plan that no total counts. What the table shows (`detailTable.ts`) and typing
+    (`detailEntry.ts`)
+  - holdings: every value and forecast (`holdingValues.ts`), what was paid in (`holdings.ts`), returns (`returns.ts`), typing
     (`worthEntry.ts`, `holdingEdit.ts`), and what the table shows (`holdingsTable.ts`)
   - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`,
-    `holdingsTab.ts`), the way there and back (`googleSync.ts`, `planToGoogle.ts`, `holdingsToGoogle.ts`) and
+    `detailsTab.ts`, `holdingsTab.ts`), the way there and back (`googleSync.ts`, `planToGoogle.ts`, `holdingsToGoogle.ts`) and
     comparing (`compare.ts`)
-  - the spreadsheet copy (`spreadsheet.ts`, `holdingsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
+  - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `Grid.tsx` is the table that works like a sheet, and knows
-  nothing about money. `holdingWords.ts` puts the figures of the holdings table into words.
+  nothing about money. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, dialogs.
@@ -101,6 +122,11 @@ colours are those of the planning table: orange is what it was worth, green is a
   name or another group, and what goes to the sheet has the names that it uses.
 - However a plan is rearranged, what is left over never changes, and no total counts anything twice. Totals
   count a hidden column like any other.
+- A formula still works when a column that it looks at gets another name or place. When that column is taken out, what
+  looked at it keeps the figures that it had.
+- A reading that is typed for the month ahead takes the place of its forecast, and what is worked out from it goes on as it
+  did in the months before.
+- When a month is over, its readings and the formulas between them stay as they are.
 - A percentage goes over the months up to the one that it stands beside, and in the row of a year over that year.
 - A year that was added here stays until the sheet has its months. The sheet's forecasts count from then on, except
   where something else was typed here.

@@ -1,11 +1,12 @@
 /** Small pieces that more than one screen uses. */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Book, Txn } from '../model/book';
 import { dateLabel, dayLabel, monthLabel } from '../model/dates';
+import { besidesAt, figuresOf, soFar } from '../model/figures';
 import { TABLE_NAMES } from '../model/statements';
 import { matcherFor } from '../model/suggest';
 import { catKey } from '../model/text';
-import { addUp, figure } from '../model/totals';
+import { addUp } from '../model/totals';
 import { rowsOf } from '../model/work';
 import { categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
@@ -164,7 +165,8 @@ export function placeOf(r: Txn): string {
 function FromPlanning({ book, category, month, rows }: { book: Book; category: string; month: string; rows: Txn[] }) {
   const k = catKey(category);
   const typed = book.typed[month]?.[k];
-  const extra = book.extra[month]?.[k];
+  const figures = useMemo(() => figuresOf(book), [book]);
+  const extra = besidesAt(book, figures, month, k);
   if (typed !== undefined) {
     return (
       <p>
@@ -176,7 +178,7 @@ function FromPlanning({ book, category, month, rows }: { book: Book; category: s
   if (!extra || !column) return null;
   return (
     <p>
-      The formula in your Google sheet {extra < 0 ? 'takes off' : 'adds'} {money(Math.abs(extra))}, so the total is <strong>{money(figure(book, addUp(rows), column, month))}</strong>.
+      The formula in your Google sheet {extra < 0 ? 'takes off' : 'adds'} {money(Math.abs(extra))}, so the total is <strong>{money(soFar(book, figures, addUp(rows), column, month))}</strong>.
     </p>
   );
 }

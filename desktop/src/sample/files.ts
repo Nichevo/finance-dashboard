@@ -47,13 +47,13 @@ export function wiseZip(rows: FakeRow[], from: string, to: string): FakeFile {
   return { name: `statement_${from}_${to}_csv.zip`, bytes: zipSync(files) };
 }
 
-type Put = (row: number, col: number, value?: string | number, formula?: string) => void;
+type Put = (row: number, col: number, value?: string | number, formula?: string, format?: string) => void;
 
 /** A tab that is filled one cell at a time. Rows and columns are counted from 1. */
 export function makeTab(name: string, fill: (put: Put) => void): OutTab {
   const rows: OutTab['rows'] = [];
-  fill((row, col, v, f) => {
-    (rows[row - 1] ??= [])[col - 1] = { v, f };
+  fill((row, col, v, f, format) => {
+    (rows[row - 1] ??= [])[col - 1] = { v, f, format };
   });
   return { name, rows };
 }
@@ -62,8 +62,15 @@ export function makeTab(name: string, fill: (put: Put) => void): OutTab {
 const AT: Record<Kind, number> = { card: 2, account: 15, wise: 37 };
 const MEMO_TABLE = 29;
 
+/** What another column has in the same month, or so many months ago. */
+type At<T> = (name: string, ago?: number) => T;
+/** A formula that looks at other columns, by their cells, and what it comes to. */
+interface Across {
+  f: (cell: At<string>) => string;
+  is: (at: At<number>) => number | undefined;
+}
 /** What a month ahead has in it: a number, or the figure of so many months ago, an average of the last ones, or a sum. */
-type Ahead = number | { ago: number } | { average: number } | { sum: string; is: number };
+type Ahead = number | { ago: number } | { average: number } | { sum: string; is: number } | Across;
 
 /** A column of the made-up planning tab, from left to right. */
 export interface FakeColumn {
@@ -85,13 +92,16 @@ const some = <T,>(months: Record<string, T>) => (m: string) => months[m.slice(5)
 const lastYear = every({ ago: 12 });
 const lastMonth = every({ ago: 1 });
 
+const raised: Across = { f: (cell) => `${cell('Salary', 1)}+${cell('Salary', 1)}*${cell('Raise')}`, is: (at) => at('Salary', 1) * (1 + at('Raise')) };
+const billed: Across = { f: (cell) => cell('Bill'), is: (at) => at('Bill') };
+
 export const PLAN_COLUMNS: FakeColumn[] = [
-  { name: 'Salary', is: 'income', ahead: (m) => (m.endsWith('-04') ? { sum: '6350*2', is: 12700 } : { ago: 1 }) },
+  { name: 'Salary', is: 'income', ahead: (m) => (m === '2028-04' ? raised : m.endsWith('-04') ? { sum: '6350*2', is: 12700 } : { ago: 1 }) },
   { name: 'Home', is: 'total', of: ['Loan costs', 'Power', 'Rates', 'Flatmate share'] },
   { name: 'Loan costs', is: 'total', of: ['Loan', 'Loan interest'], level: 1 },
   { name: 'Loan', is: 'bank', ahead: lastMonth, level: 1 },
   { name: 'Loan interest', is: 'bank', ahead: every({ average: 3 }), level: 1 },
-  { name: 'Power', is: 'bank', ahead: lastYear, level: 1 },
+  { name: 'Power', is: 'bank', ahead: (m) => (m < '2028' ? { ago: 12 } : billed), level: 1 },
   { name: 'Rates', is: 'bank', ahead: lastYear, level: 1 },
   { name: 'Flatmate share', is: 'bank', level: 1 },
   { name: 'Food', is: 'total', of: ['Groceries', 'Lunches'] },
@@ -132,6 +142,50 @@ export const PLAN_COLUMNS: FakeColumn[] = [
   { name: 'Nice-to-haves, going out', is: 'total', of: ['Lunches', 'Outings'], level: 2 },
 ];
 
+/** A column that only says more about another one, such as the units behind a bill. */
+export interface FakeDetail {
+  name: string;
+  /** The column that it stands behind. It folds away under that one, unless it stands `beside` it. */
+  about: string;
+  beside?: true;
+  is?: 'words';
+  /** How the sheet writes it. */
+  format?: string;
+  /** For months that are over: a number or words that are typed in, or a formula. */
+  over?: (month: string, at: At<number>) => number | string | Across | undefined;
+  ahead?: (month: string) => Ahead | undefined;
+}
+
+/** How many units the power bill of a month was for. */
+const unitsOf = (at: At<number>) => Math.round((at('Power') - at('Days') * at('Price a day')) / at('Price a unit'));
+const bill: Across = { f: (cell) => `${cell('Units')}*${cell('Price a unit')}+${cell('Days')}*${cell('Price a day')}`, is: (at) => at('Units') * at('Price a unit') + at('Days') * at('Price a day') };
+const units: Across = { f: (cell) => `${cell('Meter')}-${cell('Meter', 1)}`, is: (at) => at('Meter') - at('Meter', 1) };
+const litrePrice: Across = { f: (cell) => `IF(${cell('Litres')}>0,${cell('Fuel')}/${cell('Litres')},"")`, is: (at) => (at('Litres') > 0 ? at('Fuel') / at('Litres') : undefined) };
+/** A part of what was spent, which is another one every month. */
+const partOf = (name: string, share: number) => (month: string, at: At<number>) => Math.round(at(name) * (share + ((Number(month.slice(5)) * 7) % 5) / 100) * 100) / 100;
+
+export const DETAILS: FakeDetail[] = [
+  { name: 'Raise', about: 'Salary', format: '0.0%', over: (m) => (m.endsWith('-04') ? 0.024 : undefined), ahead: some({ '04': 0.02 }) },
+  { name: 'Days', about: 'Power', format: '0', over: (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).getUTCDate(), ahead: every(30) },
+  { name: 'Price a unit', about: 'Power', format: '"$"0.0000', over: (m) => (m < '2026-04' ? 0.2885 : 0.3012), ahead: lastMonth },
+  { name: 'Price a day', about: 'Power', format: '"$"0.00', over: every(0.95) as () => number, ahead: lastMonth },
+  { name: 'Meter', about: 'Power', format: '#,##0', over: (_, at) => (at('Meter', 1) || 48210) + unitsOf(at) },
+  { name: 'Units', about: 'Power', format: '#,##0', over: (_, at) => (at('Meter', 1) ? units : unitsOf(at)), ahead: lastYear },
+  { name: 'Bill', about: 'Power', format: '"$"#,##0.00', over: () => bill, ahead: every(bill) },
+  { name: 'Read by', about: 'Power', is: 'words', over: (m) => (Number(m.slice(5)) % 3 ? 'Us' : 'Them') },
+  { name: 'Fruit and veg', about: 'Groceries', format: '"$"#,##0.00', over: partOf('Groceries', 0.21) },
+  { name: 'Meat and fish', about: 'Groceries', format: '"$"#,##0.00', over: partOf('Groceries', 0.17) },
+  { name: 'Bread', about: 'Groceries', format: '"$"#,##0.00', over: partOf('Groceries', 0.06) },
+  { name: 'Litres', about: 'Fuel', beside: true, format: '0.0', over: (_, at) => Math.round((at('Fuel') / 2.75) * 10) / 10 },
+  { name: 'Price a litre', about: 'Fuel', beside: true, format: '"$"0.00', over: () => litrePrice, ahead: every(litrePrice) },
+];
+
+/** Every column that stands next to the months, from left to right. */
+const THERE: { name: string; level: number }[] = PLAN_COLUMNS.flatMap(({ name, level = 0 }) => [
+  { name, level },
+  ...DETAILS.filter((d) => d.about === name).map((d) => ({ name: d.name, level: level + (d.beside ? 0 : 1) })),
+]);
+
 /** Budgets for a year, for the columns that aren't totals. */
 export const BUDGETS: Record<string, Record<string, number>> = {
   2026: { Salary: 148800, Loan: 10200, 'Loan interest': 4900, Power: 2300, Rates: 3720, Groceries: 7000, Lunches: 2400, Fuel: 1800, Parking: 220, 'Car service': 250, Streaming: 264, Software: 550, Hobbies: 500, Outings: 700, Holidays: 1500, House: 2500, Health: 900, Clothes: 700, Gifts: 700, Pets: 480, 'Index fund': 4800, 'Bonus saver': 1800 },
@@ -140,10 +194,10 @@ export const BUDGETS: Record<string, Record<string, number>> = {
 
 /** Cat food is bought with the groceries. The made-up household types it into a column of its own, which moves it to Pets. */
 export const CAT_FOOD = 40;
-const CAT_FOOD_COLUMN = PLAN_COLUMNS.length + 3;
+const CAT_FOOD_COLUMN = THERE.length + 3;
 const MOVED: Record<string, number> = { Groceries: -1, Pets: 1 };
 /** The planning tab's cell for a column and month, such as "J11". The months start in row 4. */
-export const planCell = (name: string, month: string, from = '2025-10') => `${colLetters(PLAN_COLUMNS.findIndex((c) => c.name === name) + 2)}${monthRange(from, month).length + 3}`;
+export const planCell = (name: string, month: string, from = '2025-10') => `${colLetters(THERE.findIndex((c) => c.name === name) + 2)}${monthRange(from, month).length + 3}`;
 
 export interface FakeSheetOptions {
   /** Rows that were pasted twice, by their position in the card table. */
@@ -251,13 +305,22 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
   let places: FakePlaces;
   const plan = (put: Put) => {
     const months = monthRange(from, ahead);
-    const colOf = (name: string) => PLAN_COLUMNS.findIndex((c) => c.name === name) + 2;
+    const colOf = (name: string) => THERE.findIndex((c) => c.name === name) + 2;
     const at = (name: string, row: number) => `${colLetters(colOf(name))}${row}`;
     /** Everything that is in the tab so far, by cell. */
     const held = new Map<string, number>();
-    const fill = (row: number, name: string, v: number | string | undefined, f?: string) => {
+    const fill = (row: number, name: string, v: number | string | undefined, f?: string, format?: string) => {
       if (typeof v === 'number') held.set(at(name, row), v);
-      put(row, colOf(name), v, f);
+      put(row, colOf(name), v, f, format);
+    };
+    /** Fills a cell with what its month has. */
+    const fillWith = (row: number, name: string, a: Ahead | string | undefined, format?: string) => {
+      const before = (back: number, other = name) => held.get(at(other, row - back)) ?? 0;
+      if (typeof a !== 'object') fill(row, name, a, undefined, format);
+      else if ('ago' in a) fill(row, name, before(a.ago), at(name, row - a.ago), format);
+      else if ('sum' in a) fill(row, name, a.is, a.sum, format);
+      else if ('f' in a) fill(row, name, a.is((other, back = 0) => before(back, other)) ?? '', a.f((other, back = 0) => at(other, row - back)), format);
+      else fill(row, name, Array.from({ length: a.average }, (_, i) => before(i + 1)).reduce((x, y) => x + y, 0) / a.average, `AVERAGE(${at(name, row - a.average)}:${at(name, row - 1)})`, format);
     };
     const sumOf = (c: FakeColumn, row: number) => (c.of ?? []).reduce((n, p) => n + (held.get(at(p, row)) ?? 0), 0) - (c.less ?? []).reduce((n, p) => n + (held.get(at(p, row)) ?? 0), 0);
     /** A total of columns side by side is a SUM of a range. */
@@ -277,12 +340,15 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     };
 
     put(3, 1, 'Month');
-    PLAN_COLUMNS.forEach(({ name }, i) => put(3, i + 2, name));
+    THERE.forEach(({ name }, i) => put(3, i + 2, name));
     put(3, CAT_FOOD_COLUMN, 'Cat food');
     months.forEach((m, n) => {
       const row = n + 4;
       put(row, 1, toSerial(`${m}-01`));
       if (m <= to) put(row, CAT_FOOD_COLUMN, CAT_FOOD);
+      const detailsOf = ({ name }: FakeColumn) => {
+        for (const d of DETAILS) if (d.about === name) fillWith(row, d.name, m > to ? d.ahead?.(m) : d.over?.(m, (other, back = 0) => held.get(at(other, row - back)) ?? 0), d.format);
+      };
       PLAN_COLUMNS.forEach((spec) => {
         const { name, is } = spec;
         if (is === 'total') return;
@@ -292,11 +358,9 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         }
         if (m > to) {
           const a = spec.ahead?.(m);
-          const before = (back: number) => held.get(at(name, row - back)) ?? 0;
-          if (typeof a !== 'object') fill(row, name, a);
-          else if ('ago' in a) fill(row, name, before(a.ago), at(name, row - a.ago));
-          else if ('sum' in a) fill(row, name, a.is, a.sum);
-          else fill(row, name, Array.from({ length: a.average }, (_, i) => before(i + 1)).reduce((x, y) => x + y, 0) / a.average, `AVERAGE(${at(name, row - a.average)}:${at(name, row - 1)})`);
+          // What is behind a figure comes before a formula that looks at it.
+          if (typeof a === 'object' && 'f' in a) detailsOf(spec);
+          fillWith(row, name, a);
           return;
         }
         if (is === 'typed' || is === 'words') {
@@ -314,6 +378,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         if (is === 'income') fill(row, name, of('card') + of('account'), `${cardPart}+${accountPart}`);
         else fill(row, name, of('card') - of('account') - of('wise') + moved * CAT_FOOD, `${cardPart}+-${accountPart}+-${wisePart}${more}`);
       });
+      PLAN_COLUMNS.forEach(detailsOf);
       totals(row);
       if (m === slip) {
         const next = PLAN_COLUMNS.find((c) => c.name === 'One-off costs')!.ahead!(monthRange(m, ahead)[1]);
@@ -355,7 +420,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
       }
     }
   };
-  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...PLAN_COLUMNS.map((c) => c.level ?? 0)] }];
+  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...THERE.map((c) => c.level)] }];
   return { name: 'Sample finances.xlsx', bytes: makeXlsx(tabs), places: places! };
 }
 

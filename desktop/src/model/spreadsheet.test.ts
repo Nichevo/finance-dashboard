@@ -3,9 +3,9 @@ import { loadedBook, sheetCopy } from '../sample/loaded';
 import { emptyBook, rowMonth, spent, type Book } from './book';
 import { fromSerial, monthRange } from './dates';
 import { figuresOf } from './figures';
+import { number, parse, work, type ReadPart } from './formula';
 import { addHolding, enterWorth, GROWTH } from './holdingEdit';
 import { worthsOf } from './holdings';
-import { constant, readLinear } from './linear';
 import { makeXlsx } from './makeXlsx';
 import { enter } from './planEdit';
 import { shape } from './shape';
@@ -20,6 +20,7 @@ const wb = openWorkbook(made);
 const rows = wb.sheet('Bank rows')!;
 const planning = wb.sheet('Planning')!;
 const years = wb.sheet('Years')!;
+const details = wb.sheet('Breakdowns')!;
 
 const find = (tab: Grid, is: (row: number, col: number, v: unknown) => boolean) => [...tab.cells()].find(([r, c, x]) => is(r, c, x.v))!;
 const columnOf = (tab: Grid, name: string) => find(tab, (r, _, v) => r === 2 && v === name)[1];
@@ -27,7 +28,7 @@ const rowOf = (tab: Grid, label: string) => find(tab, (_, c, v) => c === 1 && v 
 const monthRow = (month: string) => find(planning, (r, c, v) => c === 1 && r > 2 && fromSerial(Number(v)).startsWith(month))[0];
 
 /** What a formula comes to from what is in the other cells, as another program would work it out. */
-function workOut(formula: string, tab: Grid, file: Workbook): number {
+function workOut(formula: string, tab: Grid, file: Workbook): number | undefined {
   const cells = (ref: string): number[] => {
     const [, other, c1, r1, c2 = c1, r2 = r1] = ref.replace(/\$/g, '').match(/^(?:(\w+)!)?([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/)!;
     const grid = other ? file.sheet(other)! : tab;
@@ -38,8 +39,7 @@ function workOut(formula: string, tab: Grid, file: Workbook): number {
     return out;
   };
   const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
-  // Dividing by nothing is the only thing that can go wrong in these.
-  const a = readLinear(formula.replace(/^IFERROR\((.*),""\)$/, '$1'), (text) => {
+  const part: ReadPart = (text) => {
     const ifs = text.match(/^SUMIFS\('Bank rows'!\$H:\$H,'Bank rows'!\$I:\$I,(?:"=(.*?)"|(?:(\w+)!)?([A-Z]+)\$2)((?:,'Bank rows'!\$[A-Z]:\$[A-Z],(?:"[<>]=?"&)?\$[A-Z]\d+)+)\)/);
     if (ifs) {
       const name = (ifs[3] ? (ifs[2] ? file.sheet(ifs[2])! : tab).text(2, colNumber(ifs[3])) : ifs[1].replace(/~/g, '')).toLowerCase();
@@ -48,14 +48,15 @@ function workOut(formula: string, tab: Grid, file: Workbook): number {
       const fits = (r: number) => rules.every(({ col, is, to }) => (is === '=' ? list.number(r, col) === to : is === '>' ? list.number(r, col)! > to : list.number(r, col)! <= to));
       let n = 0;
       for (let r = 2; r <= list.lastRow; r++) if (list.text(r, 9).toLowerCase() === name && fits(r)) n += list.number(r, 8)!;
-      return { length: ifs[0].length, is: constant(n) };
+      return { length: ifs[0].length, is: number(n) };
     }
     const fn = text.match(/^(SUM|AVERAGE)\(([^)]*)\)/);
-    if (fn) return { length: fn[0].length, is: constant(sum(cells(fn[2])) / (fn[1] === 'SUM' ? 1 : cells(fn[2]).length || 1)) };
-    const one = text.match(/^(?:\w+!)?\$?[A-Z]+\$?\d+/);
-    return one && { length: one[0].length, is: constant(sum(cells(one[0]))) };
-  });
-  return a!.plus;
+    if (fn) return { length: fn[0].length, is: number(sum(cells(fn[2])) / (fn[1] === 'SUM' ? 1 : cells(fn[2]).length || 1)) };
+    const one = text.match(/^(?:\w+!)?\$?[A-Z]+\$?\d+/)?.[0];
+    return one ? { length: one.length, is: cells(one).length ? number(cells(one)[0]) : { is: 'cell', of: null, back: 0 } } : null;
+  };
+  // Dividing by nothing is the only thing that can go wrong in these.
+  return work(parse(formula.replace(/^IFERROR\((.*),""\)$/, '$1'), part)!, () => undefined);
 }
 
 /** Works every formula out again, and gives back how many there are. */
@@ -66,15 +67,15 @@ function check(file: Workbook): number {
     for (const [r, c, x] of tab.cells()) {
       if (!x.f) continue;
       formulas++;
-      expect([name, r, c, workOut(x.f, tab, file)]).toEqual([name, r, c, expect.closeTo(x.v as number, 5)]);
+      expect([name, r, c, workOut(x.f, tab, file)]).toEqual([name, r, c, typeof x.v === 'number' ? expect.closeTo(x.v, 5) : undefined]);
     }
   }
   return formulas;
 }
 
 describe('the spreadsheet copy', () => {
-  it('has tabs for the planning table, the years, the holdings and the rows', () => {
-    expect(wb.names).toEqual(['Planning', 'Years', 'Holdings', 'Returns', 'Bank rows', 'About this copy']);
+  it('has tabs for the planning table, the years, what is behind the figures, the holdings and the rows', () => {
+    expect(wb.names).toEqual(['Planning', 'Years', 'Breakdowns', 'Holdings', 'Returns', 'Bank rows', 'About this copy']);
     expect(wb.sheet('About this copy')!.text(1, 1)).toBe('A copy of everything in your Finance Tool, made on 1 December 2026.');
   });
 
@@ -128,7 +129,7 @@ describe('the spreadsheet copy', () => {
     const at = (month: string, name: string) => [monthRow(month), columnOf(planning, name)] as const;
     expect(planning.formula(...at('2026-06', 'Fuel'))).toMatch(/^SUMIFS\(/);
     expect([planning.formula(...at('2026-05', 'Fuel')), planning.number(...at('2026-05', 'Fuel'))]).toEqual(['', 12.5]);
-    expect(planning.formula(...at('2026-06', 'Groceries'))).toMatch(/\)-40$/);
+    expect(planning.formula(...at('2026-06', 'Groceries'))).toMatch(new RegExp(`\\)-Breakdowns!${colLetters(columnOf(details, 'Cat food'))}${monthRow('2026-06')}$`));
     expect(planning.formula(...at('2026-06', 'Salary'))).toMatch(/^-SUMIFS\(/);
   });
 
@@ -201,6 +202,52 @@ describe('the spreadsheet copy', () => {
     const empty = open(emptyBook());
     expect(empty.sheet('Bank rows')!.lastRow).toBe(1);
     expect(empty.names).toEqual(['Planning', 'Years', 'Bank rows', 'About this copy']);
+  });
+});
+
+describe('what is behind the figures', () => {
+  const f = figuresOf(book);
+  const at = (name: string, month: string) => [monthRow(month), columnOf(details, name)] as const;
+  const letter = (name: string) => colLetters(columnOf(details, name));
+
+  it('is on a tab of its own, in the same rows as the planning table', () => {
+    expect([...details.cells()].filter(([r, , x]) => r === 1 && x.v).map(([, , x]) => x.v)).toEqual(['Salary', 'Power', 'Groceries', 'Fuel', 'Pets']);
+    expect(Array.from({ length: 5 }, (_, i) => details.text(2, i + 2))).toEqual(['In Planning', 'Raise', 'In Planning', 'Days', 'Price a unit']);
+    for (const m of ['2025-10', '2026-11', '2028-12']) expect([m, details.number(monthRow(m), 1)]).toEqual([m, planning.number(monthRow(m), 1)]);
+    const head = find(details, (r, _, v) => r === 1 && v === 'Power')[1];
+    expect([details.formula(monthRow('2026-05'), head), details.number(monthRow('2026-05'), head)]).toEqual([`Planning!${colLetters(columnOf(planning, 'Power'))}${monthRow('2026-05')}`, f.at('2026-05', 'power')]);
+    expect([0, 1, 2].map((i) => details.folds.get(head + i) ?? 0)).toEqual([0, 1, 1]);
+  });
+
+  it('has the numbers that were typed in, and formulas for the others', () => {
+    const row = monthRow('2026-06');
+    expect([details.formula(...at('Meter', '2026-06')), details.number(...at('Meter', '2026-06'))]).toEqual(['', f.at('2026-06', '# meter')]);
+    expect(details.formula(...at('Units', '2026-06'))).toBe(`${letter('Meter')}${row}-${letter('Meter')}${row - 1}`);
+    expect(details.formula(...at('Price a litre', '2026-06'))).toBe(`IF(${letter('Litres')}${row}>0,Planning!${colLetters(columnOf(planning, 'Fuel'))}${row}/${letter('Litres')}${row},"")`);
+    expect(details.text(...at('Read by', '2026-06'))).toBe('Them');
+    // Nothing yet is no 0.
+    expect([details.formula(...at('Price a litre', '2027-06')), details.value(...at('Price a litre', '2027-06'))]).toEqual([expect.stringMatching(/^IF\(/), '']);
+  });
+
+  it('writes each of them the way that you see it in the tool', () => {
+    expect(['Price a unit', 'Price a day', 'Meter', 'Litres', 'Raise'].map((name) => details.format(...at(name, '2026-04')))).toEqual(['"$"#,##0.0000', '"$"#,##0.00', '#,##0', '#,##0.0', '0.0%']);
+  });
+
+  it('is what the forecasts look at', () => {
+    expect(planning.formula(monthRow('2028-02'), columnOf(planning, 'Power'))).toBe(`Breakdowns!${letter('Bill')}${monthRow('2028-02')}`);
+    const salary = colLetters(columnOf(planning, 'Salary'));
+    const above = `${salary}${monthRow('2028-04') - 1}`;
+    expect(planning.formula(monthRow('2028-04'), columnOf(planning, 'Salary'))).toBe(`${above}+${above}*Breakdowns!${letter('Raise')}${monthRow('2028-04')}`);
+  });
+
+  it('can look at what everything is worth, and at the year before', () => {
+    const b = enter(book, [{ when: '2027-03', key: 'loan interest', entry: 'if([$ house loan] last month < 0, 12 months of [loan]/24, average 3)' }]);
+    const file = open(b);
+    const tab = file.sheet('Planning')!;
+    const [row, column] = [monthRow('2027-03'), columnOf(tab, 'Loan interest')];
+    const [own, loan] = [colLetters(column), colLetters(columnOf(tab, 'Loan'))];
+    // The tab with the holdings has one more row at the top, so that this is the month before.
+    expect(tab.formula(row, column)).toMatch(new RegExp(`^IF\\(Holdings![A-Z]+${row}<0,SUM\\(${loan}${row - 11}:${loan}${row}\\)/24,AVERAGE\\(${own}${row - 3}:${own}${row - 1}\\)\\)$`));
   });
 });
 

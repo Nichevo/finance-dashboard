@@ -3,15 +3,16 @@ import type { Book, ByMonth } from './book';
 import { addMonths, monthOf } from './dates';
 import type { Entry } from './entry';
 import type { Holding, Worths } from './holdings';
+import { isHolding } from './holdingValues';
 import type { Clash } from './planEdit';
 import type { Hidden, Why } from './planHide';
 import { catKey, squash, toAmount } from './text';
 import { sameWorth } from './worthEntry';
 
+export { isHolding } from './holdingValues';
+
 /** The row with how much each of them is expected to grow in a year. In `changed` it stands where others have a month. */
 export const GROWTH = 'growth';
-
-export const isHolding = (key: string) => key.startsWith('$ ');
 
 export interface WorthCell {
   /** A month, or GROWTH. */
@@ -195,7 +196,7 @@ export function keepHoldings(fresh: Book, mine: Book): { book: Book; clashes: Cl
         book = { ...book, changed: put(book.changed, when, key, { was: google }) };
       } else if (listOf(when, key) === 'worth' || fresh.worth[when]?.[key] === undefined) {
         // What you expected of a month has done its work once the sheet has what it came to.
-        clashes.push({ when, name: own.get(key)!.name, mine: entry, google });
+        clashes.push({ when, key, name: own.get(key)!.name, mine: entry, google });
       }
     }
   }

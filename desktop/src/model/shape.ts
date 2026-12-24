@@ -5,11 +5,13 @@
  * sheet's, and does the same to every fresh copy of the sheet, until the sheet has it too. Names are translated:
  * what was renamed here goes to Google, and comes from it, under the name that it has there.
  */
-import type { Book, ByMonth, PlanColumn } from './book';
+import type { Book, ByMonth, Detail, PlanColumn } from './book';
+import { addMonths } from './dates';
+import { looksAtKey, withOtherKey, worth, type Entry } from './entry';
 import { figuresOf, withForecasts } from './figures';
 import type { GoogleCopy } from './googleCopy';
 import { withPlanKey } from './holdings';
-import { columnKey, headsOf, moneyIn, overallTotals, typesOf } from './planColumns';
+import { columnKey, headsOf, mainOf, moneyIn, overallTotals, typesOf } from './planColumns';
 import { catKey, squash } from './text';
 
 /** What can be done to the plan. */
@@ -23,7 +25,11 @@ export type Change =
   | { do: 'move'; key: string; under?: string; after?: string }
   /** Whether a total counts it by itself. */
   | { do: 'count'; key: string; in: string; counts: boolean }
-  | { do: 'remove'; key: string };
+  | { do: 'remove'; key: string }
+  /** A new column that only says more about the one that it is under. */
+  | { do: 'addDetail'; key: string; name: string; under: string; after?: string; holds: 'typed' | 'words'; detail: Detail }
+  /** How the figures of such a column are written, and what a year of it comes to. */
+  | { do: 'setDetail'; key: string; detail: Detail };
 
 interface Parts {
   adds: string[];
@@ -42,6 +48,8 @@ export interface Shape {
   under: Record<string, { is: string; was: string }>;
   /** Totals that add up something else than in the sheet. */
   totals: Record<string, { is: Parts; was: Parts }>;
+  /** What you chose for a column that says more about another one, where the tool makes something else of the sheet. */
+  details?: Record<string, Detail>;
   /** Every column, from left to right. */
   order: string[];
 }
@@ -79,7 +87,7 @@ export function familyOf(plan: Plan, key: string): Set<string> {
   // A part always stands somewhere behind its total, but not always right behind it.
   for (let n = 0; n < family.size; ) {
     n = family.size;
-    for (const c of plan) if (c.under && family.has(c.under)) family.add(c.key);
+    for (const c of mainOf(plan)) if (c.under && family.has(c.under)) family.add(c.key);
   }
   return family;
 }
@@ -98,7 +106,7 @@ function placeFor(plan: Plan, under: string | undefined, after: string | undefin
 /** How an overall total counts most columns of this kind that are in no group, and most groups. */
 function usualCount(plan: Plan, total: PlanColumn, income: boolean): number {
   const [heads, incomes] = [headsOf(plan), moneyIn(plan)];
-  const alike = plan.filter((c) => !c.under && c.holds !== 'words' && (c.holds !== 'total' || heads.has(c.key)) && incomes.has(c.key) === income);
+  const alike = mainOf(plan).filter((c) => !c.under && c.holds !== 'words' && (c.holds !== 'total' || heads.has(c.key)) && incomes.has(c.key) === income);
   const votes = new Map<number, number>();
   for (const c of alike) {
     const n = Math.sign(countOf(plan, total, c.key));
@@ -212,6 +220,31 @@ function withName(plan: Plan, was: string, key: string, name: string): Plan {
   }));
 }
 
+const sameDetail = (a: Detail | undefined, b: Detail | undefined) => a?.year === b?.year && a?.sign === b?.sign && a?.digits === b?.digits;
+
+/** The columns that say more about others, `main` being the rest of the plan. Each stands somewhere behind the others of its own. */
+function withDetails(details: Plan, main: Plan, s: Change): Plan {
+  const c = details.find((x) => x.key === s.key);
+  const put = (mine: PlanColumn, after: string | undefined): Plan => {
+    const rest = details.filter((x) => x.key !== mine.key);
+    const beside = rest.findIndex((x) => x.key === after && x.under === mine.under) + 1;
+    const first = rest.findIndex((x) => x.under === mine.under);
+    const at = beside || (first < 0 ? rest.length : first);
+    return [...rest.slice(0, at), mine, ...rest.slice(at)];
+  };
+  const canHave = (key: string | undefined) => main.some((x) => x.key === key && x.holds !== 'words');
+  if (s.do === 'addDetail') {
+    const { key, name, under, holds, detail } = s;
+    return c || !canHave(under) ? details : put({ key, name, income: false, holds, under, detail }, s.after);
+  }
+  if (!c) return details;
+  if (s.do === 'setDetail') return sameDetail(c.detail, s.detail) ? details : details.map((x) => (x === c ? { ...c, detail: s.detail } : x));
+  if (s.do === 'remove') return details.filter((x) => x !== c);
+  if (s.do !== 'move' || !canHave(s.under)) return details;
+  const next = put({ ...c, under: s.under }, s.after);
+  return c.under === s.under && next.every((x, i) => x.key === details[i].key) ? details : next;
+}
+
 /** The same lists with another key for one column. */
 function rekeyed<T>(list: ByMonth<T>, was: string, key: string | null): ByMonth<T> {
   const out: ByMonth<T> = {};
@@ -226,11 +259,44 @@ function rekeyed<T>(list: ByMonth<T>, was: string, key: string | null): ByMonth<
   return out;
 }
 
+/** A list with something else for some of its cells. */
+function mapped<T>(list: ByMonth<T>, how: (v: T, when: string, key: string) => T): ByMonth<T> {
+  const out: ByMonth<T> = {};
+  for (const [when, cells] of Object.entries(list)) {
+    const some = Object.entries(cells).flatMap(([key, v]): [string, T][] => {
+      const next = how(v, when, key);
+      return next === v ? [] : [[key, next]];
+    });
+    out[when] = some.length ? { ...cells, ...Object.fromEntries(some) } : cells;
+  }
+  return out;
+}
+
+type Formulas = Pick<Book, 'entered' | 'extra' | 'changed'>;
+
+/** Everything that can look at other columns, with something else in place of some of it. */
+function withFormulas<B extends Formulas>(b: B, how: (e: Entry, when: string, key: string) => Entry): B {
+  return {
+    ...b, entered: mapped(b.entered, how), extra: mapped(b.extra, how),
+    changed: mapped(b.changed, (c, when, key) => (c.was === null || how(c.was, when, key) === c.was ? c : { ...c, was: how(c.was, when, key) })),
+  };
+}
+
 const LISTS = ['forecast', 'extra', 'typed', 'entered', 'words', 'changed'] as const;
 
-/** Everything that the book has for a column, under its new key. Null forgets it. */
-function rekeyLists(book: Book, was: string, key: string | null): Book {
-  const b: Book = { ...book, ...Object.fromEntries(LISTS.map((l) => [l, rekeyed(book[l] as ByMonth<unknown>, was, key)])) };
+/**
+ * Everything that the book has for a column, under its new key. Null forgets it, and then what looks at it keeps the
+ * figures that it had in the book from before.
+ */
+function rekeyLists(book: Book, was: string, key: string | null, before = book): Book {
+  let b: Book = { ...book, ...Object.fromEntries(LISTS.map((l) => [l, rekeyed(book[l] as ByMonth<unknown>, was, key)])) };
+  let f: ReturnType<typeof figuresOf> | undefined;
+  const asItIs = (e: Entry, when: string, own: string) => {
+    f ??= figuresOf(before);
+    const n = worth(e, (back, of) => f!.at(addMonths(when, -back), of ?? own));
+    return Number.isFinite(n) ? n : 0;
+  };
+  b = withFormulas(b, (e, when, own) => (key !== null ? withOtherKey(e, was, key) : looksAtKey(e, was) ? asItIs(e, when, own) : e));
   if (b.show?.[was] !== undefined) b.show = rekeyed({ show: b.show }, was, key).show;
   if (b.measures) b.measures = b.measures.flatMap((m) => (m.of !== was ? m : key === null ? [] : { ...m, of: key }));
   // What was paid into a holding from a category that is gone stays paid.
@@ -244,8 +310,7 @@ const isCategory = (plan: Plan, key: string) => !plan.find((c) => c.key === key)
 /** A row, or a rule for a memo, with the new name of its category. */
 const renamer = (was: string, name: string) => <T extends { category?: string }>(x: T): T => (x.category && catKey(x.category) === was ? { ...x, category: name } : x);
 
-/** The plan with this change, or the very same one when that is no change. */
-export const planWith = (plan: Plan, s: Change): Plan => {
+function mainWith(plan: Plan, s: Change): Plan {
   switch (s.do) {
     case 'add':
       return add(plan, s);
@@ -255,17 +320,31 @@ export const planWith = (plan: Plan, s: Change): Plan => {
       return count(plan, s.key, s.in, s.counts);
     case 'remove':
       return remove(plan, s.key);
-    case 'rename':
-      return rename(plan, s.key, isCategory(plan, s.key) ? catKey(s.name) : s.key, s.name);
+    default:
+      return plan;
   }
-};
+}
+
+/** The plan with this change, or the very same one when that is no change. */
+export function planWith(plan: Plan, s: Change): Plan {
+  if (s.do === 'rename') return rename(plan, s.key, isCategory(plan, s.key) ? catKey(s.name) : s.key, s.name);
+  const [main, details] = [mainOf(plan), plan.filter((c) => c.detail)];
+  if (s.do === 'addDetail' || details.some((c) => c.key === s.key)) {
+    const next = withDetails(details, main, s);
+    return next === details ? plan : [...main, ...next];
+  }
+  const next = mainWith(main, s);
+  if (next === main) return plan;
+  // What says more about a column that goes, goes with it.
+  return [...next, ...details.filter((d) => !d.under || next.some((c) => c.key === d.under) || !main.some((c) => c.key === d.under))];
+}
 
 /** What is in a group stays when the group goes, in the place where it was. */
 function emptied(plan: Plan, key: string): Change[] {
   const c = plan.find((x) => x.key === key);
   if (!c || !headsOf(plan).has(key)) return [];
   let after = key;
-  return plan.filter((x) => x.under === key && x.holds !== 'words').map((x): Change => {
+  return mainOf(plan).filter((x) => x.under === key && x.holds !== 'words').map((x): Change => {
     const s: Change = { do: 'move', key: x.key, ...(c.under ? { under: c.under } : {}), after };
     after = x.key;
     return s;
@@ -280,7 +359,7 @@ export function shape(book: Book, changes: Change[]): Book {
     const isNew = s.do === 'rename' && isCategory(b.plan, s.key) && catKey(s.name) !== s.key;
     if (plan === b.plan && !isNew) continue;
     let next: Book = { ...b, plan };
-    for (const c of b.plan) if (s.do === 'remove' && !plan.some((x) => x.key === c.key)) next = rekeyLists(next, c.key, null);
+    for (const c of b.plan) if (s.do === 'remove' && !plan.some((x) => x.key === c.key)) next = rekeyLists(next, c.key, null, b);
     if (s.do === 'rename') {
       const key = isCategory(b.plan, s.key) ? catKey(s.name) : s.key;
       if (isNew) next = renamed(next, s.key, key, s.name);
@@ -317,10 +396,12 @@ function differences(had: Shape, before: Plan, after: Plan): Shape {
   const mine = new Set(had.added.map((c) => c.key));
   const under = Object.fromEntries(Object.entries(had.under).filter(([k]) => is.has(k)));
   const totals = Object.fromEntries(Object.entries(had.totals).filter(([k]) => is.has(k)));
+  const details = Object.fromEntries(Object.entries(had.details ?? {}).filter(([k]) => is.has(k)));
   for (const c of after) {
     const old = was.get(c.key);
     if (!old || mine.has(c.key)) continue;
     if (old.under !== c.under) under[c.key] = { is: c.under ?? '', was: under[c.key]?.was ?? old.under ?? '' };
+    if (c.detail && !sameDetail(c.detail, old.detail)) details[c.key] = c.detail;
     if (c.holds === 'total' && !sameParts(partsIn(old), partsIn(c))) totals[c.key] = { is: partsIn(c), was: totals[c.key]?.was ?? partsIn(old) };
   }
   return {
@@ -329,6 +410,7 @@ function differences(had: Shape, before: Plan, after: Plan): Shape {
     removed: [...had.removed, ...before.filter((c) => !is.has(c.key) && !mine.has(c.key)).map((c) => asInSheet(c, had))],
     under: Object.fromEntries(Object.entries(under).filter(([, u]) => u.is !== u.was)),
     totals: Object.fromEntries(Object.entries(totals).filter(([, t]) => !sameParts(t.is, t.was))),
+    ...(Object.keys(details).length ? { details } : {}),
     order: after.map((c) => c.key),
   };
 }
@@ -345,13 +427,14 @@ function afterRename(had: Shape, was: string, key: string, name: string, its: st
     names: [...had.names.filter((n) => n !== earlier), ...(mine || there.name === name ? [] : [{ key, name, was: there }])],
     under: otherKey(Object.fromEntries(Object.entries(had.under).map(([k, u]) => [k, { is: other(u.is), was: other(u.was) }])), was, key),
     totals: Object.fromEntries(Object.entries(had.totals).map(([k, t]) => [k, { is: parts(t.is), was: parts(t.was) }])),
+    ...(had.details ? { details: had.details } : {}),
     order: had.order.map(other),
   };
 }
 
 /** Whether nothing is different any more. */
 const isNone = (s: Shape, plan: Plan) =>
-  !s.added.length && !s.removed.length && !s.names.length && !Object.keys(s.under).length && !Object.keys(s.totals).length && s.order.every((k, i) => k === plan[i]?.key);
+  !s.added.length && !s.removed.length && !s.names.length && !Object.keys(s.under).length && !Object.keys(s.totals).length && !s.details && s.order.every((k, i) => k === plan[i]?.key);
 
 /**
  * Does the same to a book that was just read from the sheet. Where the sheet was changed in the same place since, it
@@ -387,7 +470,10 @@ export function reshape(fresh: Book, s: Shape | undefined): Book {
     // The head of a group only counts what is in it.
     const keys = [...new Set([...(adds ?? []), ...(takes ?? []), ...(own ? [...own.is.adds, ...own.is.takes] : [])])].filter((k) => has.has(k) && (!wereHeads.has(c.key) || groups.get(k) === c.key));
     const [plus, minus] = [keys.filter((k) => at(k) > 0), keys.filter((k) => at(k) < 0)];
-    return { ...rest, ...(c.holds === 'total' ? { adds: plus, ...(minus.length ? { takes: minus } : {}) } : {}), ...(under ? { under } : {}) };
+    return {
+      ...rest, ...(c.holds === 'total' ? { adds: plus, ...(minus.length ? { takes: minus } : {}) } : {}), ...(under ? { under } : {}),
+      ...(c.detail ? { detail: s.details?.[c.key] ?? c.detail } : {}),
+    };
   });
 
   // New columns of the sheet go behind the one that they are next to there.
@@ -397,9 +483,10 @@ export function reshape(fresh: Book, s: Shape | undefined): Book {
     const beside = i ? order.indexOf(plan[i - 1].key) : -1;
     order.splice(Math.max(beside, order.indexOf(c.under ?? '')) + 1, 0, c.key);
   });
-  const sorted = plan.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  // The ones that say more about others are a list of their own behind the rest.
+  const sorted = plan.sort((a, b) => Number(!!a.detail) - Number(!!b.detail) || order.indexOf(a.key) - order.indexOf(b.key));
   let b: Book = { ...plain, plan: sorted };
-  for (const k of gone) b = rekeyLists(b, k, null);
+  for (const k of gone) b = rekeyLists(b, k, null, fresh);
   const left = differences({ ...NONE, names: s.names }, fresh.plan, sorted);
   return { ...b, typed: ownTotals(fresh, b), ...(isNone(left, fresh.plan) ? {} : { shape: left }) };
 }
@@ -441,11 +528,12 @@ export function withOurNames(copy: GoogleCopy, s: Shape | undefined): { copy: Go
     // When the sheet has columns for both names, they are two things there.
     const both = key !== was.key && planning.plan.some((x) => x.key === key);
     if (column ? both || column.name === name : !inRows) return false;
-    const lists = Object.fromEntries((['forecast', 'extra', 'typed', 'entered', 'words'] as const).map((l) => [l, rekeyed(planning[l] as ByMonth<unknown>, was.key, key)]));
+    const lists = Object.fromEntries((['forecast', 'extra', 'typed', 'entered', 'words'] as const).map((l) => [l, rekeyed(planning[l] as ByMonth<unknown>, was.key, key)])) as Pick<typeof planning, 'forecast' | 'extra' | 'typed' | 'entered' | 'words'>;
+    const asOurs = (e: Entry) => withOtherKey(e, was.key, key);
     c = {
       ...c, ...(column?.holds ? {} : { rows: c.rows.map(renamer(was.key, name)), memoRules: c.memoRules.map(renamer(was.key, name)) }),
       planning: {
-        ...planning, ...lists, plan: rename(planning.plan, was.key, key, name),
+        ...planning, ...lists, entered: mapped(lists.entered, asOurs), extra: mapped(lists.extra, asOurs), plan: rename(planning.plan, was.key, key, name),
         ...(planning.place ? { place: { ...planning.place, columns: otherKey(planning.place.columns, was.key, key) } } : {}),
         ...(planning.holdings ? { holdings: { ...planning.holdings, holdings: withPlanKey(planning.holdings.holdings, was.key, key) } } : {}),
         figures: planning.figures.map((f) => (f.key === was.key ? { ...f, key, name } : f)),
@@ -469,8 +557,9 @@ export const keyAfter = (plan: Plan, key: string, name: string) => (isCategory(p
 
 /** The column with notes that stands beside it. */
 export function notesOf(plan: Plan, key: string): PlanColumn | undefined {
-  const i = plan.findIndex((c) => c.key === key);
-  return i >= 0 && plan[i + 1]?.holds === 'words' && plan[i + 1].under === plan[i].under ? plan[i + 1] : undefined;
+  const i = plan.findIndex((c) => c.key === key && !c.detail);
+  const next = plan[i + 1];
+  return i >= 0 && next?.holds === 'words' && !next.detail && next.under === plan[i].under ? next : undefined;
 }
 
 export interface Place {
@@ -504,15 +593,23 @@ export function countedIn(plan: Plan, key: string | null, income: boolean, under
 export function nameProblem(book: Book, name: string, key?: string): string | null {
   const n = catKey(name);
   if (!n) return 'Give it a name.';
-  const other = book.plan.find((c) => catKey(c.name) === n && c.key !== key);
+  const other = mainOf(book.plan).find((c) => catKey(c.name) === n && c.key !== key);
   if (other) return `There already is ${other.holds === 'total' ? 'a group or total' : 'a category'} called ${other.name}.`;
   // Without a column it can still be in use, and two categories can't become one.
   return key && isCategory(book.plan, key) && n !== key && book.rows.some((r) => r.category && catKey(r.category) === n) ? `${squash(name)} is another category already.` : null;
 }
 
+/** Why a column that says more about another one can't be called this. Null when it can. */
+export function detailProblem(plan: Plan, name: string, under: string, key?: string): string | null {
+  if (!catKey(name)) return 'Give it a name.';
+  if (/[[\]]/.test(name)) return 'A name can’t have [ or ] in it, because those stand around names in formulas.';
+  const other = plan.find((c) => c.detail && c.under === under && c.key !== key && catKey(c.name) === catKey(name));
+  return other ? `There already is a column called ${other.name} there.` : null;
+}
+
 /** A key that no column has yet. */
-export function keyFor(plan: Plan, name: string, is: (Change & { do: 'add' })['is']): string {
-  const base = columnKey(name, is === 'group' || is === 'type' ? 'total' : is === 'words' ? 'words' : undefined);
+export function keyFor(plan: Plan, name: string, is: (Change & { do: 'add' })['is'] | 'detail'): string {
+  const base = columnKey(name, is === 'group' || is === 'type' ? 'total' : is === 'words' ? 'words' : is === 'detail' ? 'typed' : undefined);
   let key = base;
   for (let n = 2; is !== 'category' && plan.some((c) => c.key === key); n++) key = `${base} ${n}`;
   return key;

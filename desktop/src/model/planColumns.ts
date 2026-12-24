@@ -5,6 +5,15 @@ import { catKey } from './text';
 /** What a column is known by. Bank rows know theirs by its name alone, so the others have a sign in front of it. */
 export const columnKey = (name: string, holds?: PlanColumn['holds']) => `${holds === 'total' ? '= ' : holds ? '# ' : ''}${catKey(name)}`;
 
+/** The plan itself, without the columns that only say more about others. */
+export const mainOf = (plan: PlanColumn[]) => plan.filter((c) => !c.detail);
+
+/** Its name where the columns of several tables are together: "Units (Power)" for one that says more about Power. */
+export function fullName(plan: PlanColumn[], c: PlanColumn): string {
+  const main = c.detail && plan.find((x) => x.key === c.under);
+  return main ? `${c.name} (${main.name})` : c.name;
+}
+
 /** A total in front of its own parts, and not one over several groups, such as what is left over. */
 export function headsOf(plan: PlanColumn[]): Set<string> {
   const under = new Map(plan.map((c) => [c.key, c.under]));
@@ -67,7 +76,7 @@ export function withOverallTotals(plan: PlanColumn[]): PlanColumn[] {
   if (!plan.length || overallTotals(plan).length) return plan;
   // A group counts once, by its total.
   const heads = headsOf(plan);
-  const top = plan.filter((c) => c.holds !== 'words' && !heads.has(c.under ?? ''));
+  const top = mainOf(plan).filter((c) => c.holds !== 'words' && !heads.has(c.under ?? ''));
   const keys = (income: boolean) => top.filter((c) => c.income === income).map((c) => c.key);
   const own = (name: string, adds: string[], takes?: string[]): PlanColumn => ({ key: columnKey(name, 'total'), name, income: false, holds: 'total', adds, ...(takes ? { takes } : {}) });
   return [...plan, own('Left over', keys(true), keys(false)), own('All income', keys(true)), own('All spending', keys(false))];

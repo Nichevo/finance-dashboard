@@ -3,16 +3,16 @@ import type { FileInfo } from '../files/computer';
 import type { Book } from '../model/book';
 import type { Difference } from '../model/compare';
 import { dayLabel, monthLabel } from '../model/dates';
-import { writeEntry } from '../model/entry';
 import { readyForGoogle, roomAt, waiting } from '../model/googleSync';
-import { GROWTH, writeGrowth } from '../model/holdingEdit';
 import { holdingsForGoogle } from '../model/holdingsToGoogle';
+import { namesOf } from '../model/names';
 import type { Clash } from '../model/planEdit';
 import { planForGoogle, planNews } from '../model/planToGoogle';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { colLetters } from '../model/xlsx';
 import { categoryLabel } from './categories';
-import { money, plural, when } from './format';
+import { apart, inDigits, plural, when } from './format';
+import { typedAs } from './formulaWords';
 import { HoldingChanges } from './HoldingsToGoogle';
 import { Mark } from './parts';
 import { span } from './Paste';
@@ -115,7 +115,11 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
   );
 }
 
-const written = ({ when }: Clash, e: Clash['mine']) => (when === GROWTH && typeof e === 'number' ? writeGrowth(e) : writeEntry(e)) || 'nothing';
+/** A figure in Google, and the tool's own. */
+function both(d: Difference): [string, string] {
+  const how = d.detail ?? { sign: '$', digits: 2 };
+  return d.google === null ? ['Empty', inDigits(d.tool, how)] : apart(d.google, d.tool, how);
+}
 
 function whyDifferent(d: Difference): string {
   if (d.google === null) return 'The cell is empty. Copy the formula from the month above it down.';
@@ -125,12 +129,14 @@ function whyDifferent(d: Difference): string {
   return 'Check the formula in that cell, and the rows behind it.';
 }
 
-function CheckResult({ check }: { check: SheetCheck }) {
+function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
   const { months, unread } = check.comparison;
   const all = months.reduce((n, m) => n + m.checked, 0).toLocaleString('en-NZ');
   const differences = months.flatMap((m) => m.differences);
   const off = differences.filter((d) => !d.follows);
   const after = differences.length - off.length;
+  const names = useMemo(() => namesOf(book), [book]);
+  const had = (c: Clash, e: Clash['mine']) => typedAs(book, names, c, e) || 'nothing';
   return (
     <div className="check">
       <p>
@@ -139,7 +145,9 @@ function CheckResult({ check }: { check: SheetCheck }) {
             {plural(off.length, 'figure')} of {all} {off.length === 1 ? 'is' : 'are'} different in Google.
           </Mark>
         ) : (
-          <Mark ok>All {all} figures are the same as in Google: every category, total and forecast, and what everything is worth.</Mark>
+          <Mark ok>
+            All {all} figures are the same as in Google: every category, total and forecast, {book.plan.some((c) => c.detail) && 'what is behind them, '}and what everything is worth.
+          </Mark>
         )}
       </p>
       {off.length > 0 && (
@@ -154,17 +162,20 @@ function CheckResult({ check }: { check: SheetCheck }) {
             </tr>
           </thead>
           <tbody>
-            {off.map((d) => (
-              <tr key={d.cell}>
-                <td>{monthLabel(d.month)}</td>
-                <td>
-                  {d.name} <small className="muted">cell {d.cell}</small>
-                </td>
-                <td className="number">{d.google === null ? 'Empty' : money(d.google)}</td>
-                <td className="number">{money(d.tool)}</td>
-                <td>{whyDifferent(d)}</td>
-              </tr>
-            ))}
+            {off.map((d) => {
+              const [google, tool] = both(d);
+              return (
+                <tr key={d.cell}>
+                  <td>{monthLabel(d.month)}</td>
+                  <td>
+                    {d.name} <small className="muted">cell {d.cell}</small>
+                  </td>
+                  <td className="number">{google}</td>
+                  <td className="number">{tool}</td>
+                  <td>{whyDifferent(d)}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       )}
@@ -172,7 +183,7 @@ function CheckResult({ check }: { check: SheetCheck }) {
       {unread.length > 0 && (
         <p>
           <Mark ok={false}>
-            The tool can’t follow the {unread.length === 1 ? 'formula' : 'formulas'} in {plural(unread.length, 'cell')}, so {unread.length === 1 ? 'that total wasn’t' : 'those totals weren’t'} compared: {unread.slice(0, 20).join(', ')}
+            The tool can’t follow the {unread.length === 1 ? 'formula' : 'formulas'} in {plural(unread.length, 'cell')}, so {unread.length === 1 ? 'that figure wasn’t' : 'those figures weren’t'} compared: {unread.slice(0, 20).join(', ')}
             {unread.length > 20 && ' and more'}.
           </Mark>
         </p>
@@ -185,11 +196,11 @@ function CheckResult({ check }: { check: SheetCheck }) {
       )}
       {check.clashes.length > 0 && (
         <>
-          <p>{plural(check.clashes.length, 'cell')} of Planning or Holdings {check.clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
+          <p>{plural(check.clashes.length, 'cell')} of Planning, Breakdowns or Holdings {check.clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
           <ul className="changes">
             {check.clashes.slice(0, 100).map((c) => (
-              <li key={`${c.when} ${c.name}`}>
-                {c.name}, {span(c.when)}: you had {written(c, c.mine)} here, and Google has <strong>{written(c, c.google)}</strong>
+              <li key={`${c.when} ${c.key}`}>
+                {c.name}, {span(c.when)}: you had {had(c, c.mine)} here, and Google has <strong>{had(c, c.google)}</strong>
               </li>
             ))}
           </ul>
@@ -282,7 +293,7 @@ export function Google({ state, session, toStatements }: { state: State; session
           </button>
           {busy && <span className="muted">{busy}</span>}
         </div>
-        {check && <CheckResult check={check} />}
+        {check && <CheckResult book={book} check={check} />}
       </section>
     </div>
   );

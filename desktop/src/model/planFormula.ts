@@ -31,45 +31,13 @@ export function bankTerms(f: string, tab: string, kindOf: (col: number) => Kind 
   });
 }
 
-/** Adds and subtracts numbers and cells. Null when the formula does anything else. */
-export function evaluate(formula: string, cell: (row: number, col: number) => number): number | null {
-  const parts = formula.replace(/\s/g, '').match(/\$?[A-Z]{1,3}\$?\d+|\d+\.?\d*(?:E[+-]?\d+)?|[-+()]|./gi) ?? [];
-  let i = 0;
-  const one = (): number | null => {
-    const p = parts[i++];
-    if (p === undefined) return null;
-    if (p === '-' || p === '+') {
-      const v = one();
-      return v === null ? null : p === '-' ? -v : v;
-    }
-    if (p === '(') {
-      const v = sum();
-      return parts[i++] === ')' ? v : null;
-    }
-    if (/^\d/.test(p)) return Number(p);
-    const m = p.match(/^\$?([A-Z]{1,3})\$?(\d+)$/i);
-    return m ? cell(Number(m[2]), colNumber(m[1].toUpperCase())) : null;
-  };
-  const sum = (): number | null => {
-    let v = one();
-    while (v !== null && (parts[i] === '+' || parts[i] === '-')) {
-      const op = parts[i++];
-      const next = one();
-      v = next === null ? null : op === '-' ? v - next : v + next;
-    }
-    return v;
-  };
-  const v = sum();
-  return i === parts.length ? v : null;
-}
-
-/** What a planning formula adds to its bank parts. Null when it does more with them than adding and subtracting. */
-export function besidesBank(formula: string, terms: { at: number; length: number }[], cell: (row: number, col: number) => number): number | null {
+/** A planning formula with "{0}", "{1}" and so on in place of its bank parts. */
+export function withoutBank(formula: string, terms: { at: number; length: number }[]): string {
   let rest = '';
   let from = 0;
-  for (const t of terms) {
-    rest += `${formula.slice(from, t.at)}0`;
+  terms.forEach((t, i) => {
+    rest += `${formula.slice(from, t.at)}{${i}}`;
     from = t.at + t.length;
-  }
-  return evaluate(rest + formula.slice(from), cell);
+  });
+  return rest + formula.slice(from);
 }
