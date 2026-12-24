@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { matches, NOT_COUNTED } from './categories';
+import { matches, NOT_COUNTED, type CategoryName } from './categories';
 import { catKey, squash } from '../model/text';
 
 interface Option {
@@ -12,7 +12,7 @@ interface Option {
 interface Props {
   /** Best guess first. Enter takes it while nothing is typed. */
   guesses: string[];
-  names: string[];
+  names: CategoryName[];
   label: string;
   placeholder?: string;
   autoFocus?: boolean;
@@ -21,18 +21,18 @@ interface Props {
   inputRef?: (el: HTMLInputElement | null) => void;
 }
 
-function optionsFor(typed: string, guesses: string[], names: string[]): { options: Option[]; onlyNew: boolean } {
-  const found = matches(typed, names).slice(0, 40);
+function optionsFor(typed: string, guesses: string[], names: CategoryName[]): { options: Option[]; onlyNew: boolean } {
+  const found = matches(typed, names).slice(0, 40).map(({ name, old }): Option => ({ value: name, label: name, ...(old ? { hint: `Last used ${old}` } : {}) }));
   const notCounted: Option = { value: '', label: NOT_COUNTED, hint: 'Left out of every total' };
   if (!squash(typed)) {
     const first = guesses.map((n): Option => (n ? { value: n, label: n, hint: 'Guess' } : { ...notCounted, hint: 'Guess' }));
-    const rest = found.filter((n) => !guesses.includes(n)).map((n): Option => ({ value: n, label: n }));
+    const rest = found.filter((o) => !guesses.includes(o.value));
     return { options: [...first, ...(guesses.includes('') ? [] : [notCounted]), ...rest], onlyNew: false };
   }
-  const options = found.map((n): Option => ({ value: n, label: n }));
+  const options = found;
   if (catKey(NOT_COUNTED).startsWith(catKey(typed))) options.push(notCounted);
   const onlyNew = options.length === 0;
-  if (!names.some((n) => catKey(n) === catKey(typed))) options.push({ value: squash(typed), label: `Add “${squash(typed)}”`, hint: 'New category' });
+  if (!names.some((n) => catKey(n.name) === catKey(typed))) options.push({ value: squash(typed), label: `Add “${squash(typed)}”`, hint: 'New category' });
   return { options, onlyNew };
 }
 

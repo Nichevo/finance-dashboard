@@ -3,9 +3,10 @@ import type { Book, PlanColumn } from '../model/book';
 import { monthLabel } from '../model/dates';
 import { describeEntry, type Entry } from '../model/entry';
 import type { Figures } from '../model/figures';
+import { monthsFor } from '../model/measures';
 import { entryAt } from '../model/planEdit';
 import { cellAt, type TableColumn, type TableRow } from '../model/planTable';
-import { dollars, money, plural } from './format';
+import { dollars, money, percent, plural } from './format';
 
 interface Props {
   book: Book;
@@ -25,6 +26,7 @@ interface Props {
   onDone: () => void;
   onAll: (e: Entry | null) => void;
   onRows: () => void;
+  /** Opens what the column itself can be changed in. */
   onColumn: () => void;
 }
 
@@ -41,6 +43,13 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
   const nameOf = (k: string) => book.plan.find((c) => c.key === k)?.name ?? k;
   const list = (keys: string[] = []) => keys.map(nameOf).join(', ');
   const says = (): string => {
+    if (column.measure) {
+      if (row.is === 'left') return '';
+      const { of, as, income, months } = column.measure;
+      const over = row.is === 'budget' ? 'the budgets for the year' : row.is === 'year' ? 'the year' : months === 1 ? 'the month' : `the ${months} months up to this one`;
+      if (row.is === 'month' && !monthsFor(column.measure, figures, row).length) return `There are fewer than ${months} months before this one`;
+      return as === 'average' ? `${nameOf(of)} a month, over ${over}` : `${nameOf(of)} as a part of ${nameOf(income ?? '')}, over ${over}`;
+    }
     if (row.is === 'year') return !over ? 'All forecasts' : over === months.length ? plural(months.length, 'month') : `${plural(over, 'month')} and ${plural(months.length - over, 'forecast')}`;
     if (row.is === 'left') return 'The budget less the total for the year';
     if (row.is === 'budget') return column.total ? (e === null ? 'What the budgets under it come to' : 'A budget for all of it together') : 'What you plan for the whole year';
@@ -65,10 +74,10 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
   return (
     <div className="card cell-bar">
       <span className="where">
-        <button className="link" onClick={onColumn} title="Change its name or its group">
+        <button className="link" onClick={onColumn} title="Change this column">
           <strong>{column.name}</strong> <span aria-hidden="true">✎</span>
         </button>
-        <small className="muted">{row.is === 'month' ? monthLabel(row.when) : row.is === 'budget' ? `Budget for ${row.when}` : row.is === 'left' ? `Budget left in ${row.when}` : row.when}</small>
+        <small className="muted">{row.is === 'month' ? `${monthLabel(row.when)}${ahead ? ', forecast' : ''}` : row.is === 'budget' ? `Budget for ${row.when}` : row.is === 'left' ? `Budget left in ${row.when}` : row.when}</small>
       </span>
       {text !== null && (
         <input
@@ -91,7 +100,7 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
         ) : (
           <>
             <span className="cut" title={says()}>
-              {v !== undefined && <strong className="amount">{money(v)}</strong>} <span className="muted">{says()}</span>
+              {v !== undefined && <strong className="amount">{column.measure?.as === 'share' ? percent(v) : money(v)}</strong>} <span className="muted">{says()}</span>
             </span>
             <small className="cut muted">
               {picked.length > 1 ? (

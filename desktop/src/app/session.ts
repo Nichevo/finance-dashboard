@@ -265,16 +265,20 @@ export class Session {
 
   // ---- the planning table ----
 
+  /** Changes the plan in one step, which Undo takes back as one. Nothing happens when `how` gives the same book back. */
+  plan(how: (book: Book) => Book, label: string, toast?: string) {
+    const next = how(this.state.book);
+    if (next !== this.state.book) this.change(next, label, toast);
+  }
+
   /** Types these into the planning table. */
   enter(cells: CellEntry[], label: string, toast?: string) {
-    const next = enter(this.state.book, cells);
-    if (next !== this.state.book) this.change(next, label, toast);
+    this.plan((b) => enter(b, cells), label, toast);
   }
 
   /** Changes the categories and groups that the planning table has. */
   shape(changes: Change[], label: string, toast?: string) {
-    const next = shape(this.state.book, changes);
-    if (next !== this.state.book) this.change(next, label, toast);
+    this.plan((b) => shape(b, changes), label, toast);
   }
 
   // ---- the Google sheet ----

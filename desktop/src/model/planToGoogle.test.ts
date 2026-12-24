@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { googleCopy, planCell } from '../sample/files';
-import { loadedBook } from '../sample/loaded';
+import { loadedBook, sheetCopy } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import type { Book } from './book';
+import { addMonths, fromSerial, monthOf, toSerial } from './dates';
 import { formulaFor } from './entry';
 import { figuresOf } from './figures';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { enter, type CellEntry } from './planEdit';
-import { planForGoogle, planNews } from './planToGoogle';
+import { isForGoogle, planForGoogle, planNews } from './planToGoogle';
+import { addYear } from './planYears';
 import { shape } from './shape';
 import { colNumber, openWorkbook, type Workbook } from './xlsx';
 
@@ -24,6 +26,17 @@ function paste(wb: Workbook, cell: string, text: string, result: (row: number, c
     if (t.startsWith('=')) grid.set(row, col, { f: t.slice(1), v: result(row, col) });
     else grid.set(row, col, { v: t !== '' && !Number.isNaN(Number(t)) ? Number(t) : t.replace(/^'/, '') });
   }));
+}
+
+/** Copies rows of the planning tab the way Google does, where formulas go along with the row that they are in. */
+function copyRows(wb: Workbook, [first, last]: [number, number], into: number, result: (row: number, col: number) => number | undefined) {
+  const grid = wb.sheet('Plan')!;
+  const by = into - first;
+  for (const [row, col, { v, f }] of [...grid.cells()]) {
+    if (row < first || row > last) continue;
+    if (f) grid.set(row + by, col, { f: f.replace(/(\$?[A-Z]{1,3})(\d+)/g, (_, c: string, r: string) => `${c}${Number(r) + by}`), v: result(row + by, col) });
+    else grid.set(row + by, col, { v: col === 1 ? toSerial(`${addMonths(monthOf(fromSerial(v as number)), 12)}-01`) : v });
+  }
 }
 
 /** The sheet after everything on offer was pasted into it, loaded again. */
@@ -87,6 +100,65 @@ describe('planning changes for the Google sheet', () => {
     expect(p).toMatchObject({ blocks: [], empty: [{ cell: planCell('Comment', '2027-02'), name: 'Comment', when: '2027-02' }], noRow: ['2028'] });
   });
 
+  it('say how a year that was added here gets into the sheet, and mark no cells of it', () => {
+    const b = enter(addYear(book), [{ when: '2028-12', key: 'fuel', entry: 90 }, { when: '2029-02', key: 'fuel', entry: 95 }, { when: '2029', key: 'fuel', entry: 1100 }]);
+    const p = planForGoogle(b)!;
+    const into = rows['2028-12'] + 1;
+    const may = (name: string) => ({ cell: planCell(name, '2029-05'), name, when: '2029-05' });
+    expect(p.newYear).toEqual({ year: '2029', from: '2029-01', to: '2029-12', copy: [rows['2028-01'], rows['2028-12']], into, insert: { rows: 10, above: into + 2 }, once: [may('One-off costs'), may('Comment')], then: [] });
+    expect([p.noRow, p.blocks.map((x) => x.cell)]).toEqual([['2029'], [planCell('Fuel', '2028-12')]]);
+    expect([isForGoogle(b, '2028-12', 'fuel'), isForGoogle(b, '2029-02', 'fuel'), isForGoogle(b, '2028-12', 'power')]).toEqual([true, false, false]);
+    // One year after the other, and only from rows with forecasts.
+    expect(planForGoogle(addYear(b))!.newYear).toMatchObject({ year: '2029', to: '2029-12', then: ['2030'] });
+    const { newYear } = planForGoogle(addYear(loadedBook(sheetCopy({ ahead: '2026-12' }))))!;
+    expect([newYear!.year, newYear!.copy]).toEqual(['2027', undefined]);
+  });
+
+  it('say what is under the last month before a year goes there, once they know', () => {
+    const under = (below?: number) => {
+      const b = addYear(book);
+      return planForGoogle({ ...b, google: { ...b.google!, plan: { ...b.google!.plan!, below } } })!.newYear!;
+    };
+    const into = rows['2028-12'] + 1;
+    // A master file from before years could be added doesn't have it.
+    expect(under()).toEqual({ year: '2029', from: '2029-01', to: '2029-12', unsure: true, into, once: [], then: [] });
+    expect([under(0).insert, under(into + 12).insert, under(into + 11).insert]).toEqual([undefined, undefined, { rows: 1, above: into + 11 }]);
+    expect(under(0).copy).toEqual([rows['2028-01'], rows['2028-12']]);
+  });
+
+  it('know a year that has a row for its first month in the sheet already', () => {
+    const b = addYear(loadedBook(sheetCopy({ spare: 1, room: 20 })));
+    expect(b.google!.plan!.rows['2029-01']).toBe(rows['2028-12'] + 1);
+    expect(planForGoogle(b)).toMatchObject({ blocks: [], noRow: [], newYear: { from: '2029-01', into: rows['2028-12'] + 1 } });
+    expect(planForGoogle(b)!.newYear!.insert).toBeUndefined();
+    expect(isForGoogle(b, '2029-01', 'fuel')).toBe(false);
+  });
+
+  it('are only what was typed in the new year, once its rows were copied in the sheet', () => {
+    const typed: CellEntry[] = [{ when: '2029-02', key: 'fuel', entry: 95 }, { when: '2029-03', key: 'loan', entry: null }, { when: '2029-04', key: 'pets', entry: 55 }];
+    const b = enter(addYear(book), typed);
+    const f = figuresOf(addYear(book));
+    const { newYear } = planForGoogle(b)!;
+    const wb = openWorkbook(googleCopy(fakeRows(), { room: 20 }).bytes);
+    const keys = new Map(Object.entries(b.google!.plan!.columns).map(([k, n]) => [n, k]));
+    const month = (row: number) => addMonths('2028-12', row - rows['2028-12']);
+    copyRows(wb, newYear!.copy!, newYear!.into, (row, col) => f.at(month(row), keys.get(col) ?? '') ?? 0);
+    for (const { cell } of newYear!.once) wb.sheet('Plan')!.set(newYear!.into + 4, colNumber(cell.replace(/\d+/, '')), {});
+    // This one was changed in the sheet as well.
+    wb.sheet('Plan')!.set(newYear!.into + 3, colNumber(planCell('Pets', '2028-01').replace(/\d+/, '')), { v: 70 });
+    // And this one has a way of its own there, that the tool can't read.
+    const interest = colNumber(planCell('Loan interest', '2028-01').replace(/\d+/, ''));
+    wb.sheet('Plan')!.set(newYear!.into, interest, { f: 'LOOKUP(A1,Loans!A1:B9)', v: 333 });
+    const m = mergeGoogle(b, readGoogleCopy(wb), 'later.xlsx', '2026-12-02T09:00:00Z');
+    expect(m.clashes).toEqual([{ when: '2029-04', name: 'Pets', mine: 55, google: 70 }]);
+    expect(m.book.changed).toEqual({ '2029-02': { fuel: { was: 'average 6' } }, '2029-03': { loan: { was: 'last month' } } });
+    expect(planForGoogle(m.book)).toMatchObject({ blocks: [{ cell: planCell('Fuel', '2029-02'), text: '95' }], empty: [{ cell: planCell('Loan', '2029-03') }], noRow: [] });
+    expect(planForGoogle(m.book)!.newYear).toBeUndefined();
+    const g = figuresOf(m.book);
+    expect([g.at('2029-01', 'loan interest'), g.at('2029-02', 'fuel'), g.at('2029-05', '# one-off costs')]).toEqual([333, 95, undefined]);
+    for (const key of ['power', 'groceries', '# bonus saver', 'salary']) expect(g.at('2029-12', key)).toBeCloseTo(f.at('2029-12', key)!, 6);
+  });
+
   it('go to the sheet’s own column when a category has another name or place here', () => {
     const b = enter(shape(book, [{ do: 'rename', key: 'lunches', name: 'Eating out' }, { do: 'move', key: 'eating out', under: '= fun' }]), [{ when: '2027-01', key: 'eating out', entry: 75 }]);
     expect(planForGoogle(b)!.blocks).toEqual([{ cell: planCell('Lunches', '2027-01'), names: ['Eating out'], from: '2027-01', to: '2027-01', cells: 1, text: '75' }]);
@@ -115,10 +187,15 @@ describe('how the plan differs from the sheet’s', () => {
       { do: 'move', key: 'gifts', under: '= home' },
       { do: 'rename', key: 'pets', name: 'Animals' },
       { do: 'remove', key: '= loan costs' },
+      { do: 'add', key: '= car costs', name: 'Car costs', is: 'type', income: false, under: '= all spending' },
+      { do: 'remove', key: '= nice-to-haves, going out' },
     ]);
     expect(planNews(b)).toEqual({
-      added: [{ name: 'Big things', is: 'group', group: undefined, rows: 0 }, { name: 'Boat', is: 'category', group: 'Big things', rows: 1 }],
-      removed: [{ name: 'Loan costs', is: 'group' }],
+      added: [
+        { name: 'Big things', is: 'group', group: undefined, rows: 0 }, { name: 'Boat', is: 'category', group: 'Big things', rows: 1 },
+        { name: 'Car costs', is: 'type', group: 'All spending', rows: 0 },
+      ],
+      removed: [{ name: 'Loan costs', is: 'group' }, { name: 'Nice-to-haves, going out', is: 'type' }],
       renamed: [{ name: 'Animals', was: 'Pets' }],
       moved: expect.arrayContaining([
         { name: 'Holidays', to: 'Big things', from: 'Fun' }, { name: 'Gifts', to: 'Home', from: 'Life' }, { name: 'Loan', to: 'Home', from: 'Loan costs' }, { name: 'Loan interest', to: 'Home', from: 'Loan costs' },

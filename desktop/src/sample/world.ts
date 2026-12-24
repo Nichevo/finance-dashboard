@@ -87,6 +87,11 @@ export function fakeRows(from = '2025-10', to = '2026-12'): FakeRow[] {
     account.push({ date: `${m}-08`, type: 'BILLPAY', payee: 'City Power', memo: 'Bill payment 0012345', category: 'Power', amount: -pick(rand, 190) });
     account.push({ date: `${m}-12`, type: 'A/P', payee: 'Town Council', memo: 'Rates', category: 'Rates', amount: -310 });
     account.push({ date: `${m}-16`, type: 'A/P', payee: 'Sample Invest', memo: 'Index fund', category: 'Index fund', amount: -400 });
+    // Two things that came to an end, so that there are columns with only a past.
+    if (m < '2025-12') {
+      account.push({ date: `${m}-10`, type: 'D/C', payee: 'A Flatmate', memo: 'Share of the house', category: 'Flatmate share', amount: 180 });
+      account.push({ date: `${m}-11`, type: 'A/P', payee: 'Lakeside Gym', memo: 'Membership', category: 'Gym', amount: -62 });
+    }
     account.push({ date: `${m}-20`, type: 'BILLPAY', payee: 'Card repayment', memo: 'VISA', category: 'Transfers', amount: -1500 });
     account.push({ date: `${m}-22`, type: 'TFR OUT', payee: 'A Friend', memo: i % 3 ? 'Dinner' : 'Concert tickets', category: i % 3 ? 'Lunches' : 'Outings', amount: -(i % 3 ? 40 : 95) });
   });

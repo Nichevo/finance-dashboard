@@ -4,9 +4,9 @@ import { readBook, spent, writeBook, type Book } from './book';
 import { compareWithGoogle } from './compare';
 import { figuresOf } from './figures';
 import { copyForGoogle, mergeGoogle } from './googleSync';
-import { headsOf, moneyIn } from './planColumns';
+import { headsOf, moneyIn, overallTotals, typesOf } from './planColumns';
 import { enter } from './planEdit';
-import { countedIn, countOf, googleNames, keyAfter, keyFor, nameProblem, overallTotals, placesFor, planWith, shape, type Change } from './shape';
+import { countedIn, countOf, googleNames, keyAfter, keyFor, nameProblem, placesFor, planWith, shape, type Change } from './shape';
 
 const book = loadedBook();
 const MONTHS = ['2026-05', '2026-11', '2027-02', '2028-12'];
@@ -29,7 +29,7 @@ describe('moving a category', () => {
   const b = shape(book, [{ do: 'move', key: 'hobbies', under: '= life', after: 'house' }]);
 
   it('takes its figures from one group’s total to the other’s, in every month', () => {
-    expect(inside(b, '= life')).toEqual(['House', 'Hobbies', 'Health', 'Clothes', 'Gifts', 'Gift notes', 'Pets']);
+    expect(inside(b, '= life')).toEqual(['House', 'Hobbies', 'Health', 'Clothes', 'Gifts', 'Gift notes', 'Pets', 'Gym']);
     const hobbies = at(book, 'hobbies');
     expect(at(b, '= life')).toEqual(near(at(book, '= life').map((n, i) => n + hobbies[i])));
     expect(at(b, '= fun')).toEqual(near(at(book, '= fun').map((n, i) => n - hobbies[i])));
@@ -97,10 +97,58 @@ describe('new categories and groups', () => {
   });
 
   it('only count in the totals that you want them in', () => {
-    expect(countedIn(b.plan, 'coffee', false).map((t) => [t.name, t.counts])).toEqual([['All spending', true], ['Must-haves', false], ['Nice-to-haves', true]]);
+    expect(countedIn(b.plan, 'coffee', false).map((t) => [t.name, t.counts])).toEqual([['All spending', true], ['Must-haves', false], ['Nice-to-haves', true], ['Nice-to-haves, going out', false]]);
     const c = shape(b, [{ do: 'count', key: 'coffee', in: '= must-haves', counts: true }, { do: 'count', key: 'coffee', in: '= nice-to-haves', counts: false }]);
-    expect(countedIn(c.plan, 'coffee', false).map((t) => t.counts)).toEqual([true, true, false]);
+    expect(countedIn(c.plan, 'coffee', false).map((t) => t.counts)).toEqual([true, true, false, false]);
     expect([countOf(c.plan, column(c, '= must-haves')!, 'coffee'), countOf(c.plan, column(c, '= nice-to-haves')!, 'coffee')]).toEqual([1, 0]);
+  });
+});
+
+describe('expense types', () => {
+  const NEW: Change[] = [
+    { do: 'add', key: '= car costs', name: 'Car costs', is: 'type', income: false, under: '= all spending' },
+    ...['fuel', 'parking', '# car service'].map((key): Change => ({ do: 'count', key, in: '= car costs', counts: true })),
+  ];
+  const b = shape(book, NEW);
+  const types = (x: Book) => typesOf(x.plan).map((c) => c.name);
+
+  it('split up all spending in another way than the groups do, and change no other total', () => {
+    expect(types(b)).toEqual(['Must-haves', 'Nice-to-haves', 'Nice-to-haves, going out', 'Car costs']);
+    expect(at(b, '= car costs')).toEqual(near(at(book, '= car')));
+    for (const t of overallTotals(book.plan)) expect([t.name, at(b, t.key)]).toEqual([t.name, near(at(book, t.key))]);
+    expect([...headsOf(b.plan)]).toEqual([...headsOf(book.plan)]);
+  });
+
+  it('can be empty at first, and that isn’t a group', () => {
+    const c = shape(book, NEW.slice(0, 1));
+    expect([types(c).at(-1), headsOf(c.plan).has('= car costs'), placesFor(c.plan).some((p) => p.name === 'Car costs')]).toEqual(['Car costs', false, false]);
+    expect(shape(book, [{ ...NEW[0], under: '= food' } as Change])).toBe(book);
+  });
+
+  it('take off what all spending takes off', () => {
+    const less = { ...b, plan: b.plan.map((x) => (x.key === '= all spending' ? { ...x, adds: x.adds!.filter((k) => k !== '= life'), takes: [...x.takes!, '= life'] } : x)) };
+    const pets = (x: Book) => {
+      const c = shape(x, [{ do: 'count', key: 'pets', in: '= car costs', counts: true }]);
+      return countOf(c.plan, column(c, '= car costs')!, 'pets');
+    };
+    expect([pets(b), pets(less)]).toEqual([1, -1]);
+  });
+
+  it('go without a trace, also when another total was made of them', () => {
+    expect(shape(b, [{ do: 'remove', key: '= car costs' }]).plan).toEqual(book.plan);
+    const sum = { ...book, plan: book.plan.map((x) => (x.key === '= nice-to-haves' ? { ...x, adds: ['= nice-to-haves, going out', 'gifts'] } : x)) };
+    const c = shape(sum, [{ do: 'remove', key: '= nice-to-haves, going out' }]);
+    expect(column(c, '= nice-to-haves')!.adds).toEqual(['gifts', 'lunches', 'outings']);
+    expect(at(c, '= nice-to-haves')).toEqual(near(at(sum, '= nice-to-haves')));
+    expect(c.shape!.removed.map((x) => x.name)).toEqual(['Nice-to-haves, going out']);
+  });
+
+  it('stay as they are when a fresh copy of the sheet is loaded', () => {
+    const some = shape(b, [{ do: 'count', key: 'gym', in: '= must-haves', counts: true }, { do: 'move', key: 'fuel', under: '= home' }]);
+    const m = again(some);
+    expect([m.book.plan, m.book.shape]).toEqual([some.plan, some.shape]);
+    expect(at(m.book, '= car costs')).toEqual(near(at(some, '= car costs')));
+    expect(differencesIn(m)).toEqual([]);
   });
 });
 
@@ -132,6 +180,14 @@ describe('another name', () => {
     expect(differencesIn(m)).toEqual([]);
   });
 
+  it('goes to what you chose to see as well, and that goes when the category does', () => {
+    const some: Book = { ...book, show: { loan: true, fuel: false }, measures: [{ of: 'loan', as: 'average', months: 12 }, { of: '= food', as: 'share', months: 6 }] };
+    const c = shape(some, [{ do: 'rename', key: 'loan', name: 'Mortgage' }]);
+    expect([c.show, c.measures!.map((m) => m.of)]).toEqual([{ mortgage: true, fuel: false }, ['mortgage', '= food']]);
+    const less = shape(c, [{ do: 'remove', key: 'mortgage' }, { do: 'remove', key: 'fuel' }]);
+    expect([less.show, less.measures!.map((m) => m.of)]).toEqual([undefined, ['= food']]);
+  });
+
   it('can be taken back', () => {
     const c = shape(b, [{ do: 'rename', key: 'mortgage', name: 'Loan' }, { do: 'rename', key: '= fun', name: 'Fun' }]);
     expect([c.plan, c.rows]).toEqual([book.plan, book.rows]);
@@ -153,7 +209,7 @@ describe('another name', () => {
 describe('removing', () => {
   it('leaves what was in a group where it was', () => {
     const b = shape(book, [{ do: 'remove', key: '= loan costs' }]);
-    expect(inside(b, '= home')).toEqual(['Loan', 'Loan interest', 'Power', 'Rates']);
+    expect(inside(b, '= home')).toEqual(['Loan', 'Loan interest', 'Power', 'Rates', 'Flatmate share']);
     expect(at(b, '= home')).toEqual(near(at(book, '= home')));
     for (const t of overallTotals(book.plan)) expect([t.name, at(b, t.key)]).toEqual([t.name, near(at(book, t.key))]);
     expect(b.shape!.removed).toEqual([column(book, '= loan costs')]);

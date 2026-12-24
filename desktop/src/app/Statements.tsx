@@ -6,7 +6,7 @@ import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { matcherFor, type Matcher } from '../model/suggest';
 import { catKey } from '../model/text';
 import { monthSpan, type TableNews } from '../model/work';
-import { allNames, categoryLabel } from './categories';
+import { allNames, categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
 import { dayRange, money, plural } from './format';
 import { MonthPanel } from './MonthPanel';
@@ -104,7 +104,7 @@ function TableCard({ book, kind, news }: { book: Book; kind: Kind; news?: TableN
 }
 
 /** The rows that need you: up to three guesses each, and a box to find another. */
-function ToSettle({ rows, matcher, names, onChoose }: { rows: Txn[]; matcher: Matcher; names: string[]; onChoose: (id: string, category: string) => void }) {
+function ToSettle({ rows, matcher, names, onChoose }: { rows: Txn[]; matcher: Matcher; names: CategoryName[]; onChoose: (id: string, category: string) => void }) {
   const boxes = useRef(new Map<string, HTMLInputElement>());
   const upNext = useRef<string[]>([]);
   const suggestions = useMemo(() => new Map(rows.map((r) => [r.id, matcher.suggest(r)])), [rows, matcher]);

@@ -8,13 +8,16 @@
 import type { Book, ByMonth, PlanColumn } from './book';
 import { figuresOf, withForecasts } from './figures';
 import type { GoogleCopy } from './googleCopy';
-import { columnKey, headsOf, moneyIn } from './planColumns';
+import { columnKey, headsOf, moneyIn, overallTotals, typesOf } from './planColumns';
 import { catKey, squash } from './text';
 
 /** What can be done to the plan. */
 export type Change =
-  /** Without `under` it is in no group, and without `after` it comes first. A new group counts in the totals like `like`. */
-  | { do: 'add'; key: string; name: string; is: 'category' | 'group' | 'words'; income: boolean; under?: string; after?: string; like?: string }
+  /**
+   * Without `under` it is in no group, and without `after` it comes first. A new group counts in the totals like `like`.
+   * A new expense type is under the total that it splits up, behind the types that are there.
+   */
+  | { do: 'add'; key: string; name: string; is: 'category' | 'group' | 'words' | 'type'; income: boolean; under?: string; after?: string; like?: string }
   | { do: 'rename'; key: string; name: string }
   | { do: 'move'; key: string; under?: string; after?: string }
   /** Whether a total counts it by itself. */
@@ -46,12 +49,6 @@ type Plan = PlanColumn[];
 
 const byKey = (plan: Plan) => new Map(plan.map((c) => [c.key, c]));
 const partsOf = (c: PlanColumn): [string, number][] => [...(c.adds ?? []).map((k): [string, number] => [k, 1]), ...(c.takes ?? []).map((k): [string, number] => [k, -1])];
-
-/** Totals over several groups. The others are at the head of the group that they add up. */
-export function overallTotals(plan: Plan): Plan {
-  const heads = headsOf(plan);
-  return plan.filter((c) => c.holds === 'total' && !heads.has(c.key));
-}
 
 /** How often a total counts this column, by itself and as a part of other totals. Less than 0 when it takes it off. */
 export function countOf(plan: Plan, total: PlanColumn, key: string, columns = byKey(plan)): number {
@@ -109,8 +106,16 @@ function usualCount(plan: Plan, total: PlanColumn, income: boolean): number {
   return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
 }
 
+/** A new expense type, with nothing in it yet. No other total counts it. */
+function addType(plan: Plan, { key, name, under }: Change & { do: 'add' }): Plan {
+  const at = plan.reduce((n, c, i) => (c.key === under || c.under === under ? i + 1 : n), 0);
+  if (!overallTotals(plan).some((t) => t.key === under && !t.under)) return plan;
+  return [...plan.slice(0, at), { key, name, income: false, holds: 'total', adds: [], under }, ...plan.slice(at)];
+}
+
 function add(plan: Plan, s: Change & { do: 'add' }): Plan {
   if (plan.some((c) => c.key === s.key)) return plan;
+  if (s.is === 'type') return addType(plan, s);
   const under = s.under && headsOf(plan).has(s.under) ? s.under : undefined;
   const column: PlanColumn = {
     key: s.key, name: s.name, income: s.income, ...(s.is === 'group' ? { holds: 'total', adds: [] } : s.is === 'words' ? { holds: 'words' } : {}), ...(under ? { under } : {}),
@@ -165,8 +170,12 @@ function adjusted(was: number, is: number, own: number): number {
   return was && was + own === 0 ? 0 - is : own;
 }
 
+/** The total with the parts of this one in place of it. */
+const unfolded = (total: PlanColumn, part: PlanColumn) => partsOf(part).reduce((t, [k, sign]) => counting(t, k, Math.sign(direct(t, k) + sign * direct(total, part.key))), counting(total, part.key, 0));
+
 function remove(plan: Plan, key: string): Plan {
   const c = plan.find((x) => x.key === key);
+  if (c && typesOf(plan).includes(c)) return plan.filter((x) => x !== c).map((x) => (direct(x, key) ? unfolded(x, c) : x));
   // A group has to be empty first, and there is always something left over.
   if (!c || (c.holds === 'total' && (c.adds?.length || !headsOf(plan).has(key)))) return plan;
   const family = familyOf(plan, key);
@@ -177,12 +186,16 @@ function count(plan: Plan, key: string, total: string, counts: boolean): Plan {
   const [c, t] = [plan.find((x) => x.key === key), overallTotals(plan).find((x) => x.key === total)];
   if (!c || !t) return plan;
   const through = countOf(plan, t, key) - direct(t, key);
-  const next = counting(t, key, Math.max(-1, Math.min(1, (counts ? usualSign(plan, t) : 0) - through)));
+  const next = counting(t, key, Math.max(-1, Math.min(1, (counts ? signFor(plan, t, key) : 0) - through)));
   return next === t ? plan : plan.map((x) => (x === t ? next : x));
 }
 
-/** Whether a total adds up what it counts, or takes it off. */
-const usualSign = (plan: Plan, total: PlanColumn) => (moneyIn(plan).has(total.key) || (total.adds?.length ?? 0) >= (total.takes?.length ?? 0) ? 1 : -1);
+/** Whether a total adds this column or takes it off: as the one that it splits up does, or else as it does with most. */
+function signFor(plan: Plan, total: PlanColumn, key: string): number {
+  const whole = plan.find((c) => c.key === total.under);
+  const same = whole ? Math.sign(countOf(plan, whole, key)) : 0;
+  return same || (moneyIn(plan).has(total.key) || (total.adds?.length ?? 0) >= (total.takes?.length ?? 0) ? 1 : -1);
+}
 
 function rename(plan: Plan, was: string, key: string, name: string): Plan {
   const c = plan.find((x) => x.key === was);
@@ -214,8 +227,12 @@ function rekeyed<T>(list: ByMonth<T>, was: string, key: string | null): ByMonth<
 
 const LISTS = ['forecast', 'extra', 'typed', 'entered', 'words', 'changed'] as const;
 
+/** Everything that the book has for a column, under its new key. Null forgets it. */
 function rekeyLists(book: Book, was: string, key: string | null): Book {
-  return { ...book, ...Object.fromEntries(LISTS.map((l) => [l, rekeyed(book[l] as ByMonth<unknown>, was, key)])) };
+  const b: Book = { ...book, ...Object.fromEntries(LISTS.map((l) => [l, rekeyed(book[l] as ByMonth<unknown>, was, key)])) };
+  if (b.show?.[was] !== undefined) b.show = rekeyed({ show: b.show }, was, key).show;
+  if (b.measures) b.measures = b.measures.flatMap((m) => (m.of !== was ? m : key === null ? [] : { ...m, of: key }));
+  return b;
 }
 
 /** Whether bank rows add up to it. Those are known by their category's name. */
@@ -243,7 +260,7 @@ export const planWith = (plan: Plan, s: Change): Plan => {
 /** What is in a group stays when the group goes, in the place where it was. */
 function emptied(plan: Plan, key: string): Change[] {
   const c = plan.find((x) => x.key === key);
-  if (c?.holds !== 'total') return [];
+  if (!c || !headsOf(plan).has(key)) return [];
   let after = key;
   return plan.filter((x) => x.under === key && x.holds !== 'words').map((x): Change => {
     const s: Change = { do: 'move', key: x.key, ...(c.under ? { under: c.under } : {}), after };
@@ -353,7 +370,9 @@ export function reshape(fresh: Book, s: Shape | undefined): Book {
     const under = keep ? u.is : (c.under ?? '');
     return [c.key, has.has(under) ? under : ''];
   }));
-  const wereHeads = new Set([...headsOf(fresh.plan), ...mine.filter((c) => c.holds === 'total').map((c) => c.key)]);
+  const wereHeads = headsOf(fresh.plan);
+  // What stands under anything else than a group is an expense type.
+  for (const c of mine) if (c.holds === 'total' && (!c.under || wereHeads.has(c.under))) wereHeads.add(c.key);
   const plan = there.map((c): PlanColumn => {
     const { under: _u, adds, takes, ...rest } = c;
     const under = groups.get(c.key);
@@ -488,8 +507,8 @@ export function nameProblem(book: Book, name: string, key?: string): string | nu
 }
 
 /** A key that no column has yet. */
-export function keyFor(plan: Plan, name: string, is: 'category' | 'group' | 'words'): string {
-  const base = columnKey(name, is === 'group' ? 'total' : is === 'words' ? 'words' : undefined);
+export function keyFor(plan: Plan, name: string, is: (Change & { do: 'add' })['is']): string {
+  const base = columnKey(name, is === 'group' || is === 'type' ? 'total' : is === 'words' ? 'words' : undefined);
   let key = base;
   for (let n = 2; is !== 'category' && plan.some((c) => c.key === key); n++) key = `${base} ${n}`;
   return key;

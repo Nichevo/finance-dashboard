@@ -86,12 +86,13 @@ const lastMonth = every({ ago: 1 });
 
 export const PLAN_COLUMNS: FakeColumn[] = [
   { name: 'Salary', is: 'income', ahead: (m) => (m.endsWith('-04') ? { sum: '6350*2', is: 12700 } : { ago: 1 }) },
-  { name: 'Home', is: 'total', of: ['Loan costs', 'Power', 'Rates'] },
+  { name: 'Home', is: 'total', of: ['Loan costs', 'Power', 'Rates', 'Flatmate share'] },
   { name: 'Loan costs', is: 'total', of: ['Loan', 'Loan interest'], level: 1 },
   { name: 'Loan', is: 'bank', ahead: lastMonth, level: 1 },
   { name: 'Loan interest', is: 'bank', ahead: every({ average: 3 }), level: 1 },
   { name: 'Power', is: 'bank', ahead: lastYear, level: 1 },
   { name: 'Rates', is: 'bank', ahead: lastYear, level: 1 },
+  { name: 'Flatmate share', is: 'bank', level: 1 },
   { name: 'Food', is: 'total', of: ['Groceries', 'Lunches'] },
   { name: 'Groceries', is: 'bank', ahead: every({ average: 12 }), level: 1 },
   { name: 'Lunches', is: 'bank', ahead: every({ sum: '12*15 + 40', is: 220 }), level: 1 },
@@ -105,13 +106,14 @@ export const PLAN_COLUMNS: FakeColumn[] = [
   { name: 'Hobbies', is: 'bank', ahead: every(45), level: 1 },
   { name: 'Outings', is: 'bank', ahead: every(60), level: 1 },
   { name: 'Holidays', is: 'bank', ahead: some({ '01': 900, '07': 1400 }), level: 1 },
-  { name: 'Life', is: 'total', of: ['House', 'Health', 'Clothes', 'Gifts', 'Pets'] },
+  { name: 'Life', is: 'total', of: ['House', 'Health', 'Clothes', 'Gifts', 'Pets', 'Gym'] },
   { name: 'House', is: 'bank', ahead: every(120), level: 1 },
   { name: 'Health', is: 'bank', ahead: every(60), level: 1 },
   { name: 'Clothes', is: 'bank', ahead: every(80), level: 1 },
   { name: 'Gifts', is: 'bank', ahead: (m) => (m.endsWith('-12') ? 350 : 40), level: 1 },
   { name: 'Gift notes', is: 'words', typed: some({ '06': 'Birthday' }), ahead: some({ '06': 'Birthday', '12': 'Christmas' }), level: 1 },
   { name: 'Pets', is: 'bank', ahead: every(40), level: 1 },
+  { name: 'Gym', is: 'bank', level: 1 },
   { name: 'Savings', is: 'total', of: ['Index fund', 'Bonus saver'] },
   { name: 'Index fund', is: 'bank', ahead: every(500), level: 1 },
   { name: 'Bonus saver', is: 'typed', typed: every(150) as () => number, ahead: every(150), level: 1 },
@@ -122,6 +124,7 @@ export const PLAN_COLUMNS: FakeColumn[] = [
   { name: 'All spending', is: 'total', of: ['Home', 'Food', 'Car', 'Fun', 'Life', 'One-off costs'], less: ['Loan'], level: 1 },
   { name: 'Must-haves', is: 'total', of: ['Loan interest', 'Power', 'Rates', 'Groceries', 'Fuel', 'Health'], level: 2 },
   { name: 'Nice-to-haves', is: 'total', of: ['Lunches', 'Fun', 'Gifts'], level: 2 },
+  { name: 'Nice-to-haves, going out', is: 'total', of: ['Lunches', 'Outings'], level: 2 },
 ];
 
 /** Budgets for a year, for the columns that aren't totals. */
@@ -148,11 +151,14 @@ export interface FakeSheetOptions {
   typed?: Record<string, number | null>;
   /** A month ahead in which the total of all spending counts the one-off cost of the month after it. */
   slip?: string;
+  /** Rows below the last forecast that only have their month, and empty rows below those. */
+  spare?: number;
+  room?: number;
 }
 
 /** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. */
 export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile {
-  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip } = options;
+  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2 } = options;
   const inSheet = rows.filter((r) => r.date <= `${to}-31`);
   const tables: Record<Kind, FakeRow[]> = {
     card: inSheet.filter((r) => r.kind === 'card'),
@@ -309,7 +315,8 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     });
     // Further down: a total for each year, the budgets, and how the two compare.
     const last = months.length + 3;
-    let row = last + 3;
+    for (let n = 1; n <= spare; n++) put(last + n, 1, toSerial(`${monthRange(from, '2099-12')[months.length + n - 1]}-01`));
+    let row = last + spare + room + 1;
     const years = [...new Set(months.map((m) => m.slice(0, 4)))];
     put(row++, 1, 'By year:');
     const yearRow = new Map<string, number>();

@@ -42,6 +42,8 @@ export interface GridRow {
   className: string;
   head: ReactNode;
   title?: string;
+  /** Only its heading, over the whole width. It has no cells to choose. */
+  line?: boolean;
 }
 
 export interface GridText {
@@ -83,6 +85,8 @@ interface Props {
   bands: GridBand[];
   columns: GridColumn[];
   rows: GridRow[];
+  /** What comes behind the last row. */
+  after?: ReactNode;
   /** Rows that stay in view at the bottom. */
   foot: GridRow[];
   cell: TextOf;
@@ -120,6 +124,15 @@ interface RowProps {
 }
 
 const Row = memo(function Row({ id, index, row, columns, cell, style }: RowProps) {
+  if (row.line) {
+    return (
+      <div role="row" className={`sheet-row ${row.className}`} style={style}>
+        <div role="rowheader" className="line-head">
+          <span>{row.head}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div role="row" className={`sheet-row ${row.className}`} style={style}>
       <div role="rowheader" className="row-head" title={row.title} data-row={index}>
@@ -139,7 +152,7 @@ const Row = memo(function Row({ id, index, row, columns, cell, style }: RowProps
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, cell, footCell, selection, onSelect, entry, onType, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
+export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, cell, footCell, selection, onSelect, entry, onType, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -194,8 +207,13 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, 
     reveal,
   }));
 
+  /** This row, or the one behind it when it is only a line. Going up, that is the one above it. */
+  const rowAt = (row: number, from: number) => {
+    const r = clamp(row, last.row);
+    return rows[r].line ? r + (r < from ? -1 : 1) : r;
+  };
   const select = (to: Cell, extend = false) => {
-    const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };
+    const next = { row: rowAt(to.row, extend ? selection.to.row : at.row), col: clamp(to.col, last.col) };
     onSelect(extend ? { at, to: next } : { at: next, to: next });
     reveal(next);
   };
@@ -261,7 +279,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, 
   };
   const cellUnder = (e: PointerEvent): Cell => ({ row: clamp(Math.floor((e.clientY - body.current!.getBoundingClientRect().top) / high), last.row), col: columnUnder(e.clientX).col });
   const onDown = (e: PointerEvent) => {
-    if (e.button || (e.target as HTMLElement).closest('input, button')) return;
+    if (e.button || (e.target as HTMLElement).closest('input, button, .line-head')) return;
     if (edit) finish(0, 0);
     const c = cellUnder(e);
     const line = (e.target as HTMLElement).closest('.row-head');
@@ -278,7 +296,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, 
     if (drag.current === 'fill') {
       setFill(c.row > block.bottom ? { top: block.bottom + 1, bottom: c.row } : c.row < block.top ? { top: c.row, bottom: block.top - 1 } : null);
       reveal({ row: c.row, col: at.col });
-    } else if (drag.current === 'rows') onSelect({ at, to: { row: c.row, col: last.col } });
+    } else if (drag.current === 'rows') onSelect({ at, to: { row: rowAt(c.row, selection.to.row), col: last.col } });
     else if (c.row !== selection.to.row || c.col !== selection.to.col) select(c, true);
   };
   const onUp = () => {
@@ -403,7 +421,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, 
             first += b.columns;
             return (
               <div key={b.key} className={b.className} data-band={b.key} data-first={at} style={{ gridColumn: `span ${b.columns}` }}>
-                {b.head}
+                <div>{b.head}</div>
               </div>
             );
           })}
@@ -426,7 +444,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, 
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        onDoubleClick={(e) => !(e.target as HTMLElement).closest('.row-head, input') && start(at)}
+        onDoubleClick={(e) => !(e.target as HTMLElement).closest('.row-head, .line-head, input') && start(at)}
       >
         {rows.slice(view.first, view.first + view.count).map((r, i) => (
           <Row key={r.key} id={id} index={view.first + i} row={r} columns={columns} cell={cell} style={{ top: (view.first + i) * high }} />
@@ -463,6 +481,11 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, foot, 
         )}
         {line}
       </div>
+      {after && (
+        <div className="sheet-after">
+          <div>{after}</div>
+        </div>
+      )}
       <div className="sheet-foot">
         {foot.map((r, i) => (
           <Row key={r.key} id={`${id}-foot`} index={i} row={r} columns={columns} cell={footCell} />

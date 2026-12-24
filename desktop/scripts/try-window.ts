@@ -164,9 +164,38 @@ try {
   await until('a category that was dragged to another group is saved', () => bookInFile().plan.find((c) => c.key === 'lunches')?.under === '= car');
   await picture(page, '3 planning');
 
+  // Columns that hide by themselves, one that is hidden by hand, and both back in sight.
+  const heading = (name: string) => page.locator(`[role=columnheader][title^="${name}"]`);
+  if (await heading('Gym').count()) throw new Error('A column that nothing went on for a year is still there.');
+  await heading('Pets').hover();
+  await page.getByRole('button', { name: 'Hide Pets' }).click();
+  await until('a column that was hidden is saved as hidden', () => bookInFile().show?.pets === false);
+  if (await heading('Pets').count()) throw new Error('The column that was hidden is still there.');
+  await page.getByLabel('Hidden columns').check();
+  await heading('Pets').waitFor();
+  await heading('Gym').waitFor();
+  await page.getByLabel('Hidden columns').uncheck();
+
+  await page.getByRole('button', { name: 'Change the expense types' }).click();
+  await page.getByLabel('Parking in Must-haves', { exact: true }).check();
+  await picture(page, '4 expense types');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('what counts as a must-have is saved', () => !!bookInFile().plan.find((c) => c.key === '= must-haves')?.adds?.includes('parking'));
+
+  await page.getByRole('button', { name: /^\+ Add$/ }).click();
+  await page.getByRole('button', { name: /^The year 2029/ }).click();
+  await until('a year that was added is saved', () => bookInFile().until === '2029' && !!bookInFile().entered['2029-12']);
+  await (await cellOf(page, 'Dec 2029', 'Left over')).waitFor();
+  await picture(page, '5 another year');
+  await page.getByRole('group', { name: 'Rows' }).getByRole('button', { name: 'Years' }).click();
+  await page.getByRole('group', { name: 'Columns' }).getByRole('button', { name: 'Groups' }).click();
+  await (await cellOf(page, '▸ 2029', 'Left over')).waitFor();
+  await picture(page, '6 years and groups');
+
   await screens.getByRole('button', { name: /^Google/ }).click();
   await page.getByRole('row', { name: 'Groceries, January 2027' }).getByRole('button', { name: 'Copy' }).click();
   await page.getByText('Now click').waitFor();
+  await page.getByText('2029 is new here').waitFor();
   const pasted = powershell('Get-Clipboard -Raw');
   if (!/^=[A-Z]+\d+\*1\.03$/.test(pasted)) throw new Error(`The forecast went to the clipboard as ${pasted}.`);
   console.log(`ok  the forecast is on the clipboard as ${pasted}`);
@@ -179,7 +208,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '4 google');
+    if (table === 'Main bank') await picture(page, '7 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -203,7 +232,7 @@ try {
   await page.getByRole('button', { name: 'Files and folders' }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
-  await picture(page, '5 files and folders');
+  await picture(page, '8 files and folders');
   excel.kill();
   await once(excel, 'exit');
   await page.getByRole('button', { name: 'Bring it up to date' }).click();

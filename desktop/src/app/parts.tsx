@@ -7,7 +7,7 @@ import { matcherFor } from '../model/suggest';
 import { catKey } from '../model/text';
 import { addUp, figure } from '../model/totals';
 import { rowsOf } from '../model/work';
-import { categoryLabel } from './categories';
+import { categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
 import { foreign, money, plural, rowMoney } from './format';
 
@@ -73,7 +73,7 @@ export function Dialog({ title, onClose, children, wide }: { title: ReactNode; o
 }
 
 /** A category that turns into a box to choose another one when it is clicked. */
-function EditableCategory({ row, guesses, names, onChoose }: { row: Txn; guesses: () => string[]; names: string[]; onChoose: (id: string, category: string) => void }) {
+function EditableCategory({ row, guesses, names, onChoose }: { row: Txn; guesses: () => string[]; names: CategoryName[]; onChoose: (id: string, category: string) => void }) {
   const [editing, setEditing] = useState(false);
   if (row.sheetRow) {
     return (
@@ -108,7 +108,7 @@ function EditableCategory({ row, guesses, names, onChoose }: { row: Txn; guesses
 interface RowTableProps {
   book: Book;
   rows: Txn[];
-  names: string[];
+  names: CategoryName[];
   onChoose: (id: string, category: string) => void;
   /** The last column. */
   last: string;
@@ -182,7 +182,7 @@ function FromPlanning({ book, category, month, rows }: { book: Book; category: s
 }
 
 /** The rows behind one figure. */
-export function RowsDialog({ book, category, month, names, onChoose, onClose }: { book: Book; category: string; month: string; names: string[]; onChoose: (id: string, category: string) => void; onClose: () => void }) {
+export function RowsDialog({ book, category, month, names, onChoose, onClose }: { book: Book; category: string; month: string; names: CategoryName[]; onChoose: (id: string, category: string) => void; onClose: () => void }) {
   const rows = rowsOf(book, category, month);
   const sum = rows.reduce((n, r) => n + (r.kind === 'card' ? r.amount : r.kind === 'account' ? -r.amount : -(r.nzd ?? 0)), 0);
   return (

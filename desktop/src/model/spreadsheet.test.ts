@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { loadedBook, sheetCopy } from '../sample/loaded';
 import { emptyBook, rowMonth, spent, type Book } from './book';
-import { fromSerial } from './dates';
+import { fromSerial, monthRange } from './dates';
 import { figuresOf } from './figures';
 import { constant, readLinear } from './linear';
 import { makeXlsx } from './makeXlsx';
 import { enter } from './planEdit';
 import { shape } from './shape';
 import { madeFrom, spreadsheetOf } from './spreadsheet';
-import { colNumber, openWorkbook, type Grid, type Workbook } from './xlsx';
+import { colLetters, colNumber, openWorkbook, type Grid, type Workbook } from './xlsx';
 
 const NOW = '2026-12-01T09:30:00.000Z';
 const book = loadedBook(sheetCopy({ typed: { 'Fuel|2026-05': 12.5 } }));
@@ -36,7 +36,8 @@ function workOut(formula: string, tab: Grid, file: Workbook): number {
     return out;
   };
   const sum = (n: number[]) => n.reduce((a, b) => a + b, 0);
-  const a = readLinear(formula, (text) => {
+  // Dividing by nothing is the only thing that can go wrong in these.
+  const a = readLinear(formula.replace(/^IFERROR\((.*),""\)$/, '$1'), (text) => {
     const ifs = text.match(/^SUMIFS\('Bank rows'!\$H:\$H,'Bank rows'!\$I:\$I,(?:"=(.*?)"|([A-Z]+)\$2),'Bank rows'!\$B:\$B,\$A(\d+)\)/);
     if (ifs) {
       const name = (ifs[2] ? tab.text(2, colNumber(ifs[2])) : ifs[1].replace(/~/g, '')).toLowerCase();
@@ -85,7 +86,7 @@ describe('the spreadsheet copy', () => {
 
   it('has the groups with their totals in front, and folds away like the planning table', () => {
     const bands = [...planning.cells()].filter(([r, , x]) => r === 1 && x.v).map(([, , x]) => x.v);
-    expect(bands).toEqual(['Totals', 'Income', 'Home', 'Food', 'Car', 'Fun', 'Life', 'Savings', 'Other', 'Not in totals']);
+    expect(bands).toEqual(['Totals', 'Percentages and averages', 'Expense types', 'Income', 'Home', 'Food', 'Car', 'Fun', 'Life', 'Savings', 'Other', 'Not in totals']);
     const at = find(planning, (r, _, v) => r === 1 && v === 'Food')[1];
     expect([0, 1, 2].map((i) => planning.text(2, at + i))).toEqual(['Total', 'Groceries', 'Lunches']);
     expect([0, 1, 2].map((i) => planning.folds.get(at + i) ?? 0)).toEqual([0, 1, 1]);
@@ -97,6 +98,26 @@ describe('the spreadsheet copy', () => {
     for (const [name, key] of [['Groceries', 'groceries'], ['Left over', '= left over'], ['Must-haves', '= must-haves']]) {
       for (const m of ['2025-10', '2026-11', '2026-12', '2028-12']) expect(planning.number(monthRow(m), columnOf(planning, name))).toBeCloseTo(f.at(m, key)!, 6);
     }
+  });
+
+  it('has the percentages and averages, over the same months as in the tool', () => {
+    const column = columnOf(planning, 'All spending, % of income, 6 months');
+    const [spending, income] = ['All spending', 'All income'].map((name) => columnOf(planning, name));
+    const row = monthRow('2026-11');
+    const sums = [spending, income].map((c) => `SUM(${colLetters(c)}${row - 5}:${colLetters(c)}${row})`);
+    expect(planning.formula(row, column)).toBe(`IFERROR(${sums[0]}/${sums[1]},"")`);
+    expect(planning.number(row, column)).toBeCloseTo(figuresOf(book).sum(monthRange('2026-06', '2026-11'), '= all spending') / figuresOf(book).sum(monthRange('2026-06', '2026-11'), '= all income'), 6);
+    // There aren't six months yet.
+    expect(planning.get(monthRow('2026-02'), column)?.v).toBeUndefined();
+    expect(planning.formula(row, columnOf(planning, 'All spending, 12-month average'))).toBe(`SUM(${colLetters(spending)}${row - 11}:${colLetters(spending)}${row})/12`);
+    expect(years.formula(rowOf(years, 'Budget 2027'), column)).toMatch(/^IFERROR\([A-Z]+(\d+)\/[A-Z]+\1,""\)$/);
+  });
+
+  it('folds hidden columns away, one level further down than the others', () => {
+    const at = columnOf(planning, 'Flatmate share');
+    expect([planning.hidden.has(at), planning.folds.get(at), planning.folds.get(at - 1)]).toEqual([true, 2, 1]);
+    expect([...planning.hidden].map((c) => planning.text(2, c))).toEqual(['Flatmate share', 'Gym', 'Transfers']);
+    expect(planning.formula(monthRow('2025-10'), at)).toMatch(/^SUMIFS\(/);
   });
 
   it('adds up the bank rows for months that are over, and keeps what was typed in instead', () => {

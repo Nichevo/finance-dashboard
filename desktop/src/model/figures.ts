@@ -24,7 +24,7 @@ export function lastOver(book: Book): string {
   return here > there ? here : there;
 }
 
-/** From the first month with anything in it to the last one with a forecast. */
+/** From the first month with anything in it to the last one with a forecast, or to the end of the last year that was added. */
 export function monthsOf(book: Book, over = lastOver(book)): string[] {
   let first = over;
   let last = over;
@@ -35,6 +35,7 @@ export function monthsOf(book: Book, over = lastOver(book)): string[] {
   for (const r of book.rows) see(rowMonth(r));
   for (const m of Object.keys(book.typed)) see(m);
   for (const m of Object.keys(book.forecast)) see(m);
+  if (book.until) see(`${book.until}-12`);
   return first ? monthRange(first, last) : [];
 }
 

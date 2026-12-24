@@ -4,6 +4,7 @@
  */
 import { monthOf } from './dates';
 import type { Entry } from './entry';
+import type { Measure } from './measures';
 import { withOverallTotals } from './planColumns';
 import type { Shape } from './shape';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
@@ -86,6 +87,8 @@ export interface PlanPlace {
   /** Column numbers by key, and row numbers by month. A year's row has its budget. */
   columns: Record<string, number>;
   rows: Record<string, number>;
+  /** The first row under the months that has something in it, or 0 when none has. Missing until a fresh copy says so. */
+  below?: number;
 }
 
 /** A column of the planning tab. They are kept in the sheet's order. */
@@ -118,6 +121,12 @@ export interface Book {
   plan: PlanColumn[];
   /** How it differs from the plan in the sheet. Missing when it doesn't. */
   shape?: Shape;
+  /** Columns that you show or hide yourself, by key. The others are hidden once nothing goes on in them. */
+  show?: Record<string, boolean>;
+  /** Percentages of income and averages, when you chose them yourself. */
+  measures?: Measure[];
+  /** The last year of the plan, when it goes on for longer here than in the sheet: "2031". */
+  until?: string;
   /** What the entries for the months ahead come to. Kept after the month closes. */
   forecast: ByMonth;
   /** What the planning tab's own formulas add to the bank rows, or take off. */
@@ -128,8 +137,11 @@ export interface Book {
   entered: ByMonth<Entry>;
   /** What is in the columns that hold words, such as what a one-off cost is for. */
   words: ByMonth<string>;
-  /** Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. */
-  changed: ByMonth<{ was: Entry | null }>;
+  /**
+   * Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. `added`
+   * means that adding a year filled the cell, and nobody typed in it since.
+   */
+  changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
 export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, changed: {} });

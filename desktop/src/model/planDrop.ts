@@ -1,7 +1,7 @@
 /** Dragging the headings of the planning table: where one goes when it is dropped over a column. */
 import type { PlanColumn } from './book';
 import { moneyIn } from './planColumns';
-import { INCOME, isGroup, OTHER, TOTALS, UNPLANNED, type Block } from './planTable';
+import { INCOME, isGroup, MEASURES, OTHER, TOTALS, TYPES, UNPLANNED, type Block } from './planTable';
 import { familyOf, planWith, type Change } from './shape';
 
 export interface Drop {
@@ -12,11 +12,15 @@ export interface Drop {
   label: string;
 }
 
+/** Blocks that say something about the whole plan. Nothing goes in or out of them this way. */
+const isFixed = (b: Block) => b.key === TOTALS || b.key === MEASURES || b.key === TYPES;
+
 /** Whether this heading can be dragged. Overall totals and notes can't. */
 export function canDrag(plan: PlanColumn[], blocks: Block[], col: number, band: boolean): boolean {
   const c = blocks.flatMap((b) => b.columns)[col];
   const b = blocks[c.block];
-  return band || (b.key !== TOTALS && c.depth === 0 && c.total) ? isGroup(b) : b.key === UNPLANNED || (b.key !== TOTALS && !c.words && plan.some((x) => x.key === c.key));
+  if (isFixed(b)) return false;
+  return band || (c.depth === 0 && c.total) ? isGroup(b) : b.key === UNPLANNED || (!c.words && plan.some((x) => x.key === c.key));
 }
 
 /** Drops a group, by its band, in front of another one or behind it. */
@@ -46,7 +50,7 @@ export function dropAt(plan: PlanColumn[], blocks: Block[], from: { col: number;
   const incomes = moneyIn(plan);
   const isNew = home.key === UNPLANNED;
   const income = !isNew && incomes.has(mine.key);
-  if (block.key === TOTALS || block.key === UNPLANNED) return isNew && block === home ? { change: null, line: from.col, label: 'Stays here' } : null;
+  if (isFixed(block) || block.key === UNPLANNED) return isNew && block === home ? { change: null, line: from.col, label: 'Stays here' } : null;
   const isIncome = isGroup(block) ? incomes.has(block.key) : block.key === INCOME;
   if (!isNew && isIncome !== income && !(isGroup(block) && !plan.find((c) => c.key === block.key)?.adds?.length)) return null;
 

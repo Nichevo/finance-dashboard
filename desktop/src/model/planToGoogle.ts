@@ -5,9 +5,12 @@
 import type { Book, PlanColumn } from './book';
 import { formulaFor } from './entry';
 import { asText } from './googleSync';
-import { lastOver } from './figures';
-import { entryAt, isYear } from './planEdit';
-import { asInSheet, countOf, overallTotals } from './shape';
+import { addMonths } from './dates';
+import { lastOver, monthsOf } from './figures';
+import { overallTotals, typesOf } from './planColumns';
+import { entryAt, isNewHere, isYear } from './planEdit';
+import { addedMonths, onceOnly } from './planYears';
+import { asInSheet, countOf } from './shape';
 import { catKey } from './text';
 import { colLetters } from './xlsx';
 
@@ -32,6 +35,25 @@ export interface PlanBlock {
   text: string;
 }
 
+/** A year that was added here. The sheet can get it by copying its own rows of the year before. */
+export interface NewYear {
+  year: string;
+  /** The months of it that the sheet has nothing for. */
+  from: string;
+  to: string;
+  /** Set when only a fresh copy of the sheet can tell whether there is room for it. */
+  unsure?: true;
+  /** The first and last row to copy, and the first row to paste them in. Missing when the sheet has no such rows. */
+  copy?: [number, number];
+  into: number;
+  /** Rows to insert before that, when something else comes too soon. */
+  insert?: { rows: number; above: number };
+  /** What to empty again after that: costs that only come once. */
+  once: PlanCell[];
+  /** The years after it that were added here as well. */
+  then: string[];
+}
+
 export interface PlanPaste {
   tab: string;
   blocks: PlanBlock[];
@@ -39,6 +61,40 @@ export interface PlanPaste {
   empty: PlanCell[];
   /** Months and years with changes that the sheet has no row for. */
   noRow: string[];
+  newYear?: NewYear;
+}
+
+/** Whether this cell was changed here and has a place in the sheet that doesn't have the change yet. */
+export function isForGoogle(book: Book, when: string, key: string): boolean {
+  const place = book.google?.plan;
+  return !!book.changed[when]?.[key] && !!place?.columns[key] && !!place.rows[when] && (isYear(when) || !book.until || when <= place.over || !isNewHere(book, when));
+}
+
+function newYearOf(book: Book, added: string[]): NewYear | undefined {
+  const place = book.google!.plan!;
+  if (!added.length) return undefined;
+  const year = added[0].slice(0, 4);
+  const months = added.filter((m) => m.startsWith(year));
+  const before = months.map((m) => addMonths(m, -12));
+  const into = place.rows[months[0]] ?? place.rows[addMonths(months[0], -1)] + 1;
+  const last = before[before.length - 1];
+  const then = [...new Set(added.map((m) => m.slice(0, 4)))].slice(1);
+  if (place.below === undefined) return { year, from: months[0], to: months[months.length - 1], unsure: true, into, once: [], then };
+  const short = into + months.length - (place.below || Infinity);
+  const once = onceOnly(book.plan);
+  // What the sheet itself has there, and not what was changed here since.
+  const inSheet = (c: PlanColumn, m: string) => (book.changed[m]?.[c.key] ?? { was: entryAt(book, c, m) }).was;
+  return {
+    year,
+    from: months[0],
+    to: months[months.length - 1],
+    // Rows of months that are over add up bank rows, so those make no forecasts.
+    ...(before[0] > place.over && place.rows[before[0]] && place.rows[last] ? { copy: [place.rows[before[0]], place.rows[last]] } : {}),
+    into,
+    ...(short > 0 ? { insert: { rows: short, above: place.below } } : {}),
+    once: months.flatMap((when, i) => book.plan.flatMap((c) => (once.has(c.key) && place.columns[c.key] && inSheet(c, before[i]) !== null ? [{ cell: `${colLetters(place.columns[c.key])}${into + i}`, name: c.name, when }] : []))),
+    then,
+  };
 }
 
 /**
@@ -50,6 +106,9 @@ export function planForGoogle(book: Book): PlanPaste | null {
   if (!place) return null;
   const out: PlanPaste = { tab: place.tab, blocks: [], empty: [], noRow: [] };
   const over = lastOver(book);
+  const added = addedMonths(book, { months: monthsOf(book, over), over });
+  const newYear = newYearOf(book, added);
+  if (newYear) out.newYear = newYear;
   const columns = new Map(book.plan.map((c) => [c.key, c]));
   const runs: { col: number; name: string; top: number; whens: string[]; lines: string[] }[] = [];
   const byColumn = new Map<string, string[]>();
@@ -59,6 +118,7 @@ export function planForGoogle(book: Book): PlanPaste | null {
     const col = place.columns[key];
     if (!c || !col) continue;
     for (const when of whens) {
+      if (added.includes(when)) continue;
       const row = place.rows[when];
       if (!row) {
         if (!out.noRow.includes(when)) out.noRow.push(when);
@@ -90,11 +150,10 @@ export function planForGoogle(book: Book): PlanPaste | null {
     above = r;
     right = r.col;
   }
-  return out.blocks.length || out.empty.length || out.noRow.length ? out : null;
+  return out.blocks.length || out.empty.length || out.noRow.length || newYear ? out : null;
 }
 
-type What = 'category' | 'group' | 'notes';
-const whatIs = (c: PlanColumn): What => (c.holds === 'total' ? 'group' : c.holds === 'words' ? 'notes' : 'category');
+type What = 'category' | 'group' | 'notes' | 'type';
 
 /** How the plan here differs from the one in the sheet. */
 export interface PlanNews {
@@ -113,6 +172,10 @@ export function planNews(book: Book): PlanNews | null {
   if (!shape) return null;
   const mine = new Set(shape.added.map((c) => c.key));
   const nameOf = (key: string) => plan.find((c) => c.key === key)?.name ?? shape.removed.find((c) => c.key === key)?.name;
+  const kept = plan.filter((c) => !mine.has(c.key)).map((c) => asInSheet(c, shape));
+  const theirs = [...kept, ...shape.removed];
+  const types = new Set([...typesOf(plan), ...typesOf(theirs)].map((c) => c.key));
+  const whatIs = (c: PlanColumn): What => (types.has(c.key) ? 'type' : c.holds === 'total' ? 'group' : c.holds === 'words' ? 'notes' : 'category');
   const out: PlanNews = {
     added: shape.added.map((c) => ({
       name: c.name, is: whatIs(c), group: c.under && nameOf(c.under), rows: c.holds ? 0 : book.rows.filter((r) => r.category && catKey(r.category) === c.key).length,
@@ -123,8 +186,6 @@ export function planNews(book: Book): PlanNews | null {
     moved: Object.entries(shape.under).filter(([key]) => plan.find((c) => c.key === key)?.holds !== 'words').map(([key, u]) => ({ name: nameOf(key)!, to: nameOf(u.is), from: nameOf(u.was) })),
     counts: [],
   };
-  const kept = plan.filter((c) => !mine.has(c.key)).map((c) => asInSheet(c, shape));
-  const theirs = [...kept, ...shape.removed];
   for (const t of overallTotals(theirs)) {
     const here = plan.find((c) => c.key === t.key);
     if (!here) continue;

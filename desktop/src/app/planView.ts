@@ -1,16 +1,20 @@
 /** How the planning table is set up on this PC, and how wide its columns are. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PlanColumn } from '../model/book';
-import { headsOf } from '../model/planColumns';
+import { headsOf, typesOf } from '../model/planColumns';
+import { typesWithin } from '../model/planTable';
 
-/** From far away to close by: a row for each year, group totals by month, or every category by month. */
-export const ZOOMS = { years: 'Years', months: 'Months', categories: 'Categories' } as const;
-export type Zoom = keyof typeof ZOOMS;
+/** What there is a row for, and what there is a column for. */
+export const ROWS = { years: 'Years', months: 'Months' } as const;
+export const COLUMNS = { groups: 'Groups', categories: 'Categories' } as const;
 
 export interface View {
-  zoom: Zoom;
-  /** Totals that are folded. Missing until something was folded or opened after the last zoom. */
+  rows: keyof typeof ROWS;
+  columns: keyof typeof COLUMNS;
+  /** Totals that are folded. Missing until one was folded or opened after the columns were chosen. */
   folded?: string[];
+  /** The blocks with overall figures that are folded. They stay that way. */
+  closed: string[];
   /** Years that are open although years are folded, or folded although they aren't. */
   turned: string[];
   /** How many calendar years to show before this one. When years are folded, all of them are shown at first. */
@@ -19,23 +23,27 @@ export interface View {
   /** Which rows there are besides the months. */
   totals: boolean;
   budgets: boolean;
-  /** Also columns with nothing in them. */
-  empty: boolean;
+  /** Also the hidden columns. */
+  hidden: boolean;
   size: number;
 }
 
 const KEY = 'planning view';
-const USUAL: View = { zoom: 'categories', turned: [], back: 1, yearsBack: 99, totals: true, budgets: true, empty: false, size: 1 };
+const USUAL: View = { rows: 'months', columns: 'categories', closed: [], turned: [], back: 1, yearsBack: 99, totals: true, budgets: true, hidden: false, size: 1 };
 export const SIZES = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4];
 
+/** What was saved. An earlier version had one choice for the rows and the columns together, called `zoom`. */
+export function readView(saved: string | null): View {
+  try {
+    const { zoom, empty: _, ...view } = JSON.parse(saved ?? '{}') as Partial<View> & { zoom?: string; empty?: boolean };
+    return { ...USUAL, ...(zoom ? { rows: zoom === 'years' ? 'years' : 'months', columns: zoom === 'categories' ? 'categories' : 'groups' } : {}), ...view };
+  } catch {
+    return USUAL;
+  }
+}
+
 export function useView(): [View, (v: Partial<View>) => void] {
-  const [view, set] = useState<View>(() => {
-    try {
-      return { ...USUAL, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<View>) };
-    } catch {
-      return USUAL;
-    }
-  });
+  const [view, set] = useState<View>(() => readView(localStorage.getItem(KEY)));
   const change = useCallback((part: Partial<View>) => set((v) => ({ ...v, ...part })), []);
   useEffect(() => {
     try {
@@ -47,13 +55,13 @@ export function useView(): [View, (v: Partial<View>) => void] {
   return [view, change];
 }
 
-/** What is folded at this zoom. Totals that split up an overall total again are only opened by hand. */
+/** What is folded at first: every group when there is a column for each, and always the expense types with parts. */
 export function useFolds(plan: PlanColumn[], view: View): ReadonlySet<string> {
   return useMemo(() => {
-    if (view.folded) return new Set(view.folded);
-    const heads = headsOf(plan);
-    return new Set(plan.filter((c) => c.holds === 'total' && plan.some((x) => x.under === c.key) && (view.zoom !== 'categories' || !heads.has(c.key))).map((c) => c.key));
-  }, [plan, view.folded, view.zoom]);
+    const [heads, wholes] = [headsOf(plan), new Set(typesWithin(typesOf(plan)).values())];
+    const usual = () => plan.filter((c) => wholes.has(c.key) || (view.columns === 'groups' && heads.has(c.key))).map((c) => c.key);
+    return new Set([...(view.folded ?? usual()), ...view.closed]);
+  }, [plan, view.folded, view.closed, view.columns]);
 }
 
 /** Lets a long name go on to the next line after a sign, and not only after a space. */

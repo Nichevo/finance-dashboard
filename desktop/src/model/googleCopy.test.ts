@@ -84,8 +84,8 @@ describe('the planning tab', () => {
   it('remembers where everything is', () => {
     const { place } = planning;
     expect(place).toMatchObject({ tab: 'Plan', over: '2026-11' });
-    expect(planCell('Groceries', '2027-01')).toBe('J19');
-    expect([place!.columns.groceries, place!.rows['2027-01']]).toEqual([10, 19]);
+    expect(planCell('Groceries', '2027-01')).toBe('K19');
+    expect([place!.columns.groceries, place!.rows['2027-01']]).toEqual([11, 19]);
     expect(place!.rows['2027']).toBe(place!.rows['2026'] + 1);
   });
 });
