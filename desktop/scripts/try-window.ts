@@ -293,7 +293,8 @@ try {
   // Choosing the folder for spare backups takes a window of Windows itself, so this chooses it.
   const spare = join(root, 'NAS');
   mkdirSync(spare);
-  const settings = join(root, 'appdata', 'app.financetool.desktop', 'settings.json');
+  // Windows itself says where the app keeps its settings, so they aren't in the folder above.
+  const settings = join(process.env.APPDATA!, 'app.financetool.desktop', 'settings.json');
   writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), spare }));
 
   ({ app, page } = await open());
