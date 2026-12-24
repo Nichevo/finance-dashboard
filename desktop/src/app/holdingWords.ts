@@ -173,7 +173,8 @@ function worthSays({ book, w, f }: Facts, row: Exclude<TableRow, { is: 'now' }>,
   const its = h.is === 'investment' ? c.sums.earned(...yearTo(w, row)) : undefined;
   const back = its?.isYearly && !its.isThin ? `${percent(its.rate)} return ${isMonth ? 'over 12 months' : time}. ` : '';
   const underway = isMonth ? w.underway(row.when, h.key).map(underwayText) : [];
-  return [moved(paid, growth, time), underway.length ? underway.join('. ') : `${back}${source}${isMonth && w.isGuessed(row.when, h.key) ? `. For ${month} that is still the forecast, until its bank rows are here` : ''}`];
+  const guess = isMonth && w.isGuessed(row.when, h.key) ? `${month}’s payments are still the forecast. ` : '';
+  return [moved(paid, growth, time), underway.length ? underway.join('. ') : `${guess}${back}${source}`];
 }
 
 /** What a cell means. */

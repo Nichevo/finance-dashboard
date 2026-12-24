@@ -94,6 +94,11 @@ describe('what a value says', () => {
     expect(says(month('2026-03'), '$ fund', 'worth', typed)).toMatch(/\| The \$1,000 of February counts here, because the value before it didn’t have it yet$/);
   });
 
+  it('says that payments are still the forecast until the bank rows are here', () => {
+    const june: Book = { ...book, worth: { ...book.worth, '2026-06': { '$ fund': 1420 } } };
+    expect(says({ is: 'month', when: '2026-06', ahead: false }, '$ fund', 'worth', june)).toBe('$1,420.00 | Up $120 in a month: $100 paid in and $20 growth | June’s payments are still the forecast. Fund in Planning goes into it');
+  });
+
   it('says what a loan was paid off, or that more is owed', () => {
     expect(says(month('2026-01'), '$ loan')).toBe('−$8,900.00 | $100 paid off in a month, besides $40 interest | Loan in Planning pays it off');
     expect(says(month('2026-02'), '$ loan')).toMatch(/\| The same as the month before \|/);
