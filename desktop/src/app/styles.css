@@ -1718,6 +1718,10 @@ select {
 .shares input[aria-invalid='true'] {
   border-color: var(--bad);
 }
+/* Inside the cell, so that the edge of the table doesn't cut it off. */
+.shares :is(input, button):focus-visible {
+  outline-offset: -1px;
+}
 .shares td:first-child {
   width: 40%;
 }
