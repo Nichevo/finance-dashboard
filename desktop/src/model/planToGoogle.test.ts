@@ -62,15 +62,15 @@ describe('planning changes for the Google sheet', () => {
 
   it('come in blocks of cells that are side by side, with the formulas that the sheet needs', () => {
     const cells: CellEntry[] = [
-      ...['2027-01', '2027-02', '2027-03'].flatMap((when): CellEntry[] => [{ when, key: 'groceries', entry: 'last year*1.03' }, { when, key: 'lunches', entry: 200 }]),
+      ...['2027-01', '2027-02', '2027-03'].flatMap((when): CellEntry[] => [{ when, key: 'house', entry: 'last year*1.03' }, { when, key: 'health', entry: 200 }]),
       { when: '2027-06', key: 'power', entry: 'average 6' },
       { when: '2027', key: 'fuel', entry: 1900 },
     ];
     const p = planForGoogle(enter(book, cells))!;
-    const [g, r] = [planCell('Groceries', '2027-01').replace(/\d+/, ''), rows['2027-01']];
+    const [h, r] = [planCell('House', '2027-01').replace(/\d+/, ''), rows['2027-01']];
     expect(p).toMatchObject({ tab: 'Plan', empty: [], noRow: [] });
     expect(p.blocks).toEqual([
-      { cell: `${g}${r}`, names: ['Groceries', 'Lunches'], from: '2027-01', to: '2027-03', cells: 6, text: [0, 1, 2].map((i) => `=${g}${r - 12 + i}*1.03\t200`).join('\n') },
+      { cell: `${h}${r}`, names: ['House', 'Health'], from: '2027-01', to: '2027-03', cells: 6, text: [0, 1, 2].map((i) => `=${h}${r - 12 + i}*1.03\t200`).join('\n') },
       { cell: planCell('Power', '2027-06'), names: ['Power'], from: '2027-06', to: '2027-06', cells: 1, text: formulaFor('average 6', (n) => `${planCell('Power', '2027-06').replace(/\d+/, '')}${rows['2027-06'] - n}`) },
       { cell: `${planCell('Fuel', '2027-01').replace(/\d+/, '')}${rows['2027']}`, names: ['Fuel'], from: '2027', to: '2027', cells: 1, text: '1900' },
     ]);

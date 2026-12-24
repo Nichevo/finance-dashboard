@@ -6,6 +6,7 @@ import { fakeRows } from '../sample/world';
 import { compareWithGoogle } from './compare';
 import { monthRange } from './dates';
 import { readGoogleCopy } from './googleCopy';
+import { mainOf } from './planColumns';
 import { colLetters, openWorkbook, type Cell } from './xlsx';
 
 const { places } = googleCopy(fakeRows());
@@ -129,8 +130,9 @@ describe('what isn’t as usual', () => {
     for (const [row, col] of [...plan.cells()]) if (col > places.worth.Everyday - 5) plan.set(row, col, {});
     const { planning } = readGoogleCopy(wb, TODAY);
     expect([planning.holdings, planning.place!.growth]).toEqual([undefined, undefined]);
-    // One of its columns is only known by what is paid from it.
-    expect(planning.plan.map((c) => c.name)).toEqual(sheetCopy().planning.plan.map((c) => c.name).filter((n) => n !== 'Fund from work'));
+    // Without anything that is paid from it, one of its columns only says more about the one beside it.
+    expect(mainOf(planning.plan).map((c) => c.name)).toEqual(mainOf(sheetCopy().planning.plan).map((c) => c.name).filter((n) => n !== 'Fund from work'));
+    expect(planning.plan.find((c) => c.name === 'Fund from work')).toMatchObject({ under: '# old fund', detail: { year: 'sum' } });
   });
 });
 

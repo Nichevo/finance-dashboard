@@ -17,12 +17,15 @@ export interface CellEntry {
 }
 
 /** Whether this can be typed into. Totals add themselves up, except that a budget can be set for a whole group. */
-export const canEnter = (c: PlanColumn, when: string) => (isYear(when) ? c.holds !== 'words' : c.holds !== 'total');
+export const canEnter = (c: PlanColumn, when: string) => (isYear(when) ? c.holds !== 'words' && !c.detail : c.holds !== 'total');
 
 type Lists = Pick<Book, 'forecast' | 'typed' | 'entered' | 'words' | 'changed'>;
 
 /** Which list of the book a cell is in. */
-const listOf = (c: PlanColumn, when: string, over: string) => (c.holds === 'words' ? 'words' : isYear(when) || when > over ? 'entered' : 'typed');
+const listOf = (c: PlanColumn, when: string, over: string) => (c.holds === 'words' ? 'words' : isYear(when) || when > over || c.detail ? 'entered' : 'typed');
+
+/** Whether two entries of a column say the same. A detail can be a price or a rate, and then a small difference matters. */
+const isSame = (c: PlanColumn, a: Entry | null, b: Entry | null) => sameEntry(a, b, c.detail ? 1e-7 : undefined);
 
 /** What is entered in a cell. Null when that is nothing, or a figure that comes from somewhere else. */
 export const entryAt = (book: Book, c: PlanColumn, when: string, over = lastOver(book)): Entry | null => book[listOf(c, when, over)][when]?.[c.key] ?? null;
@@ -52,9 +55,9 @@ function putEntry(book: Book, c: PlanColumn, when: string, over: string, entry: 
  * back at something else, such as last month.
  */
 export function forYear(f: Figures, year: string, key: string, e: Entry): number | null {
-  const total = (y: number) => f.sum(f.months.filter((m) => m.startsWith(String(y))), key);
-  const n = worth(e, (what, back) => (what === 'ago' && back % 12 === 0 ? total(Number(year) - back / 12) : NaN));
-  return Number.isNaN(n) ? null : cents(n) / 100;
+  const total = (y: number, of: string) => f.sum(f.months.filter((m) => m.startsWith(String(y))), of);
+  const n = worth(e, (back, of) => (back % 12 === 0 ? total(Number(year) - back / 12, of ?? key) : NaN));
+  return Number.isFinite(n) ? cents(n) / 100 : null;
 }
 
 /** Types these into the cells, and works out the months ahead again. */
@@ -74,20 +77,18 @@ export function enter(book: Book, cells: CellEntry[]): Book {
     } else if (typeof typed === 'string' && listOf(c, when, over) === 'typed') {
       // A month that is over keeps the figure and not how it was worked out.
       const f = (figures ??= figuresOf(book));
-      const n = worth(typed, (what, n) => {
-        const back = Array.from({ length: n }, (_, i) => f.at(addMonths(when, -1 - i), key)).filter((x) => x !== undefined);
-        return what === 'ago' ? (f.at(addMonths(when, -n), key) ?? 0) : back.reduce((a, b) => a + b, 0) / (back.length || 1);
-      });
+      const n = worth(typed, (back, of) => f.at(addMonths(when, -back), of ?? key));
+      if (!Number.isFinite(n)) continue;
       entry = cents(n) / 100;
     }
     const was = entryAt(next, c, when, over);
     // A forecast that the sheet works out in a way of its own has no entry. Emptying it makes it nothing.
     const now = entry === null && was === null && listOf(c, when, over) === 'entered' && next.forecast[when]?.[key] ? 0 : entry;
-    if (sameEntry(was, now)) continue;
+    if (isSame(c, was, now)) continue;
     const before = next.changed[when]?.[key];
     if (!before) next = put(next, 'changed', when, key, { was });
     else if (before.added) next = put(next, 'changed', when, key, { was: before.was });
-    else if (sameEntry(before.was, now)) next = put(next, 'changed', when, key, undefined);
+    else if (isSame(c, before.was, now)) next = put(next, 'changed', when, key, undefined);
     next = putEntry(next, c, when, over, now);
   }
   return next === book ? book : withForecasts(next);
@@ -138,7 +139,7 @@ export function keepChanges(fresh: Book, mine: Book): { book: Book; clashes: Cla
     for (const [key, change] of Object.entries(cells)) {
       const c = columns.get(key);
       // A forecast for a month that is over by now has done its work.
-      if (!c || (listOf(c, when, wasOver) === 'entered' && !isYear(when) && when <= over)) continue;
+      if (!c || (!c.detail && listOf(c, when, wasOver) === 'entered' && !isYear(when) && when <= over)) continue;
       const entry = entryAt(mine, c, when, wasOver);
       const google = entryAt(fresh, c, when, over);
       const keep = (as: typeof change) => (book = put(putEntry(book, c, when, over, entry), 'changed', when, key, as));
@@ -146,9 +147,9 @@ export function keepChanges(fresh: Book, mine: Book): { book: Book; clashes: Cla
         keep(change);
         continue;
       }
-      if (change.added || sameEntry(entry, google)) continue;
-      const isCopied = isNew && sameEntry(google, entryAt(fresh, c, addMonths(when, -12), over));
-      if (isCopied || sameEntry(change.was, google)) keep({ was: google });
+      if (change.added || isSame(c, entry, google)) continue;
+      const isCopied = isNew && isSame(c, google, entryAt(fresh, c, addMonths(when, -12), over));
+      if (isCopied || isSame(c, change.was, google)) keep({ was: google });
       else clashes.push({ when, name: c.name, mine: entry, google });
     }
   }

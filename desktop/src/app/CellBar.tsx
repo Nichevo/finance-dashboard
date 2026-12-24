@@ -1,7 +1,7 @@
 import type { Book, PlanColumn } from '../model/book';
 import { monthLabel } from '../model/dates';
 import { describeEntry, type Entry } from '../model/entry';
-import type { Figures } from '../model/figures';
+import { besidesAt, type Figures } from '../model/figures';
 import { monthsFor } from '../model/measures';
 import { entryAt } from '../model/planEdit';
 import { cellAt, type TableColumn, type TableRow } from '../model/planTable';
@@ -56,7 +56,7 @@ export function CellBar({ book, figures, bankRows, bankSum, row, column, plan, t
     if (ahead) return e !== null ? describeEntry(e) : v !== undefined ? 'Worked out in your Google sheet' : 'No forecast';
     const rows = bankRows ? plural(bankRows, 'bank row') : 'No bank rows';
     if (e !== null) return plan?.holds ? 'Typed in' : `Typed in, instead of ${money(bankSum)} from ${rows.toLowerCase()}`;
-    const extra = plan && book.extra[row.when]?.[plan.key];
+    const extra = plan && besidesAt(book, figures, row.when, plan.key);
     return `${rows}${extra ? `, and your sheet ${extra < 0 ? 'takes off' : 'adds'} ${money(Math.abs(extra))}` : ''}`;
   };
   const help = row.is === 'year' ? 'That can’t be spread over the months ahead. Type a total for the whole year.' : 'Type a number, a sum such as =12*85, or: last year, last month, average 12.';

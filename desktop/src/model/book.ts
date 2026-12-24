@@ -88,6 +88,8 @@ export interface PlanPlace {
   /** Column numbers by key, and row numbers by month. A year's row has its budget. */
   columns: Record<string, number>;
   rows: Record<string, number>;
+  /** The columns of holdings that have their forecasts somewhere else than their values. */
+  ahead?: Record<string, number>;
   /** The first row under the months that has something in it, or 0 when none has. Missing until a fresh copy says so. */
   below?: number;
   /** By a holding's key, the cell with its growth in a month, such as "HJ2". */
@@ -108,15 +110,31 @@ export interface PlanColumn {
   /** What a total adds up, and what it takes off. */
   adds?: string[];
   takes?: string[];
-  /** The total that it folds away under. That total doesn't always count it. */
+  /** The total that it folds away under. That total doesn't always count it. For a detail, the column that it says more about. */
   under?: string;
+  detail?: Detail;
+}
+
+/**
+ * Set for a column that only says more about another one, such as the units and the prices behind a bill. No total counts
+ * it, and it stands in a table of its own. What is entered for it stays entered when its month is over.
+ */
+export interface Detail {
+  /** What a whole year has: everything added up, the average of its months, or its last figure. */
+  year: 'sum' | 'average' | 'last';
+  /** How its figures are written: as money, as a part of a hundred, or as they are. */
+  sign?: '$' | '%';
+  digits: number;
 }
 
 /** By month ("2026-12"), then by the plan column's key. */
 export type ByMonth<T = number> = Record<string, Record<string, T>>;
 
+/** Version 2 has columns that say more about others, and formulas that look at other columns. */
+const VERSION = 2;
+
 export interface Book {
-  version: 1;
+  version: typeof VERSION;
   rows: Txn[];
   statements: StatementRecord[];
   /** Memos that always mean the same category, from the sheet's own table. */
@@ -132,13 +150,13 @@ export interface Book {
   measures?: Measure[];
   /** The last year of the plan, when it goes on for longer here than in the sheet: "2031". */
   until?: string;
-  /** What the entries for the months ahead come to. Kept after the month closes. */
+  /** What all of that comes to. For a month ahead it is kept after the month closes. */
   forecast: ByMonth;
-  /** What the planning tab's own formulas add to the bank rows, or take off. */
-  extra: ByMonth;
+  /** What the planning tab's own formulas add to the bank rows, or take off: a number, or what other columns have. */
+  extra: ByMonth<Entry>;
   /** Figures typed into the planning tab for months that are over. They count instead of the bank rows. */
   typed: ByMonth;
-  /** What is entered for each month ahead. A year ("2027") has its budget. */
+  /** What is entered for each month ahead, and for details in every month. A year ("2027") has its budget. */
   entered: ByMonth<Entry>;
   /** What is in the columns that hold words, such as what a one-off cost is for. */
   words: ByMonth<string>;
@@ -158,7 +176,7 @@ export interface Book {
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: 1, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {} });
+export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {} });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -300,7 +318,7 @@ export function writeBook(book: Book): string {
   const { rows, forecast, extra, typed, entered, words, worth, expect, changed, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead and for a year’s budget (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed).',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets].',
     columns: COLUMNS,
   };
   const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
@@ -318,7 +336,7 @@ export function readBook(text: string): Book {
     throw new Error('The master file can’t be read. It may be half-saved or edited by hand. Use the newest file in its backups folder.');
   }
   if (typeof j.version !== 'number' || !Array.isArray(j.rows)) throw new Error('This isn’t the tool’s master file.');
-  if (j.version > 1) throw new Error('This master file was saved by a newer version of the tool. Update the tool first.');
+  if (j.version > VERSION) throw new Error('This master file was saved by a newer version of the tool. Update the tool first.');
   const rows = (j.rows as unknown[][]).map((a) => {
     const [kind, raw, category, by, month, nzd, file, sheetRow] = a as [Kind, string[], string | null, Txn['by'] | null, string | null, number | null, string | null, number | null];
     if (!KINDS.includes(kind) || !Array.isArray(raw)) throw new Error('The master file has a row the tool can’t read.');
@@ -332,7 +350,7 @@ export function readBook(text: string): Book {
     return t;
   });
   const { about: _a, columns: _c, ...rest } = j;
-  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), rows };
+  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows };
   // The first version only had columns of bank rows, by name.
   return { ...book, plan: withOverallTotals(book.plan.map((c) => ({ ...c, key: c.key ?? catKey(c.name) }))) };
 }

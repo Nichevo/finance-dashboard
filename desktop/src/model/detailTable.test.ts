@@ -1,0 +1,106 @@
+import { describe, expect, it } from 'vitest';
+import { loadedBook } from '../sample/loaded';
+import type { Book } from './book';
+import { detailAt, detailBlocks, detailColour, detailOver, goingOn, isWorkedOut, LOOSE } from './detailTable';
+import { figuresOf } from './figures';
+import { enter } from './planEdit';
+import { hiddenColumns, withShown } from './planHide';
+import { shape } from './shape';
+
+const book = loadedBook();
+const f = figuresOf(book);
+const NONE: ReadonlySet<string> = new Set();
+const blocks = (b: Book, folded = NONE, all = false) => detailBlocks(b, { folded, hidden: hiddenColumns(b, figuresOf(b)), all });
+const headings = (all: ReturnType<typeof blocks>) => all.map((x) => `${x.name}: ${x.columns.map((c) => c.heading).join(', ')}`);
+
+describe('the blocks', () => {
+  it('stand in the plan’s order, each with the plan’s own figure in front', () => {
+    expect(headings(blocks(book))).toEqual([
+      'Salary: In Planning, Raise',
+      'Power: In Planning, Days, Price a unit, Price a day, Meter, Units, Bill, Read by',
+      'Groceries: In Planning, Fruit and veg, Meat and fish, Bread',
+      'Fuel: In Planning, Litres, Price a litre',
+      'Pets: In Planning, Cat food',
+    ]);
+    const [, power] = blocks(book);
+    expect(power.columns[0]).toMatchObject({ key: 'power', total: true });
+    expect(power.columns[0].detail).toBeUndefined();
+    expect(power.columns[2]).toMatchObject({ key: '# price a unit', name: 'Price a unit', detail: { sign: '$', digits: 4 }, block: 1, words: false });
+    expect(power.columns.at(-1)).toMatchObject({ words: true });
+  });
+
+  it('fold away to that figure', () => {
+    expect(headings(blocks(book, new Set(['power', 'fuel']))).slice(1, 4)).toEqual(['Power: In Planning', 'Groceries: In Planning, Fruit and veg, Meat and fish, Bread', 'Fuel: In Planning']);
+  });
+
+  it('have colours like the groups in the planning table', () => {
+    const all = blocks(book);
+    expect(all.map((_, i) => detailColour(all, i))).toEqual(['income', 'c0', 'c1', 'c2', 'c3']);
+  });
+
+  it('go when everything in them is hidden, and can be looked at all the same', () => {
+    const b = withShown(book, f, '# cat food', false);
+    expect(blocks(b).map((x) => x.key)).toEqual(['salary', 'power', 'groceries', 'fuel']);
+    expect(blocks(b, NONE, true).at(-1)!.columns[1]).toMatchObject({ key: '# cat food', hidden: 'you' });
+  });
+
+  it('follow the plan when it changes, and columns that lost theirs stand apart', () => {
+    expect(blocks(shape(book, [{ do: 'move', key: 'fuel', under: '= home', after: '= loan costs' }])).map((x) => x.key)).toEqual(['salary', 'fuel', 'power', 'groceries', 'pets']);
+    const lost = { ...book, plan: book.plan.map((c) => (c.key === '# cat food' ? { ...c, under: 'gone' } : c)) };
+    const last = blocks(lost, new Set([LOOSE])).at(-1)!;
+    expect([last.key, last.folds, last.columns.map((c) => c.key)]).toEqual([LOOSE, false, ['# cat food']]);
+    expect(blocks({ ...book, plan: book.plan.filter((c) => !c.detail) })).toEqual([]);
+  });
+});
+
+describe('a year', () => {
+  const [, power] = blocks(book);
+  const of = (heading: string) => power.columns.find((c) => c.heading === heading)!;
+  const months = f.months.filter((m) => m.startsWith('2026'));
+
+  it('has everything added up, an average or the last figure', () => {
+    const units = months.map((m) => f.at(m, '# units')!);
+    expect(detailAt(f, { is: 'year', when: '2026' }, of('Units'))).toBeCloseTo(units.reduce((a, b) => a + b, 0), 6);
+    // Three months of the old price, and nine of the new one.
+    expect(detailAt(f, { is: 'year', when: '2026' }, of('Price a unit'))).toBeCloseTo((3 * 0.2885 + 9 * 0.3012) / 12, 10);
+    expect(detailAt(f, { is: 'year', when: '2026' }, of('Meter'))).toBe(f.at('2026-11', '# meter'));
+    expect(detailAt(f, { is: 'year', when: '2026' }, of('In Planning'))).toBeCloseTo(f.sum(months, 'power'), 6);
+  });
+
+  it('has nothing when its months don’t, and months have their own', () => {
+    expect(detailAt(f, { is: 'year', when: '2028' }, of('Meter'))).toBeUndefined();
+    expect(detailAt(f, { is: 'month', when: '2026-05', ahead: false }, of('Price a unit'))).toBe(0.3012);
+    expect(detailAt(f, { is: 'budget', when: '2026' }, of('Units'))).toBeUndefined();
+    expect(detailOver(f, ['2026-10', '2026-11'], of('Days'))).toBe(61);
+  });
+});
+
+describe('typing in what is new', () => {
+  it('knows which ones are worked out, also in a month with nothing in it yet', () => {
+    expect([isWorkedOut(book, '# bill', '2026-11'), isWorkedOut(book, '# days', '2026-11'), isWorkedOut(book, '# meter', '2027-01')]).toEqual([true, false, false]);
+    expect([isWorkedOut(book, '# units', '2026-11'), isWorkedOut(book, '# units', '2027-01')]).toEqual([true, false]);
+    const without = enter(book, [{ when: '2026-11', key: '# bill', entry: null }]);
+    expect([without.entered['2026-11']['# bill'], isWorkedOut(without, '# bill', '2026-11')]).toEqual([undefined, true]);
+    expect(isWorkedOut(book, '# bill', '2025-01')).toBe(false);
+  });
+
+  it('works out the ones beside it the way they were the month before', () => {
+    const cells = [{ when: '2026-11', key: '# meter', entry: 55600 }];
+    expect(goingOn(book, cells)).toEqual([]);
+    const without = enter(book, ['# units', '# bill', '# price a litre'].map((key) => ({ when: '2026-11', key, entry: null })));
+    const more = goingOn(without, cells);
+    // The litres belong to something else, and nothing was typed there.
+    expect(more).toEqual([
+      { when: '2026-11', key: '# units', entry: '[# meter] - [# meter] last month' },
+      { when: '2026-11', key: '# bill', entry: '[# units]*[# price a unit] + [# days]*[# price a day]' },
+    ]);
+    expect(goingOn(without, [{ when: '2026-11', key: '# meter', entry: null }])).toEqual([]);
+    expect(goingOn(without, [...cells, { when: '2026-11', key: '# units', entry: 480 }]).map((c) => c.key)).toEqual(['# bill']);
+  });
+
+  it('goes on from one month to the next when some are typed in together', () => {
+    const months = ['2026-10', '2026-11'];
+    const without = enter(book, months.map((when) => ({ when, key: '# bill', entry: null })));
+    expect(goingOn(without, months.map((when) => ({ when, key: '# days', entry: 30 }))).map((c) => [c.when, c.key])).toEqual([['2026-10', '# bill'], ['2026-11', '# bill']]);
+  });
+});

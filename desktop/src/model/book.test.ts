@@ -93,10 +93,10 @@ describe('the master file', () => {
     expect(text.split('\n').filter((l) => l.startsWith('["card"') || l.startsWith('["wise"'))).toHaveLength(book.rows.length);
   });
 
-  it('opens a file from the first version, which only had columns of bank rows', () => {
+  it('opens a file from the first version, whose plan could only have columns of bank rows', () => {
     const old = JSON.stringify({ version: 1, plan: [{ name: 'Salary', income: true }, { name: 'Groceries', income: false }], forecast: { '2027-01': { groceries: 600 } }, extra: {}, typed: {}, memoRules: [], rates: { bought: {}, rate: {} }, statements: [], rows: [] });
     const book = readBook(old);
-    expect(book).toMatchObject({ entered: {}, words: {}, changed: {} });
+    expect(book).toMatchObject({ version: 2, entered: {}, words: {}, changed: {} });
     expect(book.plan.map((c) => c.key)).toEqual(['salary', 'groceries', '= left over', '= all income', '= all spending']);
     expect(book.plan[2]).toMatchObject({ adds: ['salary'], takes: ['groceries'] });
   });
@@ -104,7 +104,7 @@ describe('the master file', () => {
   it('explains a file it can’t use', () => {
     expect(() => readBook('{"rows": [')).toThrow(/backups folder/);
     expect(() => readBook('{"hello": 1}')).toThrow(/isn’t the tool’s master file/);
-    expect(() => readBook('{"version": 2, "rows": []}')).toThrow(/newer version/);
+    expect(() => readBook('{"version": 3, "rows": []}')).toThrow(/newer version/);
   });
 });
 

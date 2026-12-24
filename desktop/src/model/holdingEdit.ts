@@ -3,15 +3,16 @@ import type { Book, ByMonth } from './book';
 import { addMonths, monthOf } from './dates';
 import type { Entry } from './entry';
 import type { Holding, Worths } from './holdings';
+import { isHolding } from './holdingValues';
 import type { Clash } from './planEdit';
 import type { Hidden, Why } from './planHide';
 import { catKey, squash, toAmount } from './text';
 import { sameWorth } from './worthEntry';
 
+export { isHolding } from './holdingValues';
+
 /** The row with how much each of them is expected to grow in a year. In `changed` it stands where others have a month. */
 export const GROWTH = 'growth';
-
-export const isHolding = (key: string) => key.startsWith('$ ');
 
 export interface WorthCell {
   /** A month, or GROWTH. */

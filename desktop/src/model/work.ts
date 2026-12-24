@@ -1,8 +1,9 @@
 /** A month's work: taking in new statement files, and settling the rows the tool isn't sure of. */
 import { addStatement, bankColumns, rowMonth, spent, type Book, type Txn } from './book';
 import { KINDS, type Kind, type Statement } from './statements';
+import { figuresOf, soFar, withForecasts } from './figures';
 import { fillIn, matcherFor } from './suggest';
-import { addUp, figure, rowCount, unplanned, type Totals } from './totals';
+import { addUp, rowCount, unplanned, type Totals } from './totals';
 import { catKey } from './text';
 
 /** What a batch of statement files holds for one table. */
@@ -57,10 +58,10 @@ export function newsIn(book: Book, statements: Statement[]): News {
   return out;
 }
 
-/** Adds the files' new rows, and fills in the categories the tool is sure of. */
+/** Adds the files' new rows, and fills in the categories the tool is sure of. Forecasts can look back at what is in them. */
 export function takeIn(book: Book, statements: Statement[], now: string): Book {
   const next = inOrder(statements).reduce((b, s) => addStatement(b, s, now).book, book);
-  return next.rows.length === book.rows.length ? next : { ...next, rows: fillIn(next.rows, matcherFor(next)) };
+  return withForecasts(next.rows.length === book.rows.length ? next : { ...next, rows: fillIn(next.rows, matcherFor(next)) });
 }
 
 export interface Chosen {
@@ -74,7 +75,7 @@ export function choose(book: Book, id: string, category: string): Chosen {
   const mine = book.rows.map((r) => (r.id === id ? { ...r, category, by: 'you' as const } : r));
   const next = { ...book, rows: mine };
   const rows = fillIn(mine, matcherFor(next));
-  return { book: { ...next, rows }, also: rows.filter((r, i) => r !== mine[i]) };
+  return { book: withForecasts({ ...next, rows }), also: rows.filter((r, i) => r !== mine[i]) };
 }
 
 /** One category in one month. Spending counts as positive, and so does money in for an income category. */
@@ -90,8 +91,9 @@ export interface MonthLine {
 /** The month's categories in the planning tab's order. Ones without a figure or a forecast are left out. */
 export function monthLines(book: Book, totals: Totals, month: string): MonthLine[] {
   const ahead = book.forecast[month];
+  const figures = figuresOf(book, totals);
   return bankColumns(book)
-    .map((c) => ({ name: c.name, income: c.income, actual: figure(book, totals, c, month), forecast: ahead?.[c.key] ?? null, rows: rowCount(totals, c, month) }))
+    .map((c) => ({ name: c.name, income: c.income, actual: soFar(book, figures, totals, c, month), forecast: ahead?.[c.key] ?? null, rows: rowCount(totals, c, month) }))
     .filter((l) => l.rows > 0 || !!l.actual || !!l.forecast);
 }
 

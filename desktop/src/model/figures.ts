@@ -1,8 +1,9 @@
 /** Every column's figure in every month: what happened in the months that are over, and the forecasts after them. */
 import { rowMonth, type Book, type PlanColumn } from './book';
 import { addDays, addMonths, monthOf, monthRange } from './dates';
-import { worth, type Entry } from './entry';
-import { addUp, figure, total, type Totals } from './totals';
+import { result, worth, type Look } from './entry';
+import { isHolding, valuesOf, type Values } from './holdingValues';
+import { addUp, besides, total, type Totals } from './totals';
 
 /** The banks whose statements have to be in before a month is over. */
 const NEEDED = ['card', 'account'] as const;
@@ -39,13 +40,6 @@ export function monthsOf(book: Book, over = lastOver(book)): string[] {
   return first ? monthRange(first, last) : [];
 }
 
-type Series = (number | undefined)[];
-
-/** A column that isn't a total, month by month. */
-function ownSeries(book: Book, bank: Totals, c: PlanColumn, months: string[], over: string): Series {
-  return months.map((m) => (m > over ? book.forecast[m]?.[c.key] : c.holds ? book.typed[m]?.[c.key] : figure(book, bank, c, m)));
-}
-
 export interface Figures {
   months: string[];
   /** The last month that is over. */
@@ -70,29 +64,69 @@ function addParts(c: PlanColumn, part: (key: string) => number | undefined): num
   return sum;
 }
 
+/** What is entered for a month comes to, or undefined where nothing is. */
+type Entered = (c: PlanColumn, i: number, look: Look) => { v: number | undefined } | undefined;
+
+interface CellOptions {
+  /** For what is worked out again. Without it, the figures are the ones that the book has. */
+  entered?: Entered;
+  /** Told when a figure turns out to look at itself. It comes to nothing then. */
+  onRound?: () => void;
+}
+
+/** Looks up any column in any month, by the month's number. Each figure is worked out once, when something asks for it. */
+function cellsOf(book: Book, bank: Totals, months: string[], over: string, { entered, onRound }: CellOptions = {}) {
+  const columns = new Map(book.plan.map((c) => [c.key, c]));
+  const place = new Map(months.map((m, i) => [m, i]));
+  /** By column. Null is one that is being worked out. */
+  const done = new Map<string, (number | undefined | null)[]>();
+  let holdings: Values | undefined;
+  const find = (key: string, i: number): number | undefined => {
+    const [c, m] = [columns.get(key), months[i]];
+    if (!c) {
+      if (!isHolding(key)) return m > over ? undefined : total(bank, { key, name: key, income: false }, m);
+      holdings ??= valuesOf(book, (month, k) => at(k, place.get(month) ?? -1), over, months.at(-1) ?? '');
+      return holdings.at(m, key);
+    }
+    if (c.holds === 'words') return undefined;
+    // For some months that are over, the sheet has a total of its own that isn't what its parts come to.
+    if (c.holds === 'total') return (m <= over ? book.typed[m]?.[key] : undefined) ?? addParts(c, (k) => at(k, i));
+    const look: Look = (back, of) => at(of ?? key, i - back);
+    const own = entered?.(c, i, look);
+    if (own) return own.v;
+    if (m > over || c.detail) return book.forecast[m]?.[key];
+    return book.typed[m]?.[key] ?? (c.holds ? undefined : total(bank, c, m) + worth(besides(book, m, key), look));
+  };
+  const at = (key: string, i: number): number | undefined => {
+    if (i < 0 || i >= months.length) return undefined;
+    let s = done.get(key);
+    if (!s) done.set(key, (s = []));
+    if (!(i in s)) {
+      s[i] = null;
+      s[i] = find(key, i);
+    }
+    const v = s[i];
+    if (v !== null) return v;
+    onRound?.();
+    return NaN;
+  };
+  return at;
+}
+
 export function figuresOf(book: Book, bank = addUp(book.rows)): Figures {
   const over = lastOver(book);
   const months = monthsOf(book, over);
   const place = new Map(months.map((m, i) => [m, i]));
-  const columns = new Map(book.plan.map((c) => [c.key, c]));
-  const done = new Map<string, Series>();
-  const series = (key: string): Series => {
-    const had = done.get(key);
-    if (had) return had;
-    const c = columns.get(key);
-    let s: Series = [];
-    if (c?.holds === 'total') {
-      const parts = new Map([...(c.adds ?? []), ...(c.takes ?? [])].map((k) => [k, series(k)]));
-      // For some months that are over, the sheet has a total of its own that isn't what its parts come to.
-      s = months.map((m, i) => (m <= over ? book.typed[m]?.[key] : undefined) ?? addParts(c, (k) => parts.get(k)![i]));
-    } else if (!c) s = months.map((m) => (m > over ? undefined : total(bank, { key, name: key, income: false }, m)));
-    else if (c.holds !== 'words') s = ownSeries(book, bank, c, months, over);
-    done.set(key, s);
-    return s;
-  };
-  const at = (month: string, key: string) => series(key)[place.get(month) ?? -1];
+  const cells = cellsOf(book, bank, months, over);
+  const at = (month: string, key: string) => cells(key, place.get(month) ?? -1);
   return { months, over, at, sum: (some, key) => some.reduce((n, m) => n + (at(m, key) ?? 0), 0) };
 }
+
+/** What the planning tab adds to a category's bank rows in a month. Less than 0 when it takes something off. */
+export const besidesAt = (book: Book, f: Pick<Figures, 'at'>, month: string, key: string) => worth(besides(book, month, key), (back, of) => f.at(addMonths(month, -back), of ?? key));
+
+/** What a category has come to so far in a month, whether or not that is over: its bank rows, or what is typed there instead. */
+export const soFar = (book: Book, f: Pick<Figures, 'at'>, bank: Totals, c: PlanColumn, month: string) => book.typed[month]?.[c.key] ?? total(bank, c, month) + besidesAt(book, f, month, c.key);
 
 /** The budget for a year: what is entered for it, or for a total what its parts come to. */
 export function budgetAt(book: Book, year: string, key: string): number | undefined {
@@ -102,30 +136,50 @@ export function budgetAt(book: Book, year: string, key: string): number | undefi
   return c?.holds === 'total' ? addParts(c, (k) => budgetAt(book, year, k)) : undefined;
 }
 
-/** Works out the months ahead again from what is entered for them. Months that are over keep the forecast they had. */
+/** What is entered for the months ahead, and for details in every month, worked out from everything else. */
+function workingOut(book: Book, months: string[], over: string): Entered {
+  return (c, i, look) => {
+    const e = months[i] > over || c.detail ? book.entered[months[i]]?.[c.key] : undefined;
+    if (e === undefined) return undefined;
+    const v = result(e, look);
+    return { v: Number.isFinite(v) ? v : undefined };
+  };
+}
+
+/**
+ * Works out again what is entered. For everything but details, months that are over keep the forecast that they had, to
+ * look back at.
+ */
 export function withForecasts(book: Book): Book {
   const over = lastOver(book);
   const months = monthsOf(book, over);
-  const ahead = months.findIndex((m) => m > over);
-  if (ahead < 0) return book;
-  const bank = addUp(book.rows);
-  const forecast: Book['forecast'] = {};
-  for (const [m, had] of Object.entries(book.forecast)) forecast[m] = { ...had };
-  for (const c of book.plan) {
-    if (c.holds === 'total' || c.holds === 'words') continue;
-    const entries = months.map((m, i): Entry | undefined => (i < ahead ? undefined : book.entered[m]?.[c.key]));
-    if (entries.every((e) => e === undefined)) continue;
-    const s = ownSeries(book, bank, c, months, over);
-    entries.forEach((e, i) => {
-      if (e === undefined) return;
-      const v = worth(e, (what, n) => {
-        if (what === 'ago') return s[i - n] ?? 0;
-        const some = s.slice(Math.max(0, i - n), i).filter((x) => x !== undefined);
-        return some.length ? some.reduce((a, b) => a + b, 0) / some.length : 0;
-      });
-      s[i] = v;
-      (forecast[months[i]] ??= {})[c.key] = v;
-    });
-  }
-  return { ...book, forecast };
+  const columns = book.plan.filter((c) => c.holds !== 'total' && c.holds !== 'words');
+  const entered = workingOut(book, months, over);
+  const forecast: Book['forecast'] = { ...book.forecast };
+  const mine = new Set<string>();
+  let isSame = true;
+  const at = cellsOf(book, addUp(book.rows), months, over, {
+    entered: (c, i, look) => {
+      const [own, m] = [entered(c, i, look), months[i]];
+      if (!own || forecast[m]?.[c.key] === own.v) return own;
+      isSame = false;
+      if (!mine.has(m)) forecast[m] = { ...forecast[m] };
+      mine.add(m);
+      if (own.v === undefined) delete forecast[m][c.key];
+      else forecast[m][c.key] = own.v;
+      return own;
+    },
+  });
+  // Month by month, because what is entered looks back.
+  months.forEach((_, i) => columns.forEach((c) => at(c.key, i)));
+  return isSame ? book : { ...book, forecast };
+}
+
+/** Whether what is entered here looks at itself in the end, by way of other columns. */
+export function goesRound(book: Book, month: string, key: string): boolean {
+  const over = lastOver(book);
+  const months = monthsOf(book, over);
+  let isRound = false;
+  cellsOf(book, addUp(book.rows), months, over, { entered: workingOut(book, months, over), onRound: () => (isRound = true) })(key, months.indexOf(month));
+  return isRound;
 }

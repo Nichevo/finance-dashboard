@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { loadedBook, sheetCopy } from '../sample/loaded';
 import { readBook, spent, writeBook, type Book } from './book';
 import { compareWithGoogle } from './compare';
+import { writeEntry } from './entry';
 import { figuresOf } from './figures';
 import { copyForGoogle, mergeGoogle } from './googleSync';
+import { namesOf } from './names';
 import { headsOf, moneyIn, overallTotals, typesOf } from './planColumns';
 import { enter } from './planEdit';
-import { countedIn, countOf, googleNames, keyAfter, keyFor, nameProblem, placesFor, planWith, shape, type Change } from './shape';
+import { countedIn, countOf, detailProblem, googleNames, keyAfter, keyFor, nameProblem, placesFor, planWith, shape, type Change } from './shape';
 
 const book = loadedBook();
 const MONTHS = ['2026-05', '2026-11', '2027-02', '2028-12'];
@@ -268,6 +270,88 @@ describe('a fresh copy of the sheet', () => {
   });
 });
 
+describe('columns that say more about others', () => {
+  const behind = (b: Book, key: string) => b.plan.filter((c) => c.detail && c.under === key).map((c) => c.name);
+  const NEW: Change = { do: 'addDetail', key: '# off-peak units', name: 'Off-peak units', under: 'power', after: '# units', holds: 'typed', detail: { year: 'sum', digits: 0 } };
+
+  it('can be added, and no total counts them', () => {
+    const b = enter(shape(book, [NEW]), [{ when: '2026-11', key: '# off-peak units', entry: 210 }]);
+    expect(behind(b, 'power')).toEqual(['Days', 'Price a unit', 'Price a day', 'Meter', 'Units', 'Off-peak units', 'Bill', 'Read by']);
+    expect(figuresOf(b).at('2026-11', '# off-peak units')).toBe(210);
+    for (const t of overallTotals(book.plan)) expect([t.name, at(b, t.key)]).toEqual([t.name, near(at(book, t.key))]);
+    // One for a column that had none, or for a total.
+    const first = shape(book, [{ ...NEW, under: 'rates', after: undefined } as Change, { ...NEW, key: '# guests', name: 'Guests', under: '= food' } as Change]);
+    expect([behind(first, 'rates'), behind(first, '= food')]).toEqual([['Off-peak units'], ['Guests']]);
+    expect(shape(book, [{ ...NEW, under: 'nothing' } as Change])).toBe(book);
+    expect(shape(b, [NEW]).plan).toEqual(b.plan);
+  });
+
+  it('can be moved, among the others and to another column', () => {
+    const b = shape(book, [{ do: 'move', key: '# bill', under: 'power' }]);
+    expect(behind(b, 'power')).toEqual(['Bill', 'Days', 'Price a unit', 'Price a day', 'Meter', 'Units', 'Read by']);
+    expect(shape(book, [{ do: 'move', key: '# bill', under: 'power', after: '# units' }])).toBe(book);
+    const c = shape(book, [{ do: 'move', key: '# cat food', under: 'groceries', after: '# bread' }]);
+    expect([behind(c, 'pets'), behind(c, 'groceries')]).toEqual([[], ['Fruit and veg', 'Meat and fish', 'Bread', 'Cat food']]);
+    // The rows still say the same, by the same key.
+    expect(at(c, 'pets')).toEqual(near(at(book, 'pets')));
+    expect(again(c).book.plan).toEqual(c.plan);
+  });
+
+  it('can say something else about a year, and be written in another way', () => {
+    const b = shape(book, [{ do: 'setDetail', key: '# days', detail: { year: 'average', digits: 1 } }]);
+    expect(column(b, '# days')!.detail).toEqual({ year: 'average', digits: 1 });
+    expect(shape(book, [{ do: 'setDetail', key: '# days', detail: { year: 'sum', digits: 0 } }])).toBe(book);
+    expect(column(again(b).book, '# days')!.detail).toEqual({ year: 'average', digits: 1 });
+    expect(again(shape(b, [{ do: 'setDetail', key: '# days', detail: { year: 'sum', digits: 0 } }])).book.shape).toBeUndefined();
+  });
+
+  it('keep their key when they get another name, and formulas show the new one', () => {
+    const b = shape(book, [{ do: 'rename', key: '# units', name: 'kWh' }]);
+    expect([column(b, '# units')!.name, b.entered['2026-11']['# bill']]).toEqual(['kWh', book.entered['2026-11']['# bill']]);
+    expect(writeEntry(b.entered['2026-11']['# bill'], namesOf(b).nameOf)).toBe('=[kWh]*[Price a unit] + [Days]*[Price a day]');
+    expect([detailProblem(book.plan, ' ', 'power'), detailProblem(book.plan, 'days', 'power'), detailProblem(book.plan, 'Days', 'power', '# days'), detailProblem(book.plan, 'Days', 'rates'), detailProblem(book.plan, 'Days [old]', 'rates')]).toEqual([
+      'Give it a name.', 'There already is a column called Days there.', null, null, 'A name can’t have [ or ] in it, because those stand around names in formulas.',
+    ]);
+    expect([keyFor(book.plan, 'Days', 'detail'), keyFor(book.plan, 'Guests', 'detail')]).toEqual(['# days 2', '# guests']);
+  });
+
+  it('leave the figures that looked at them as they were when they go', () => {
+    const b = shape(book, [{ do: 'remove', key: '# bill' }]);
+    expect(behind(b, 'power')).not.toContain('Bill');
+    expect(b.entered['2028-03'].power).toBe(figuresOf(book).at('2028-03', '# bill'));
+    expect(at(b, '= left over')).toEqual(near(at(book, '= left over')));
+    const c = shape(book, [{ do: 'remove', key: '# price a unit' }]);
+    const old = figuresOf(book).at('2026-11', '# price a unit');
+    expect(c.entered['2026-11']['# bill']).toBe(figuresOf(book).at('2026-11', '# bill'));
+    expect([old, c.entered['2026-11']['# price a unit']]).toEqual([0.3012, undefined]);
+    // The fresh copy still has it, and here it stays gone.
+    const m = again(b);
+    expect([behind(m.book, 'power').includes('Bill'), m.book.entered['2028-03'].power, differencesIn(m)]).toEqual([false, b.entered['2028-03'].power, []]);
+  });
+
+  it('go along when what they say more about is moved, gets another name, or goes', () => {
+    const b = shape(book, [{ do: 'rename', key: 'power', name: 'Electricity' }, { do: 'move', key: 'electricity', under: '= life' }]);
+    expect(behind(b, 'electricity')).toEqual(behind(book, 'power'));
+    expect(b.entered['2026-11']['# price a litre']).toBe(book.entered['2026-11']['# price a litre']);
+    const fuel = shape(book, [{ do: 'rename', key: 'fuel', name: 'Petrol' }]);
+    expect(fuel.entered['2026-11']['# price a litre']).toBe('if([# litres] > 0, [petrol]/[# litres], "")');
+    expect(at(fuel, '# price a litre')).toEqual(at(book, '# price a litre'));
+    const c = shape(book, [{ do: 'remove', key: 'pets' }]);
+    expect(column(c, '# cat food')).toBeUndefined();
+    // Groceries are still without the cat food, which was a number of its own.
+    expect([c.extra['2026-11'].groceries, at(c, 'groceries')]).toEqual([-40, near(at(book, 'groceries'))]);
+  });
+
+  it('come from a fresh copy, except for what was changed here', () => {
+    const mine = shape(enter(book, [{ when: '2026-11', key: '# days', entry: 31 }]), [NEW, { do: 'rename', key: '# days', name: 'Days billed' }]);
+    const m = again(mine);
+    expect([m.book.plan, m.book.shape]).toEqual([mine.plan, mine.shape]);
+    expect([m.book.entered['2026-11']['# days'], m.book.changed]).toEqual([31, { '2026-11': { '# days': { was: 30 } } }]);
+    expect(differencesIn(m)).toEqual([]);
+    expect(readBook(writeBook(mine)).plan).toEqual(mine.plan);
+  });
+});
+
 it('says where a column can go', () => {
   expect(placesFor(book.plan, false).map((p) => p.name)).toEqual(['Home', 'Home › Loan costs', 'Food', 'Car', 'Fun', 'Life', 'Savings', 'No group']);
   expect(placesFor(book.plan, true).map((p) => p.name)).toEqual(['Income']);
@@ -296,7 +380,8 @@ it('counts everything once, whatever is moved, added, renamed or removed', () =>
       expect(b.plan.flatMap((x) => [...(x.adds ?? []), ...(x.takes ?? []), ...(x.under ? [x.under] : [])]).filter((k) => !keys.has(k))).toEqual([]);
       for (const t of overallTotals(b.plan)) for (const x of b.plan) if (!x.holds) expect(Math.abs(countOf(b.plan, t, x.key))).toBeLessThanOrEqual(1);
     }
-    const gone = b.shape?.removed.filter((c) => c.key.startsWith('#')).map((c) => at(book, c.key)) ?? [];
+    // Only what a total counted makes a difference to it.
+    const gone = b.shape?.removed.filter((c) => c.holds === 'typed' && !c.detail).map((c) => at(book, c.key)) ?? [];
     expect(at(b, '= left over')).toEqual(near(leftOver.map((n, i) => n + gone.reduce((sum, g) => sum + g[i], 0))));
     const m = again(b, copy);
     for (const t of b.plan) if (t.holds === 'total') expect([t.key, at(m.book, t.key)]).toEqual([t.key, near(at(b, t.key))]);

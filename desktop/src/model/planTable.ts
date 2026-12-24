@@ -6,7 +6,7 @@ import type { Book, PlanColumn } from './book';
 import { addMonths, monthRange } from './dates';
 import { budgetAt, type Figures } from './figures';
 import { measureAt, measureName, measureOver, measuresOf, type Measure } from './measures';
-import { headsOf, incomeTotal, moneyIn, typesOf } from './planColumns';
+import { headsOf, incomeTotal, mainOf, moneyIn, typesOf } from './planColumns';
 import type { Hidden, Why } from './planHide';
 import { unplanned } from './totals';
 import { catKey } from './text';
@@ -54,7 +54,7 @@ export const OTHER = 'other';
 export const UNPLANNED = 'unplanned';
 
 /** Blocks take turns in these colours. */
-const COLOURS = 11;
+export const COLOURS = 11;
 /** A group that is a block of its own. */
 export const isGroup = (b: Block) => b.folds && b.key !== TOTALS && b.key !== MEASURES;
 
@@ -94,7 +94,7 @@ export interface TableOptions {
 
 /** The columns in view, block by block. */
 export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new Map(), all }: TableOptions): Block[] {
-  const { plan } = book;
+  const plan = mainOf(book.plan);
   const heads = headsOf(plan);
   const income = moneyIn(plan);
   const types = typesOf(plan);

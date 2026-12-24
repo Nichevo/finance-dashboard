@@ -3,7 +3,7 @@
  * differs from the sheet's.
  */
 import type { Book, PlanColumn } from './book';
-import { formulaFor } from './entry';
+import { formulaFor, writeEntry } from './entry';
 import { asText } from './googleSync';
 import { addMonths } from './dates';
 import { lastOver, monthsOf } from './figures';
@@ -110,6 +110,10 @@ export function planForGoogle(book: Book): PlanPaste | null {
   const newYear = newYearOf(book, added);
   if (newYear) out.newYear = newYear;
   const columns = new Map(book.plan.map((c) => [c.key, c]));
+  const cellAt = (key: string, row: number) => {
+    const col = place.ahead?.[key] ?? place.columns[key];
+    return col ? `${colLetters(col)}${row}` : undefined;
+  };
   const runs: { col: number; name: string; top: number; whens: string[]; lines: string[] }[] = [];
   const byColumn = new Map<string, string[]>();
   for (const when of Object.keys(book.changed).sort()) for (const key of Object.keys(book.changed[when])) byColumn.set(key, [...(byColumn.get(key) ?? []), when]);
@@ -129,7 +133,8 @@ export function planForGoogle(book: Book): PlanPaste | null {
         out.empty.push({ cell: `${colLetters(col)}${row}`, name: c.name, when });
         continue;
       }
-      const line = c.holds === 'words' ? asText(String(e)) : formulaFor(e, (n) => `${colLetters(col)}${row - n}`);
+      // A formula can look at a column that the sheet doesn't have. Then it gets what that comes to.
+      const line = c.holds === 'words' ? asText(String(e)) : (formulaFor(e, (back, of) => cellAt(of ?? key, row - back)) ?? writeEntry(book.forecast[when]?.[key] ?? 0));
       const last = runs[runs.length - 1];
       if (last?.col === col && last.top + last.lines.length === row && isYear(last.whens[0]) === isYear(when)) {
         last.whens.push(when);

@@ -1,6 +1,6 @@
 /** Dragging the headings of the planning table: where one goes when it is dropped over a column. */
 import type { PlanColumn } from './book';
-import { moneyIn } from './planColumns';
+import { mainOf, moneyIn } from './planColumns';
 import { INCOME, isGroup, MEASURES, OTHER, TOTALS, TYPES, UNPLANNED, type Block } from './planTable';
 import { familyOf, planWith, type Change } from './shape';
 
@@ -57,7 +57,7 @@ export function dropAt(plan: PlanColumn[], blocks: Block[], from: { col: number;
   const family = isNew ? new Set([mine.key]) : familyOf(plan, mine.key);
   const byKey = new Map(plan.map((c) => [c.key, c]));
   let [under, after, line]: [string | undefined, string | undefined, number] = [undefined, undefined, col];
-  const siblings = (group: string | undefined) => plan.filter((c) => c.under === group && !family.has(c.key) && c.holds !== 'words' && (group || (c.holds !== 'total' && c.income === isIncome)));
+  const siblings = (group: string | undefined) => mainOf(plan).filter((c) => c.under === group && !family.has(c.key) && c.holds !== 'words' && (group || (c.holds !== 'total' && c.income === isIncome)));
   const behind = (key: string) => {
     const all = familyOf(plan, key);
     return columns.reduce((n, c, i) => (c.block === over.block && all.has(c.key) ? i + 1 : n), col);

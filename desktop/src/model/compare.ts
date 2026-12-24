@@ -1,5 +1,6 @@
 /** Checks the tool against the Google sheet: every planning figure that both of them work out. */
 import { rowMonth, spent, type Book, type Txn } from './book';
+import { lookedAt } from './entry';
 import { figuresOf } from './figures';
 import type { GoogleCopy } from './googleCopy';
 import { worthsOf } from './holdings';
@@ -40,6 +41,8 @@ export interface Comparison {
 }
 
 const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+/** The same for what can be a price or a rate, where a small difference matters. */
+const sameDetail = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
 
 /** The rows Google counts a second time, by category and month. */
 function doubledRows(copy: GoogleCopy, book: Book): Map<string, Txn[]> {
@@ -62,6 +65,7 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
   const columns = new Map(book.plan.map((c) => [c.key, c]));
   const worths = worthsOf(book, figures);
   const holdings = new Map(book.holdings.map((h) => [h.key, h]));
+  const { columns: places = {}, ahead = {} } = copy.planning.place ?? {};
   const months = new Map<string, MonthCheck>();
   /** By column, the first row with something that the tool has otherwise, or couldn't read. */
   const firstOff = new Map<string, number>();
@@ -71,16 +75,21 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
     if (row < (firstOff.get(column) ?? Infinity)) firstOff.set(column, row);
   };
   copy.planning.unread.forEach(isOff);
-  /** Whether a forecast looks back at something that is off: higher up in its own column, or in the ones that a holding is paid from. */
+  /** Whether something that a figure looks at is off, up to so many months ago. */
+  const isAnyOff = (key: string, row: number) => [places[key], ahead[key]].some((c) => c !== undefined && row >= (firstOff.get(colLetters(c)) ?? Infinity));
+  /**
+   * Whether a figure looks at something that is off: higher up in its own column, in others that its formula looks at,
+   * or in the ones that a holding is paid from.
+   */
   const looksAtOff = (f: SheetFigure) => {
     const [column, row] = placeOf(f.cell);
-    const paid = (holdings.get(f.key)?.paid ?? []).map((k) => colLetters(copy.planning.place?.columns[k] ?? 0));
-    return row > (firstOff.get(column) ?? Infinity) || paid.some((c) => row >= (firstOff.get(c) ?? Infinity));
+    if (lookedAt((f.of ? book.entered : book.extra)[f.month]?.[f.key] ?? 0).some((x) => x.of !== null && isAnyOff(x.of, row - x.to))) return true;
+    return !!f.of && (row > (firstOff.get(column) ?? Infinity) || (holdings.get(f.key)?.paid ?? []).some((k) => isAnyOff(k, row)));
   };
   const why = (f: SheetFigure, tool: number): Partial<Difference> => {
     if (f.odd) return { odd: f.odd };
-    if (f.of === 'total') return { follows: true };
-    if (f.of === 'forecast') return looksAtOff(f) ? { follows: true } : {};
+    if (f.of === 'total' || looksAtOff(f)) return { follows: true };
+    if (f.of === 'forecast') return {};
     if (f.value === null) return {};
     const { income } = columns.get(f.key)!;
     const twice = doubled.get(`${f.key}|${f.month}`) ?? [];
@@ -89,14 +98,17 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
     const paid = bankTotal(totals, f.name, f.month, 'card');
     return income && paid && same(f.value - 2 * paid, tool) ? { paidByCard: true } : {};
   };
+  const off: (() => void)[] = [];
   for (const f of copy.planning.figures) {
     const tool = (holdings.has(f.key) ? worths : figures).at(f.month, f.key) ?? 0;
-    let check = months.get(f.month);
-    if (!check) months.set(f.month, (check = { month: f.month, checked: 0, differences: [] }));
+    const check = months.get(f.month) ?? { month: f.month, checked: 0, differences: [] };
+    months.set(f.month, check);
     check.checked++;
-    if (same(tool, f.value ?? 0)) continue;
-    check.differences.push({ cell: f.cell, name: f.name, month: f.month, google: f.value, tool, ...why(f, tool) });
+    if ((columns.get(f.key)?.detail ? sameDetail : same)(tool, f.value ?? 0)) continue;
     isOff(f.cell);
+    off.push(() => check.differences.push({ cell: f.cell, name: f.name, month: f.month, google: f.value, tool, ...why(f, tool) }));
   }
+  // What a figure looks at can stand further to the right, so why it is off comes after everything has been compared.
+  for (const add of off) add();
   return { months: [...months.values()].sort((a, b) => (a.month < b.month ? 1 : -1)), unread: copy.planning.unread };
 }

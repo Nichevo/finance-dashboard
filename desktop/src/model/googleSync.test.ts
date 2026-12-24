@@ -71,6 +71,15 @@ describe('loading a fresh copy of the sheet', () => {
     const older = { ...first, forecast: { ...first.forecast, '2026-11': { groceries: 600 } } };
     expect(load(older, open()).book.forecast).toMatchObject({ '2026-11': { groceries: 600 }, '2026-12': { lunches: 220 } });
   });
+
+  it('takes what is behind the figures from the sheet in every month', () => {
+    const first = load(emptyBook(), open()).book;
+    const older = { ...first, forecast: { ...first.forecast, '2026-05': { groceries: 600, '# days': 99 }, '2025-09': { groceries: 580, '# days': 98 } } };
+    const { forecast } = load(older, open()).book;
+    expect([forecast['2026-05'].groceries, forecast['2026-05']['# days'], forecast['2026-05']['# bill']]).toEqual([600, 31, first.forecast['2026-05']['# bill']]);
+    // There is no such month in the sheet.
+    expect(forecast['2025-09']).toEqual({ groceries: 580 });
+  });
 });
 
 describe('copy for Google', () => {

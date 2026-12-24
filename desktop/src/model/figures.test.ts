@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadedBook } from '../sample/loaded';
 import { emptyBook, type Book, type StatementRecord, type Txn } from './book';
-import { budgetAt, figuresOf, lastOver, monthsOf, withForecasts } from './figures';
+import { budgetAt, figuresOf, goesRound, lastOver, monthsOf, withForecasts } from './figures';
+import { enter } from './planEdit';
 
 const row = (kind: Txn['kind'], date: string, amount: number, category?: string) => ({ id: `${kind}|${date}|${amount}`, kind, date, who: 'Shop', amount, category }) as Txn;
 const statement = (kind: Txn['kind'], to: string) => ({ kind, to }) as StatementRecord;
@@ -44,11 +45,11 @@ describe('every figure', () => {
   });
 
   it('works out rules from the figures before them, and from other rules', () => {
-    const b = withForecasts({ ...book, entered: { ...book.entered, '2027-01': { ...book.entered['2027-01'], power: 100 }, '2027-02': { ...book.entered['2027-02'], power: 'last month*1.1' }, '2027-03': { ...book.entered['2027-03'], power: 'average 2' } } });
+    const b = withForecasts({ ...book, entered: { ...book.entered, '2027-01': { ...book.entered['2027-01'], rates: 100 }, '2027-02': { ...book.entered['2027-02'], rates: 'last month*1.1' }, '2027-03': { ...book.entered['2027-03'], rates: 'average 2' } } });
     const g = figuresOf(b);
-    expect(['2027-01', '2027-02', '2027-03'].map((m) => g.at(m, 'power'))).toEqual([100, expect.closeTo(110, 6), expect.closeTo(105, 6)]);
+    expect(['2027-01', '2027-02', '2027-03'].map((m) => g.at(m, 'rates'))).toEqual([100, expect.closeTo(110, 6), expect.closeTo(105, 6)]);
     // The next January is the same as this one.
-    expect(g.at('2028-01', 'power')).toBe(100);
+    expect(g.at('2028-01', 'rates')).toBe(100);
   });
 
   it('uses the forecast for a month that is over only until its rows are here', () => {
@@ -62,5 +63,49 @@ describe('every figure', () => {
     expect(budgetAt(book, '2027', '= food')).toBe(9800);
     expect(budgetAt({ ...book, entered: { ...book.entered, '2027': { ...book.entered['2027'], '= food': 9000 } } }, '2027', '= food')).toBe(9000);
     expect(budgetAt(book, '2029', '= food')).toBeUndefined();
+  });
+});
+
+describe('figures that are worked out from other columns', () => {
+  const book = loadedBook();
+  const at = (b: Book, month: string, key: string) => figuresOf(b).at(month, key);
+
+  it('follow what is behind them, in months that are over as well', () => {
+    const b = enter(book, [{ when: '2026-11', key: '# days', entry: 40 }, { when: '2027-02', key: '# price a unit', entry: 0.4 }]);
+    expect(at(b, '2026-11', '# bill')! - at(book, '2026-11', '# bill')!).toBeCloseTo(10 * 0.95, 6);
+    // The months after that have the new price, and from 2028 on the forecast for power is the bill.
+    expect(at(b, '2027-12', '# price a unit')).toBe(0.4);
+    expect(at(b, '2028-03', 'power')).toBeCloseTo(at(b, '2028-03', '# units')! * 0.4 + 30 * 0.95, 6);
+    expect(at(b, '2028-03', '= home')! - at(book, '2028-03', '= home')!).toBeCloseTo(at(b, '2028-03', 'power')! - at(book, '2028-03', 'power')!, 6);
+    // What the bank rows came to stays as it was.
+    expect(at(b, '2026-11', 'power')).toBe(at(book, '2026-11', 'power'));
+  });
+
+  it('are blank where the formula says so, or divides by nothing', () => {
+    expect([at(book, '2027-01', '# litres'), at(book, '2027-01', '# price a litre')]).toEqual([undefined, undefined]);
+    const b = enter(book, [{ when: '2026-11', key: '# price a litre', entry: '[fuel]/[# litres]' }, { when: '2026-11', key: '# litres', entry: null }]);
+    expect([at(b, '2026-11', '# price a litre'), b.forecast['2026-11']['# price a litre']]).toEqual([undefined, undefined]);
+  });
+
+  it('can look at totals, at bank rows, and at what a holding is worth', () => {
+    const b = enter(book, [
+      { when: '2026-11', key: '# litres', entry: '[fuel]*2 + [= food] last month' },
+      { when: '2027-03', key: 'hobbies', entry: 'if([$ bonus saver] last month > 0, [= food]/100, 0)' },
+    ]);
+    expect(at(b, '2026-11', '# litres')).toBeCloseTo(at(book, '2026-11', 'fuel')! * 2 + at(book, '2026-10', '= food')!, 6);
+    expect(at(b, '2027-03', 'hobbies')).toBeCloseTo(at(book, '2027-03', '= food')! / 100, 6);
+  });
+
+  it('tells when a formula would look at itself in the end', () => {
+    const entered = (when: string, key: string, entry: string): Book => ({ ...book, entered: { ...book.entered, [when]: { ...book.entered[when], [key]: entry } } });
+    expect(goesRound(book, '2028-03', 'power')).toBe(false);
+    expect(goesRound(entered('2028-03', '# days', '[power]/10'), '2028-03', '# days')).toBe(true);
+    expect(goesRound(entered('2028-03', '# days', '[= home]'), '2028-03', '# days')).toBe(true);
+    // The month before is something else, and so is a month that is over, where power has its bank rows.
+    expect(goesRound(entered('2028-03', '# days', '[power] last month'), '2028-03', '# days')).toBe(false);
+    expect(goesRound(entered('2026-11', '# days', '[power]/10'), '2026-11', '# days')).toBe(false);
+    // Should one come in with a copy of the sheet, it counts as nothing.
+    const b = withForecasts(entered('2028-03', '# days', '[power]/10'));
+    expect([at(b, '2028-03', '# days'), at(b, '2028-03', 'power')]).toEqual([undefined, expect.closeTo(at(book, '2028-03', '# units')! * 0.3012, 6)]);
   });
 });

@@ -1,6 +1,6 @@
 /**
- * Reads the values and formulas out of an .xlsx file, as Google Sheets writes it
- * (File > Download > Microsoft Excel). Styles, charts and the rest are ignored.
+ * Reads the values and formulas out of an .xlsx file, as Google Sheets writes it (File > Download > Microsoft Excel),
+ * and how the numbers in it are written. Colours, charts and the rest are ignored.
  */
 import { strFromU8, unzipSync, type Unzipped } from 'fflate';
 
@@ -11,6 +11,8 @@ export interface Cell {
   v?: CellValue;
   /** The formula without its "=". Filled-down formulas are written out in full. */
   f?: string;
+  /** The number of its style. */
+  s?: number;
 }
 
 /** "AB" -> 28 */
@@ -35,6 +37,9 @@ export class Grid {
   hidden = new Set<number>();
   lastRow = 0;
   lastCol = 0;
+
+  /** `formats` has how numbers are written, by the number of the style. */
+  constructor(private formats: string[] = []) {}
 
   set(row: number, col: number, cell: Cell) {
     let r = this.rows.get(row);
@@ -67,6 +72,11 @@ export class Grid {
     return this.get(row, col)?.f ?? '';
   }
 
+  /** Such as "0.00%". */
+  format(row: number, col: number): string {
+    return this.formats[this.get(row, col)?.s ?? 0] ?? 'General';
+  }
+
   *cells(): Generator<[number, number, Cell]> {
     for (const [r, cols] of this.rows) for (const [c, cell] of cols) yield [r, c, cell];
   }
@@ -96,8 +106,22 @@ export function shiftFormula(f: string, down: number, across: number): string {
   });
 }
 
-function readSheet(xml: string, strings: string[]): Grid {
-  const grid = new Grid();
+/** The number formats that a file doesn't have to spell out. */
+const USUAL_FORMATS: Record<string, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' };
+
+/** How each style writes its numbers. */
+function readFormats(xml: string): string[] {
+  const own = new Map<string, string>();
+  for (const m of xml.matchAll(/<numFmt\s([^>]*?)\/?>/g)) own.set(attr(m[1], 'numFmtId') ?? '', attr(m[1], 'formatCode') ?? '');
+  const cells = xml.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? '';
+  return [...cells.matchAll(/<xf\s([^>]*?)\/?>/g)].map((m) => {
+    const id = attr(m[1], 'numFmtId') ?? '0';
+    return own.get(id) ?? USUAL_FORMATS[id] ?? 'General';
+  });
+}
+
+function readSheet(xml: string, strings: string[], formats: string[]): Grid {
+  const grid = new Grid(formats);
   for (const m of xml.match(/<cols>([\s\S]*?)<\/cols>/)?.[1].matchAll(/<col\s([^>]*?)\/?>/g) ?? []) {
     const [level, isHidden] = [Number(attr(m[1], 'outlineLevel') ?? 0), attr(m[1], 'hidden') === '1'];
     for (let c = Number(attr(m[1], 'min')); (level || isHidden) && c <= Number(attr(m[1], 'max')); c++) {
@@ -114,7 +138,8 @@ function readSheet(xml: string, strings: string[]): Grid {
     const row = Number(ref[2]);
     const col = colNumber(ref[1]);
     const type = attr(m[1], 't');
-    const cell: Cell = {};
+    const style = Number(attr(m[1], 's') ?? 0);
+    const cell: Cell = style ? { s: style } : {};
     const raw = body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)?.[1];
     if (type === 'inlineStr') cell.v = joinText(body);
     else if (raw !== undefined) {
@@ -146,7 +171,7 @@ export interface Workbook {
 export function openWorkbook(bytes: Uint8Array): Workbook {
   let files: Unzipped;
   try {
-    files = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(f.name) });
+    files = unzipSync(bytes, { filter: (f) => /^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[^/]+\.xml)$/.test(f.name) });
   } catch {
     throw new Error('This file isn’t a spreadsheet the tool can open. In Google Sheets, use File > Download > Microsoft Excel (.xlsx).');
   }
@@ -166,6 +191,7 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
     if (name && path) sheets.set(name, path);
   }
   let strings: string[] | undefined;
+  const formats = files['xl/styles.xml'] ? readFormats(strFromU8(files['xl/styles.xml'])) : [];
   const done = new Map<string, Grid>();
   return {
     names: [...sheets.keys()],
@@ -175,7 +201,7 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
       const file = files[sheets.get(name) ?? ''];
       if (!file) return null;
       strings ??= files['xl/sharedStrings.xml'] ? [...strFromU8(files['xl/sharedStrings.xml']).matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => joinText(m[1] ?? '')) : [];
-      const grid = readSheet(strFromU8(file), strings);
+      const grid = readSheet(strFromU8(file), strings, formats);
       done.set(name, grid);
       return grid;
     },
