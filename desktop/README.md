@@ -122,6 +122,21 @@ forecast that you change in the planning table goes on into them straight away.
 - What only Google can fetch, such as `GOOGLEFINANCE`, is purple and keeps the figure of the last copy. A formula that looks
   at a part of the bank tab that the tool doesn't have does so too.
 - Rows, columns and tabs are added in the Google sheet for now. A fresh copy brings them along.
+- **Put this tab away**, below a table, takes a tab out of the list. Formulas that look at it keep working, and **Put away** at the
+  end of the list has it. Only one plan by age stays in the list by itself, the one that `AppConfig` names, so older plans and
+  scenarios are put away to begin with. Nothing changes in the Google sheet, and the spreadsheet copy has them as hidden sheets.
+
+### Resetting the plan
+
+A plan by age follows the figures of this tool, so it moves along with everything that is typed, and nobody can be far from it.
+**Reset the plan…**, above the plan that the app goes by, keeps it the way that it is on that day. *On track?* goes by the last one that
+was kept, here and in the app, from the last month that was over then.
+
+- Before you reset it, the window shows what the investments come to at each age now and in the plan that was kept, and what was typed in
+  differently since then. You can write down why you reset it.
+- The plans before that stay, with their day, the reason and what was different. The graph can have any of them beside the plan as it is
+  now, and the spreadsheet copy has them side by side.
+- As long as the plan was never reset, *On track?* goes by it as it is now.
 
 ## The graphs beside the tables
 
@@ -132,10 +147,10 @@ window narrower than about 1,160 pixels they hide by themselves.
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
   chosen cell is in. Below it is what is left over in each month of this year and the next two.
 - **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
-  one that the sheet's `AppConfig` tab names, so the figures are the same as in the app.
-- **Other tabs** has what everything is worth at each age, on tabs with a plan by age. After a change in the tool, a
-  second line has the plan without the changes that Google doesn't have yet. The headings of the columns are those
-  of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
+  one that the sheet's `AppConfig` tab names, as it was when you last reset it, so the figures are the same as in the app.
+- **Other tabs** has what everything is worth at each age, on tabs with a plan by age. **Beside it** has the second line: a plan that
+  was kept, the plan without the changes that Google doesn't have yet, or another tab with one, such as a scenario. The headings of the
+  columns are those of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
 
 ## The copy for the app
 
@@ -174,8 +189,9 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     how the master file has them (`tabFile.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
+  - plans that were kept, what was typed in differently since then, and tabs that are put away (`resets.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
-    `copyParts.ts`, `makeXlsx.ts`)
+    `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it.
@@ -203,6 +219,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   whatever their capitals, and `-2^2` is 4.
 - In the spreadsheet copy, the other tabs look for the plan's figures where Google has them. A tab of its own has them there,
   taken from the copy's planning table, so a change in that comes through.
+- A plan that was kept never changes any more, whatever a fresh copy brings. Resetting twice on one day leaves the last one.
+- A plan has what there is at the start of each year, unless the Decembers of the sheet show that it is at the end of it.
 - How the plan is arranged here stays too. A fresh copy of the sheet doesn't undo a new category, another
   name or another group, and what goes to the sheet has the names that it uses.
 - However a plan is rearranged, what is left over never changes, and no total counts anything twice. Totals

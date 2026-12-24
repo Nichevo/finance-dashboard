@@ -132,6 +132,8 @@ export interface PlanByAge {
   /** Which plan it is, when the tab has more than one. */
   name: string;
   ages: number[];
+  /** The year of each, when the tab has them. */
+  years?: number[];
   /** What everything is worth at each age. */
   now: number[];
   /** The same before the changes that were made here. Missing when it comes to the same. */
@@ -166,7 +168,15 @@ export function planByAge(tab: Tab, place: PlanPlace, calc: Calc, before: Calc |
   const was = before && rows.map((r) => read(before, r, one.col));
   const least = Math.max(1, ...now.filter(Number.isFinite).map((n) => Math.abs(n) / 2000));
   const isNew = was?.some((n, i) => Math.abs(n - now[i]) >= least || Number.isFinite(n) !== Number.isFinite(now[i]));
-  return { name: one.name, ages: rows.map((r) => read(calc, r, place.age)), now, ...(isNew ? { was: was! } : {}), at: rows.indexOf(row) };
+  const years = place.year ? { years: rows.map((r) => yearIn(read(calc, r, place.year!))) } : {};
+  return { name: one.name, ages: rows.map((r) => read(calc, r, place.age)), ...years, now, ...(isNew ? { was: was! } : {}), at: rows.indexOf(row) };
+}
+
+/** What another plan has at the same time as this one: in the same years, or else at the same ages. */
+export function besidePlan(plan: PlanByAge, other: PlanByAge): number[] {
+  const [mine, its] = plan.years && other.years ? [plan.years, other.years] : [plan.ages, other.ages];
+  const at = new Map(its.map((x, i) => [x, other.now[i]]));
+  return mine.map((x) => at.get(x) ?? NaN);
 }
 
 /** The first age at which the money is gone. Null when it lasts. */

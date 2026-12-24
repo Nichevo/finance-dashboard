@@ -6,7 +6,7 @@ import { emptyBook, type Book } from './book';
 import { budgetAt, figuresOf } from './figures';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
-import { leftOver, planByAge, planIn, runningTotal, runsOut } from './graphs';
+import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut } from './graphs';
 import { enter } from './planEdit';
 import { beforeChanges } from './before';
 import { calcOf } from './tabCalc';
@@ -137,11 +137,19 @@ describe('a plan by age', () => {
       ['Notes'],
     );
     expect(planIn(many)!.worth).toEqual([{ col: 3, name: 'Usual' }, { col: 5, name: 'Slower' }]);
-    expect(read(many, { row: 6, col: 4 })).toEqual({ name: 'Usual', ages: [45, 46, 47], now: [200, 300, 400], at: 1 });
+    expect(read(many, { row: 6, col: 4 })).toEqual({ name: 'Usual', ages: [45, 46, 47], years: [2026, 2027, 2028], now: [200, 300, 400], at: 1 });
     // This one ends sooner.
-    expect(read(many, { row: 6, col: 7 })).toEqual({ name: 'Slower', ages: [45, 46], now: [100, 150], at: 1 });
+    expect(read(many, { row: 6, col: 7 })).toEqual({ name: 'Slower', ages: [45, 46], years: [2026, 2027], now: [100, 150], at: 1 });
     // All of it is over, so that is what there is to see.
     expect(read(many, { row: 1, col: 1 }, 2031)!.ages).toEqual([44, 45, 46, 47]);
+  });
+
+  it('goes beside another plan by year, or else by age', () => {
+    const one = { name: '', ages: [45, 46, 47], years: [2026, 2027, 2028], now: [1, 2, 3], at: -1 };
+    // Someone can be a year younger in an older plan.
+    const older = { name: '', ages: [44, 45, 46], years: [2026, 2027, 2028], now: [10, 20, 30], at: -1 };
+    expect(besidePlan(one, older)).toEqual([10, 20, 30]);
+    expect(besidePlan(one, { ...older, years: undefined })).toEqual([20, 30, NaN]);
   });
 
   it('says at what age the money is gone', () => {

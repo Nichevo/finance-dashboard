@@ -10,7 +10,7 @@ import { readPlan } from '../model/future';
 import type { SafeAges, Tab } from '../model/insights';
 import { homeAlerts, safeAges, worthALook } from '../model/insights';
 import { readReference } from '../model/reference';
-import { onTrack } from '../model/onTrack';
+import { KEPT_PLAN, onTrack, readKept } from '../model/onTrack';
 import { OnTrackCard } from './OnTrackCard';
 import { BigMoves } from './BigMoves';
 
@@ -54,7 +54,7 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
     return {
       alerts: homeAlerts(ledger, new Date(), safe, trackSafe(safe), loadLimits(ledger.data.config)),
       insights: worthALook(ledger, plan, ref),
-      track: plan ? onTrack(ledger, plan) : null,
+      track: plan ? onTrack(ledger, plan, readKept(ds[KEPT_PLAN])) : null,
     };
   }, [ledger]);
   const loaded = new Date(loadedAt);

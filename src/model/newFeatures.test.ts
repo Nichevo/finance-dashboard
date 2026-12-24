@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLedger } from '../data/ledger';
+import { buildLedger, type Ledger } from '../data/ledger';
 import { loadSheet } from '../data/load';
 import { gridSource } from '../data/source';
 import { hideMoney, makeFmt } from '../format';
@@ -7,12 +7,12 @@ import { sampleHoldings } from '../sample/sampleHoldings';
 import { sampleSheet } from '../sample/sampleSheet';
 import { affordability, earliestRetirement } from './afford';
 import { drift, readTargetMix } from './drift';
-import { project, readPlan, whatIfDefs } from './future';
+import { project, readPlan, whatIfDefs, type Plan } from './future';
 import { homeAlerts } from './insights';
 import { readHoldings } from './invest';
 import type { Txn } from './merchants';
 import { bankTransactions } from './merchants';
-import { onTrack } from './onTrack';
+import { expectedYears, keepPlan, onTrack, readKept, writeKept } from './onTrack';
 import { outcomeRange, quantile, rng } from './range';
 import { defaultsOf } from './scenario';
 import { findSubscriptions } from './subscriptions';
@@ -45,6 +45,57 @@ describe('on track against the plan', () => {
     const one = onTrack(ledger, plan)!;
     delete cfg.settings.track_balances;
     expect(one.actual).toBeLessThan(all.actual);
+  });
+
+  /** The same plan for a sheet that writes down what there is at the end of each year. */
+  const atEnds = (ledger: Ledger, plan: Plan): Plan => {
+    const [now, next] = [2026, 2027].map((year) => ['fund_a', 'fund_b', 'retirement'].reduce((n, k) => n + ledger.num(k, ledger.monthRow(year, 12)!.row), 0));
+    return { ...plan, years: plan.years.map((y, i) => ({ ...y, balance: i === 0 ? now : i === 1 ? next : y.balance })) };
+  };
+
+  it('knows a plan that has what there is at the end of each year', async () => {
+    const { ledger, plan } = await setup();
+    expect(expectedYears(ledger, plan)[0]).toMatchObject({ year: 2025, worth: plan.years[0].balance });
+    const ends = atEnds(ledger, plan);
+    const [first, second] = expectedYears(ledger, ends);
+    expect(first).toMatchObject({ year: 2026, age: plan.years[0].age, worth: ends.years[0].balance });
+    const { income, pension, inheritance, expenses, other, added } = plan.years[0];
+    expect(second.added).toBeCloseTo(ends.years[1].added + income + pension + inheritance - expenses + other - added, 6);
+    const t = onTrack(ledger, ends)!;
+    expect(t.points[12].plan).toBeCloseTo(ends.years[0].balance, 6);
+    // Nothing in the plan is about the year before, so it starts at what there was.
+    expect(t.startGap).toBe(0);
+  });
+
+  it('goes by a plan that was kept, from the day that it was', async () => {
+    const { ledger, plan } = await setup();
+    const kept = keepPlan(ledger, plan, '2026-10-05')!;
+    const now = onTrack(ledger, plan)!;
+    expect(kept.from).toEqual({ year: 2026, month: now.month, worth: now.actual });
+    expect(readKept(writeKept(kept))!.years).toHaveLength(kept.years.length);
+    const t = onTrack(ledger, plan, readKept(writeKept(kept)))!;
+    expect([t.kept, t.from, t.startGap]).toEqual(['2026-10-05', now.month, null]);
+    expect(t.gap).toBeCloseTo(0, 1);
+    expect(t.points[now.month - 1].plan).toBeNull();
+    expect(t.points[12].plan).toBeCloseTo(now.points[12].plan!, 1);
+
+    // A plan that changes later on makes no difference to it.
+    const richer = { ...plan, years: plan.years.map((y) => ({ ...y, balance: y.balance * 1.5 })) };
+    const earlier = { ...kept, from: { year: 2026, month: 3, worth: kept.from.worth - 9000 } };
+    const later = onTrack(ledger, richer, earlier)!;
+    expect(later.expected).toBeCloseTo(earlier.from.worth + ((t.points[12].plan! - earlier.from.worth) * (now.month - 3)) / 9, 1);
+    expect(later.growth!.actual + later.added.actual).toBeCloseTo(9000, 1);
+  });
+
+  it('goes by the kept plan in the years after it, and by the sheet for the time before', async () => {
+    const { ledger, plan } = await setup();
+    const kept = keepPlan(ledger, plan, '2026-10-05')!;
+    const last = { ...kept, from: { year: 2025, month: 8, worth: 1 }, years: [{ year: 2025, age: 39, worth: 200000, added: 0 }, ...kept.years] };
+    expect(onTrack(ledger, plan, last)!.points[0].plan).toBe(200000);
+    expect(onTrack(ledger, plan, { ...last, from: { year: 2025, month: 12, worth: 210000 } })!.points[0].plan).toBe(210000);
+    expect(onTrack(ledger, plan, { ...kept, from: { ...kept.from, month: 12 } })).toEqual(onTrack(ledger, plan));
+    expect(readKept(undefined)).toBeNull();
+    expect(readKept([['Age'], ['40'], ['41']])).toBeNull();
   });
 });
 

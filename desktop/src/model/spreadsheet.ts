@@ -17,6 +17,7 @@ import { entryAt } from './planEdit';
 import { hiddenColumns, type Hidden } from './planHide';
 import { blocksOf, cellAt, colourOf, lastTwelve, nextTwelve, sumAt, yearsOf, type TableColumn, type TableRow } from './planTable';
 import type { Prices } from './prices';
+import { KEPT, resetsTab } from './resetsCopy';
 import { SHARES, sharesTab } from './sharesCopy';
 import { COLUMNS, TABLE_NAMES } from './statements';
 import { sheetTime } from './tabCalc';
@@ -160,33 +161,38 @@ function yearsTab(book: Book, figures: Figures, columns: Column[]): OutTab {
   return { name: 'Years', ...layout(columns, TOP), rows };
 }
 
-function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean, hasShares: boolean, others: TabsCopy): OutTab {
+/** What there is a tab for. `away` means that some of the other tabs are hidden. */
+type Has = Record<'details' | 'holdings' | 'shares' | 'kept' | 'away', boolean>;
+
+function aboutTab(now: string, has: Has, others: TabsCopy): OutTab {
   const steps = [
     `Type or paste new rows at the bottom of ${ROWS}, and copy the Month formula down.`,
     `When a month is over, copy its row in ${PLANNING} from the month above it, except for the date. Then the bank rows count instead of the forecasts.`,
-    ...(hasDetails ? [`Type new readings and prices in ${BREAKDOWNS}, in the row of their month.`] : []),
-    ...(hasHoldings ? [`Type what everything is worth over the forecasts in ${HOLDINGS}. The months below it go on from there.`] : []),
-    ...(hasShares ? [`For your shares, type new prices and exchange rates in ${SHARES}. The totals below them are what to type in ${HOLDINGS}.`] : []),
+    ...(has.details ? [`Type new readings and prices in ${BREAKDOWNS}, in the row of their month.`] : []),
+    ...(has.holdings ? [`Type what everything is worth over the forecasts in ${HOLDINGS}. The months below it go on from there.`] : []),
+    ...(has.shares ? [`For your shares, type new prices and exchange rates in ${SHARES}. The totals below them are what to type in ${HOLDINGS}.`] : []),
   ];
   const lines = [
     `A copy of everything in your Finance Tool, made on ${dateLabel(now.slice(0, 10))}.`,
     '',
     `${PLANNING} has the same groups and colours as the tool. Orange months are over: each figure adds up your bank rows with one formula. Green months are forecasts, with the same rules that you typed in. A number in blue was typed in.`,
     'Years adds up each year, with your budget for it and what is left of that.',
-    ...(hasDetails ? [`${BREAKDOWNS} has what is behind the figures, such as the units and the prices of your bills. A number in blue was typed in, and the others are worked out.`] : []),
-    ...(hasHoldings
+    ...(has.details ? [`${BREAKDOWNS} has what is behind the figures, such as the units and the prices of your bills. A number in blue was typed in, and the others are worked out.`] : []),
+    ...(has.holdings
       ? [
           `${HOLDINGS} has what everything is worth. Orange months have the values that you typed in. Green ones go on from the month above them, with the growth that you expect, which is at the top, and what ${PLANNING} pays in. What you paid into each investment is on the right.`,
           `${RETURNS} has what each investment returned, by year.`,
         ]
       : []),
-    ...(hasShares ? [`${SHARES} has how many shares you have, and what they are worth with the last prices.`] : []),
+    ...(has.shares ? [`${SHARES} has how many shares you have, and what they are worth with the last prices.`] : []),
+    ...(has.kept ? [`${KEPT} has your plan by age as it was each time that you reset it.`] : []),
     'Columns that are hidden in the tool are folded away here. Click a + above the letters of the columns to see them.',
     `${ROWS} has every row from your statements. A row without a category isn’t counted, and “${UNDECIDED}” still needs one.`,
     ...(others.tabs.length
       ? [
           `The tabs after that are the other tabs of your Google sheet, with their formulas.${others.plan ? ` These look for the figures of ${PLANNING} where Google has them, so ${others.plan} has them there. It takes them from the tabs of this copy.` : ''}`,
           `What only Google can work out, such as live prices, stays as it was.${others.noRows ? ` So do the ${others.noRows.toLocaleString('en-NZ')} formulas that look at the bank tab of your Google sheet.` : ''}`,
+          ...(has.away ? ['The ones that are put away in the tool are hidden here. Right-click the name of any tab and choose Unhide to see them.'] : []),
         ]
       : []),
     '',
@@ -198,8 +204,8 @@ function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean, hasSha
   return { name: ABOUT, widths: [120], rows: lines.map((v, i) => [{ v, look: i ? 'plain' : 'head' }]) };
 }
 
-/** The whole book as an .xlsx file. `from` says which version of the master file it was made from. */
-export function spreadsheetOf(book: Book, from: string, now: string, prices: Prices | null = null): Uint8Array {
+/** The whole book as an .xlsx file. `from` says which version of the master file it was made from, and `away` which of the other tabs are out of the list. */
+export function spreadsheetOf(book: Book, from: string, now: string, prices: Prices | null = null, away: Set<string> = new Set()): Uint8Array {
   const figures = figuresOf(book);
   const hidden = hiddenColumns(book, figures);
   const [columns, details] = [columnsOf(book, figures, hidden), detailColumns(book, hidden)];
@@ -218,16 +224,19 @@ export function spreadsheetOf(book: Book, from: string, now: string, prices: Pri
       return isText(k, m) && !isText(key, month) ? undefined : (at(k, m) ?? holdings.cellOf(k, m))?.replace(`${tab}!`, '');
     })?.replace(/^=/, '');
   const shares = sharesTab(book, prices);
+  const kept = resetsTab(book.resets);
   const mine = [
     planningTab(book, figures, columns, formulaOf),
     yearsTab(book, figures, columns),
     ...(details.length ? [breakdownsTab(book, figures, details, formulaOf, at)] : []),
     ...holdings.tabs,
     ...(shares ? [shares] : []),
+    ...(kept ? [kept] : []),
     rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c),
   ];
   const others = tabsCopy(book, sheetTime(new Date(now)), figures, worthsOf(book, figures), (key, month) => at(key, month) ?? holdings.cellOf(key, month), [...mine.map((t) => t.name), ABOUT]);
-  return makeXlsx([...mine, ...others.tabs, aboutTab(now, details.length > 0, holdings.tabs.length > 0, !!shares, others)], { program: PROGRAM, from });
+  const theirs = others.tabs.map((t, i) => (away.has(book.tabs[i]?.name) ? { ...t, isHidden: true } : t));
+  return makeXlsx([...mine, ...theirs, aboutTab(now, { details: details.length > 0, holdings: holdings.tabs.length > 0, shares: !!shares, kept: !!kept, away: theirs.some((t) => t.isHidden) }, others)], { program: PROGRAM, from });
 }
 
 /** Which version of the master file this copy was made from. Null when something other than the tool saved it last. */

@@ -20,6 +20,7 @@ import { readPrices, wantedPrices, type Prices } from '../model/prices';
 import { shape, type Change } from '../model/shape';
 import type { Share } from '../model/shares';
 import { findShares, type FoundShare } from '../model/sharesTab';
+import { awayIn } from '../model/resets';
 import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
@@ -610,7 +611,7 @@ export class Session {
           const there = await this.computer.readSpreadsheet(name);
           const its = there && madeFrom(there);
           if (there && its === null) continue;
-          if (its !== from) await this.computer.writeSpreadsheet(name, spreadsheetOf(book, from, this.now().toISOString(), prices));
+          if (its !== from) await this.computer.writeSpreadsheet(name, spreadsheetOf(book, from, this.now().toISOString(), prices, awayIn(book, this.state.app.part)));
           break;
         }
         this.copied = from;

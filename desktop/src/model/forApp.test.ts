@@ -197,7 +197,7 @@ describe('“On track?” in the tool', () => {
     const track = onTrackIn(book, part, NOW)!;
     expect(track).toEqual(inApp(book));
     expect([track.year, track.month, track.points.length]).toEqual([2026, 11, 13]);
-    expect(track.expected).toBeGreaterThan(track.points[0].plan);
+    expect(track.expected).toBeGreaterThan(track.points[0].plan!);
   });
 
   it('goes by what is typed here', () => {
