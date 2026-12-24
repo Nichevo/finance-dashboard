@@ -8,6 +8,7 @@ import { isCounted, worthsOf, type Holding, type Worths } from '../model/holding
 import { holdingBlocks, holdingColour, WEALTH, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
 import { isWorthForGoogle } from '../model/holdingsToGoogle';
 import { rowsFrom, timeOf } from '../model/planTable';
+import { isPriced, pricedAt } from '../model/priced';
 import { catKey } from '../model/text';
 import { readWorth } from '../model/worthEntry';
 import { yearAfter } from './addYear';
@@ -19,6 +20,7 @@ import { Grid, type Cell, type GridHandle, type GridText } from './Grid';
 import { hidingIt, HoldingDialog, whyAway } from './HoldingDialog';
 import { BOTTOM, figureOf, figureText, holdingSays, isBottom, THIN, timeText, type Row } from './holdingWords';
 import type { Session, State } from './session';
+import { SharesDialog } from './SharesDialog';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, readOver, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
 
@@ -44,6 +46,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   const copied = useRef<Copied<Entry> | null>(null);
   /** The one whose window is open, or null for a new one. */
   const [setting, setSetting] = useState<{ holding: Holding | null } | null>(null);
+  const [hasShares, setHasShares] = useState(false);
   const today = session.today();
   const thisMonth = monthOf(today);
 
@@ -165,6 +168,16 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
       }}
     />
   );
+  const sharesDialog = hasShares && (
+    <SharesDialog
+      state={state}
+      session={session}
+      onClose={() => {
+        setHasShares(false);
+        grid.current?.focus();
+      }}
+    />
+  );
 
   if (!rows.length || !columns.length) {
     return (
@@ -251,6 +264,13 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     const { n, as } = figureOf(w, view.show, r, c);
     return n === undefined || as !== 'money' ? [] : [n];
   });
+  /** What the prices say about the chosen cell, when that isn't what it has. */
+  const byPrices = (() => {
+    const h = openTo(at.row, at.column);
+    if (!state.prices || !h || at.row.is !== 'month' || !isPriced(book, h)) return undefined;
+    const n = pricedAt(book, state.prices, h, at.row.when, today);
+    return n === undefined || Math.abs(n - (worthAt(book, at.row.when, h.key) === null ? NaN : w.at(at.row.when, h.key)!)) < 0.00005 ? undefined : { h, n };
+  })();
   const isExpected = at.row.is === 'month' && at.row.ahead && at.column.is === 'one' && worthAt(book, at.row.when, at.column.key) !== null;
   /** The chosen cell stays in view when other columns come beside it. */
   const changeView = (v: Partial<View>) => {
@@ -267,7 +287,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     <div className="screen planning holdings">
       <header className="screen-head">
         <h1>Holdings</h1>
-        <TableTools view={view} onView={changeView} years={years} onNow={goBack} ticks={[yearTick('Year rows', view, changeView)]} hidden={hidden.size} hides="Ones with nothing in them for a year" adds={adds}>
+        <TableTools view={view} onView={changeView} years={years} onNow={goBack} ticks={[yearTick('Year rows', view, changeView)]} hidden={hidden.size} hides="Ones with nothing in them for a year" adds={adds} more={<button onClick={() => setHasShares(true)}>Shares…</button>}>
           <Choice label="Figures" all={SHOW} value={view.show} onChoose={(show) => changeView({ show })} />
         </TableTools>
       </header>
@@ -284,10 +304,18 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
         more={picked.length > 1 ? sumText(picked, money) : said.more}
       >
         {(send) =>
-          isExpected && (
+          isExpected ? (
             <span className="ways">
               <button onClick={() => send('')}>Back to its forecast</button>
             </span>
+          ) : (
+            byPrices && (
+              <span className="ways">
+                <button title="What it comes to with the prices of that day" onClick={() => session.usePrices(at.row.when, byPrices.h.key, `using the price of ${byPrices.h.name}`)}>
+                  Use the prices: {figureText({ n: byPrices.n, as: byPrices.h.is === 'rate' ? 'rate' : 'money' }, true)}
+                </button>
+              </span>
+            )
           )
         }
       </Bar>
@@ -331,6 +359,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
         <SizeButtons size={view.size} onSize={(size) => setView({ size })} />
       </footer>
       {dialog}
+      {sharesDialog}
     </div>
   );
 }

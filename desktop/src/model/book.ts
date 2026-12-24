@@ -7,7 +7,9 @@ import type { Entry } from './entry';
 import type { Holding } from './holdings';
 import type { Measure } from './measures';
 import { withOverallTotals } from './planColumns';
+import type { Priced } from './priced';
 import type { Shape } from './shape';
+import type { Share } from './shares';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
 import { catKey, cents, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
@@ -168,6 +170,10 @@ export interface Book {
   expect: ByMonth<Entry>;
   /** By month, the day that its values are for. Only when it isn't the usual one. */
   days: Record<string, number>;
+  /** The shares that some of them are made of. Missing when there are none. */
+  shares?: Share[];
+  /** The values that were filled in from prices. */
+  priced?: ByMonth<Priced>;
   /**
    * Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. `added`
    * means that adding a year filled the cell, and nobody typed in it since. "growth" stands for the row with how much

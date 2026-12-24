@@ -24,6 +24,7 @@ anyone. **It holds code and made-up sample data only.**
 | Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it. The tool never goes online: Dropbox does the syncing. |
 | Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows in it. |
 | Finance Tool's folders | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
+| Which prices the Finance Tool needs | `%LOCALAPPDATA%\MarketMonitor prices` on each PC: only symbols of shares and exchange rates, for MarketMonitor, which looks them up. Never how many there are or what they are worth. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
 
 ## Guards
@@ -61,7 +62,8 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 - It has no network access: the window may only talk to the app itself (Content-Security-Policy in
   `desktop/src-tauri/tauri.conf.json`), and the Rust side has no code that goes online.
 - The screens can only read files that the app listed for them (statement folders and Downloads) or that you
-  chose yourself. Only the master file, its backups and this PC's settings are ever written.
+  chose yourself. Only the master file, its backups, the spreadsheet copy, this PC's settings and the list of symbols
+  that need a price are ever written. That list can only hold symbols: the Rust side checks each of them.
 - Tests, the browser demo and the check on GitHub's Windows PC use made-up data (`desktop/src/sample/`).
 
 ## In the app

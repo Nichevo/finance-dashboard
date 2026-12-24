@@ -114,6 +114,18 @@ describe('what a value says', () => {
   });
 });
 
+describe('what a value from prices says', () => {
+  it('says so, until something else is typed', () => {
+    const priced = { '2026-05': { '$ gold': { n: 480 }, '$ usd': { n: 0.57 } } };
+    const b: Book = { ...book, priced, worth: { ...book.worth, '2026-05': { ...book.worth['2026-05'], '$ usd': 0.57 } } };
+    expect(says(month('2026-05'), '$ gold', 'worth', b)).toMatch(/\| Filled in from the prices of that day\. Nothing in Planning/);
+    expect(says(month('2026-05'), '$ usd', 'worth', b)).toBe('0.5700 | What one New Zealand dollar buys in USD | Filled in from the prices of that day');
+    expect(says(month('2026-05'), '$ gold')).not.toContain('prices');
+    const typed: Book = { ...b, priced: { '2026-05': { '$ gold': { n: 500 } } } };
+    expect(says(month('2026-05'), '$ gold', 'worth', typed)).not.toContain('prices');
+  });
+});
+
 describe('what a forecast says', () => {
   it('is how it comes about', () => {
     expect(says(month('2026-06'), '$ fund')).toBe('$1,413.00 | $1,300 the month before, $13 growth at 12.0% a year and $100 paid in | Fund in Planning goes into it');

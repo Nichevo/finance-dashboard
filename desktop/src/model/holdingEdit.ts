@@ -6,6 +6,7 @@ import type { Holding, Worths } from './holdings';
 import { isHolding } from './holdingValues';
 import type { Clash } from './planEdit';
 import type { Hidden, Why } from './planHide';
+import { withShares } from './shares';
 import { catKey, squash, toAmount } from './text';
 import { sameWorth } from './worthEntry';
 
@@ -118,7 +119,8 @@ export function removeHolding(book: Book, key: string): Book {
   const without = <T>(list: ByMonth<T>) => Object.keys(list).reduce((all, when) => put(all, when, key, undefined), list);
   const { show: had, ...rest } = book;
   const { [key]: _, ...show } = had ?? {};
-  return { ...rest, holdings: book.holdings.filter((h) => h.key !== key), worth: without(book.worth), expect: without(book.expect), changed: without(book.changed), ...(Object.keys(show).length ? { show } : {}) };
+  const left = { ...rest, holdings: book.holdings.filter((h) => h.key !== key), worth: without(book.worth), expect: without(book.expect), changed: without(book.changed), ...(book.priced ? { priced: without(book.priced) } : {}), ...(Object.keys(show).length ? { show } : {}) };
+  return withShares(left, book.shares ?? []);
 }
 
 /** Why a name can't be used, or null when it can. */
@@ -194,11 +196,12 @@ export function keepHoldings(fresh: Book, mine: Book): { book: Book; clashes: Cl
       if (sameWorth(change.was, google)) {
         book = putEntry(book, { when, key, entry }, listOf(when, key));
         book = { ...book, changed: put(book.changed, when, key, { was: google }) };
-      } else if (listOf(when, key) === 'worth' || fresh.worth[when]?.[key] === undefined) {
-        // What you expected of a month has done its work once the sheet has what it came to.
+      } else if ((listOf(when, key) === 'worth' || fresh.worth[when]?.[key] === undefined) && !sameWorth(entry, mine.priced?.[when]?.[key]?.n ?? null)) {
+        // What you expected of a month has done its work once the sheet has what it came to, and so has what was filled in
+        // from prices.
         clashes.push({ when, key, name: own.get(key)!.name, mine: entry, google });
       }
     }
   }
-  return { book, clashes };
+  return { book: withShares(book, mine.shares ?? []), clashes };
 }

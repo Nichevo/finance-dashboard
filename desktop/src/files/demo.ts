@@ -1,5 +1,6 @@
 /** A pretend computer for the browser demo and the tests: made-up files, kept in memory only. */
 import { googleCopy, statementFolder } from '../sample/files';
+import { fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { ChangedElsewhere, type Computer, type FileInfo, type SavedBook, type Settings } from './computer';
 
@@ -15,14 +16,23 @@ export interface DemoComputer extends Computer {
   aside: string[];
   /** The spreadsheet copies, by name. */
   spreadsheets: Map<string, Uint8Array>;
+  /** The symbols that prices were asked for. */
+  wanted: string[];
 }
 
-export function demoComputer(options: { copyToClipboard?: (text: string) => Promise<void> } = {}): DemoComputer {
+interface Options {
+  copyToClipboard?: (text: string) => Promise<void>;
+  /** Whether something answers when it asks for prices. */
+  hasPrices?: boolean;
+}
+
+export function demoComputer(options: Options = {}): DemoComputer {
   const from = '2025-01';
   const rows = fakeRows(from);
   const started = Date.now();
   const statements = statementFolder(rows).map((f, i, all) => ({ ...f, path: `${STATEMENTS}\\${f.name}`, modified: started - (all.length - i) * 60 * MINUTE }));
   const sheet = { ...googleCopy(rows, { from }), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
+  const shares = { ...sharesCopy(), path: 'C:\\Downloads\\Sample investments.xlsx', modified: started - 90 * MINUTE };
   const info = ({ path, name, modified }: FileInfo): FileInfo => ({ path, name, modified });
   let settings: Settings | null = null;
   const me: DemoComputer = {
@@ -30,6 +40,7 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
     saved: null,
     aside: [],
     spreadsheets: new Map(),
+    wanted: [],
     settings: async () => settings,
     saveSettings: async (s) => {
       settings = s;
@@ -37,14 +48,14 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
     dropbox: async () => 'C:\\Dropbox',
     findStatements: async () => [{ path: STATEMENTS, files: statements.length, newest: statements[statements.length - 1].modified }],
     statementFiles: async (folder) => (folder === STATEMENTS ? statements.map(info) : []),
-    downloads: async () => [info(sheet)],
+    downloads: async () => [info(sheet), info(shares)],
     read: async (path) => {
-      const f = [...statements, sheet].find((x) => x.path === path);
+      const f = [...statements, sheet, shares].find((x) => x.path === path);
       if (!f) throw new Error(`${path} isn’t there any more.`);
       return f.bytes;
     },
     chooseFolder: async () => ROOT,
-    chooseFile: async (_title, kind) => info(kind === 'spreadsheet' ? sheet : statements[statements.length - 1]),
+    chooseFile: async (title, kind) => info(kind === 'statement' ? statements[statements.length - 1] : /shares/.test(title) ? shares : sheet),
     readBook: async () => me.saved,
     stamp: async () => me.saved?.stamp ?? null,
     writeBook: async (_folder, text, was) => {
@@ -58,6 +69,10 @@ export function demoComputer(options: { copyToClipboard?: (text: string) => Prom
     readSpreadsheet: async (name) => me.spreadsheets.get(name) ?? null,
     writeSpreadsheet: async (name, bytes) => {
       me.spreadsheets.set(name, bytes);
+    },
+    prices: async () => (options.hasPrices && me.wanted.length ? fakePrices(me.wanted, new Date()) : null),
+    wantPrices: async (symbols) => {
+      me.wanted = symbols;
     },
     copy: async (text) => {
       me.copied.push(text);

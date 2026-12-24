@@ -223,15 +223,20 @@ function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
   );
 }
 
+/** A name without the number that a browser puts behind it when there is a file with that name already. */
+const plainName = (file: string) => file.replace(/( ?\(\d+\))?\.xlsx$/i, '').toLowerCase();
+
 export function Google({ state, session, toStatements }: { state: State; session: Session; toStatements: () => void }) {
   const { book, check, busy } = state;
   const [newest, setNewest] = useState<FileInfo | null>(null);
+  const last = book.google?.file;
   useEffect(() => {
-    const find = () => session.computer.downloads().then((f) => setNewest(f[0] ?? null), () => setNewest(null));
+    // Another sheet can have been downloaded since, such as the one with your shares.
+    const find = () => session.computer.downloads().then((all) => setNewest((last ? all.find((f) => plainName(f.name) === plainName(last)) : all[0]) ?? null), () => setNewest(null));
     void find();
     window.addEventListener('focus', find);
     return () => window.removeEventListener('focus', find);
-  }, [session]);
+  }, [session, last]);
   const loaded = book.google ? Date.parse(book.google.loaded) : 0;
   const isNew = newest && newest.modified > loaded;
   const paste = useMemo(() => planForGoogle(book), [book]);

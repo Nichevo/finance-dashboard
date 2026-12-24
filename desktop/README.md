@@ -4,7 +4,8 @@ A Windows app for bank statements, monthly totals and forecasts. It reads the st
 your bank and Wise, adds only the rows that are new, suggests a category for each one, and adds up
 every category by month. The planning table has those totals and the forecasts after them in one place, to
 type into like a sheet. The breakdowns table has what is behind those figures, such as the readings and prices of
-a power bill. The holdings table has what you own and owe, and says what it returned.
+a power bill. The holdings table has what you own and owe, and says what it returned. Shares and exchange rates get their
+values from prices.
 
 Google Sheets is still the master. The tool copies new rows, changed forecasts and new values in the sheet's own
 order for you to paste, then compares every figure with a fresh copy of the sheet.
@@ -18,6 +19,7 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
 | Which folders to use | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
+| Prices | `%LOCALAPPDATA%\MarketMonitor prices`, on each PC. See below. |
 
 The tool never goes online.
 
@@ -80,6 +82,25 @@ colours are those of the planning table: orange is what it was worth, green is a
   wealth, and which columns of the plan pay into it.
 - **+ Add** makes another one. One without anything in it for a year hides by itself, like a column of the plan.
 
+## Shares and prices
+
+What an investment is made of goes in the window behind **Shares…**: the symbol of each share, as Yahoo has it, and how
+many you have. Money in another currency has a symbol such as `$USD`. **Load them from a sheet…** finds them in a copy of a
+Google sheet that has a line for each, with a formula such as `=12.5*GOOGLEFINANCE("NZE:ABC")`.
+
+From the 21st of each month on, the table fills in what the shares were worth on that day, and the exchange rates. They
+are values like the ones that you type, so they also go to the Google sheet.
+
+The prices come from [MarketMonitor](https://github.com/Nichevo/marketmonitor), a program on the same PC that does go
+online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`:
+
+- `finance-tool.wanted.json`, from this tool, has the symbols that it needs a price for: `{ "app": "Finance Tool",
+  "symbols": ["ABC.NZ", "NZDUSD=X"] }`. It never says how many you have or what they are worth.
+- `finance-tool.prices.json`, from MarketMonitor, has when it was `saved`, the `prices`, each with its `symbol`, `currency`,
+  `closes` (by the date on its own exchange) and `last` (`at` and `price`), and the symbols that are `unknown`.
+
+Without that program, everything works as before, and you type the values yourself.
+
 ## How it fits together
 
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:
@@ -93,16 +114,19 @@ colours are those of the planning table: orange is what it was worth, green is a
     (`detailEntry.ts`)
   - holdings: every value and forecast (`holdingValues.ts`), what was paid in (`holdings.ts`), returns (`returns.ts`), typing
     (`worthEntry.ts`, `holdingEdit.ts`), and what the table shows (`holdingsTable.ts`)
+  - prices: what holdings are made of (`shares.ts`), finding that in a sheet (`sharesTab.ts`), what something cost on a day
+    (`prices.ts`), and filling in values (`priced.ts`)
   - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`,
     `detailsTab.ts`, `holdingsTab.ts`), the way there and back (`googleSync.ts`, `planToGoogle.ts`, `holdingsToGoogle.ts`) and
     comparing (`compare.ts`)
-  - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
+  - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `copyParts.ts`,
+    `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
-- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, dialogs.
+- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, prices, dialogs.
 - `src/sample/` makes the made-up data that tests and pictures use.
 
 ## Rules it keeps
@@ -138,6 +162,13 @@ colours are those of the planning table: orange is what it was worth, green is a
   that day when the two months then make much more sense, and the line above the table says so.
 - A loan costs its interest, over what was owed on average.
 - A return of more than 50% up or down is left out when hardly anything was in it for most of the time.
+- A value is only filled in once its day has come, there are prices of that day, and all of its shares have one. It
+  follows them until the day is over, and then stays as it is.
+- What you typed is never changed by a price. A value that you emptied, or took back with Undo, isn't filled in again
+  either: the button above the table does that.
+- American and European exchanges are still open when the day is over in New Zealand, so their price is the one of the
+  day before. A price that is more than ten days old doesn't count.
+- When the sheet has another value than the one that was filled in, the sheet's counts, without asking.
 - Your wealth is your investments and accounts without what you owe. Something that you keep apart, such as what
   a child has, doesn't count in it.
 - A category that the tool filled in doesn't count as evidence for later rows until it is in the sheet.
