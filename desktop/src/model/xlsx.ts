@@ -107,7 +107,10 @@ export function shiftFormula(f: string, down: number, across: number): string {
 }
 
 /** The number formats that a file doesn't have to spell out. */
-const USUAL_FORMATS: Record<string, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' };
+const USUAL_FORMATS: Record<string, string> = {
+  1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%',
+  14: 'd/mm/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'd/mm/yyyy h:mm',
+};
 
 /** How each style writes its numbers. */
 function readFormats(xml: string): string[] {

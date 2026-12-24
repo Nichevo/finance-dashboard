@@ -1,0 +1,255 @@
+/**
+ * What the finance app needs, in the way that it reads the Google sheet: which cells those are is in the sheet's own
+ * settings tab. Everything that the tool works out itself is put in new. The rest, such as a plan for later or what is
+ * known about funds, stays as it was in the last copy of the workbook that has it.
+ */
+import { CONFIG_TAB, parseConfig, type AppConfig } from '../../../src/config/appConfig';
+import { parseRange, quoteTab } from '../../../src/data/a1';
+import { buildLedger } from '../../../src/data/ledger';
+import { fingerprint, loadSheet, type SheetData } from '../../../src/data/load';
+import { sliceGrid, type SheetSource } from '../../../src/data/source';
+import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
+import { asShown } from './asShown';
+import { rowMonth, type Book, type Role, type Txn } from './book';
+import { MONTH_NAMES } from './dates';
+import { detailOver } from './detailTable';
+import { budgetAt, figuresOf } from './figures';
+import { worthsOf } from './holdings';
+import { isHolding } from './holdingValues';
+import { googleNames } from './shape';
+import { KINDS } from './statements';
+import type { Workbook } from './xlsx';
+
+/** What the app reads, as it was in the last copies of the workbooks. */
+export interface AppPart {
+  from: Record<string, CopyOf>;
+  sheet: SheetCopy;
+}
+
+/** A workbook that the app reads. */
+export interface AppWorkbook {
+  /** '' is the finance sheet. The others go by the setting that has their link. */
+  key: string;
+  /** Tabs that the app reads there. */
+  tabs: string[];
+  from?: CopyOf;
+}
+
+/** Gives the app's own reading code the cells of a downloaded workbook, the way that Google shows them. */
+export function sourceOf(wb: Workbook): SheetSource {
+  const shown = new Map<string, string[][] | null>();
+  const textOf = (tab: string) => {
+    if (!shown.has(tab)) {
+      const grid = wb.sheet(tab);
+      const rows: string[][] | null = grid && Array.from({ length: grid.lastRow }, () => []);
+      if (grid) for (const [r, c, cell] of grid.cells()) rows![r - 1][c - 1] = asShown(cell.v, grid.format(r, c));
+      shown.set(tab, rows);
+    }
+    return shown.get(tab)!;
+  };
+  return {
+    tabs: async () => wb.names,
+    batchGet: async (ranges, dimension) =>
+      ranges.map((range) => {
+        const rows = textOf(parseRange(range).tab);
+        return rows ? sliceGrid(rows, range, dimension) : [];
+      }),
+  };
+}
+
+const others = (config: AppConfig) => [...new Set(config.datasets.map((d) => d.workbook))].filter((w) => w !== '');
+
+/** The workbooks that the app reads, and which of them the tool has seen a copy of. */
+export function workbooksOf({ from, sheet }: AppPart): AppWorkbook[] {
+  const config = parseConfig(sheet.configGrid);
+  const tabsOf = (key: string) => [...new Set(config.datasets.filter((d) => d.workbook === key).map((d) => d.tab))];
+  return ['', ...others(config)].map((key) => ({ key, tabs: tabsOf(key), from: from[key] }));
+}
+
+const sealed = (sheet: Omit<SheetCopy, 'signature'>): SheetCopy => ({ ...sheet, signature: fingerprint(JSON.stringify([sheet.configGrid, sheet.columns, sheet.datasets, sheet.missing])) });
+
+/** What is left out for the app's own list of what is missing. */
+function withMissing(config: AppConfig, sheet: SheetCopy, from: AppPart['from']): SheetCopy {
+  const sets = new Set(config.datasets.map((d) => d.key));
+  const missing = [
+    ...sheet.missing.filter((m) => !sets.has(m.key)),
+    ...config.datasets.filter((d) => !sheet.datasets[d.key]).map((d) => ({ key: d.key, reason: from[d.workbook] ? `nothing in ${d.tab}!${d.range} (check the tab name and range)` : 'the Finance Tool hasn’t read a copy of this workbook yet' })),
+  ];
+  return sealed({ ...sheet, missing });
+}
+
+/**
+ * Takes what the app needs out of a copy of one of its workbooks. Null when this isn't one of them. The finance sheet
+ * comes first, because it says what the app reads in the others.
+ */
+export async function readForApp(part: AppPart | null, wb: Workbook, of: CopyOf): Promise<AppPart | null> {
+  const source = sourceOf(wb);
+  if (wb.names.includes(CONFIG_TAB)) {
+    const { config, configGrid, headers, columns, found, missing, datasets } = await loadSheet(source, () => new Date(of.loaded));
+    // What came from the other workbooks is still there, as long as the app still reads it.
+    const kept = config.datasets.flatMap((d) => (d.workbook && part?.from[d.workbook] && part.sheet.datasets[d.key] ? [[d.key, part.sheet.datasets[d.key]] as const] : []));
+    const from = { ...Object.fromEntries(Object.entries(part?.from ?? {}).filter(([key]) => others(config).includes(key))), '': of };
+    return { from, sheet: withMissing(config, { configGrid: configGrid!, headers: headers!, columns, found, missing, datasets: { ...datasets, ...Object.fromEntries(kept) }, signature: '' }, from) };
+  }
+  if (!part) return null;
+  const config = parseConfig(part.sheet.configGrid);
+  const [best] = workbooksOf(part)
+    .filter((w) => w.key !== '')
+    .map((w) => ({ ...w, there: w.tabs.filter((t) => wb.names.includes(t)).length }))
+    .sort((a, b) => b.there / b.tabs.length - a.there / a.tabs.length);
+  // A tab that has another name now is reported as missing. With fewer than half of them it is some other workbook.
+  if (!best || best.there * 2 < best.tabs.length) return null;
+  const sets = config.datasets.filter((d) => d.workbook === best.key);
+  const grids = await source.batchGet(sets.map((d) => `${quoteTab(d.tab)}!${d.range}`), 'ROWS');
+  const datasets = { ...part.sheet.datasets };
+  sets.forEach((d, i) => {
+    if (grids[i].length) datasets[d.key] = grids[i];
+    else delete datasets[d.key];
+  });
+  const from = { ...part.from, [best.key]: of };
+  return { from, sheet: withMissing(config, { ...part.sheet, datasets }, from) };
+}
+
+/** A number for the app to read. Never with an "e" in it, which it doesn't know. */
+const written = (n: number | undefined) => (n === undefined || !Number.isFinite(n) ? '' : n.toFixed(6).replace(/\.?0+$/, '').replace(/^-0$/, '0'));
+/** "Oct/2026" */
+const monthText = (month: string) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1].slice(0, 3)}/${month.slice(0, 4)}`;
+
+/** A row of the planning tab as the app gets it. `was` is the row that it has in the copy of the sheet. */
+interface Row {
+  is: 'month' | 'year' | 'budget' | 'other';
+  when: string;
+  was?: number;
+}
+
+interface Column {
+  field: string;
+  /** Counted from 1. */
+  col: number;
+}
+
+/** The app's columns that are in this tab. */
+function columnsIn(tab: string, { found }: SheetCopy): Column[] {
+  return Object.entries(found).flatMap(([field, at]) => {
+    const p = parseRange(at);
+    return p.tab === tab && p.c0 !== undefined ? [{ field, col: p.c0 + 1 }] : [];
+  });
+}
+
+/** The months, years and budgets that the sheet has, and those that were added here. */
+function rowsOf(config: AppConfig, sheet: SheetCopy, months: string[], budgets: string[]): Row[] | null {
+  const ledger = buildLedger({ ...sheet, config, loadedAt: '' } as SheetData);
+  const labels = sheet.columns[config.settings.month_field] ?? [];
+  if (!ledger.months.length) return null;
+  const were = new Map(ledger.months.map((m) => [`${m.year}-${String(m.month).padStart(2, '0')}`, m.row]));
+  const all = [...new Set([...were.keys(), ...months])].sort();
+  const years = new Map(ledger.years.map((y) => [String(y.year), y.row]));
+  const goals = new Map(ledger.goals.map((y) => [String(y.year), y.row]));
+  const marker = (text: string): Row[] => {
+    const at = labels.findIndex((l) => text && (l ?? '').trim().toLowerCase() === text.trim().toLowerCase());
+    return at < 0 ? [] : [{ is: 'other', when: '', was: at }];
+  };
+  const listed = (is: Row['is'], had: Map<string, number>, more: string[]) => [...new Set([...had.keys(), ...more])].sort().map((when): Row => ({ is, when, was: had.get(when) }));
+  return [
+    ...Array.from({ length: Math.min(...were.values()) }, (_, was): Row => ({ is: 'other', when: '', was })),
+    ...all.map((when): Row => ({ is: 'month', when, was: were.get(when) })),
+    ...marker(config.settings.years_marker),
+    ...(years.size ? listed('year', years, all.map((m) => m.slice(0, 4))) : []),
+    ...marker(config.settings.goals_marker),
+    ...(goals.size ? listed('budget', goals, budgets) : []),
+  ];
+}
+
+/** The app's columns of the planning tab, with the tool's own figures. */
+function planning(book: Book, config: AppConfig, sheet: SheetCopy): SheetCopy['columns'] {
+  const place = book.google?.plan;
+  if (!place) return {};
+  const f = figuresOf(book);
+  const w = worthsOf(book, f);
+  const rows = rowsOf(config, sheet, f.months, Object.keys(book.entered).filter((k) => k.length === 4));
+  if (!rows) return {};
+  const plan = new Map(book.plan.map((c) => [c.key, c]));
+  const keyIn = new Map(Object.entries(place.columns).map(([key, c]) => [c, key]));
+  const aheadIn = new Map(Object.entries(place.ahead ?? {}).map(([key, c]) => [c, key]));
+  const known = new Set(f.months);
+
+  /** What the tool has for a cell. Undefined when it is something that only the sheet knows. */
+  const own = (col: number, { is, when }: Row): string | undefined => {
+    const ahead = aheadIn.get(col);
+    if (ahead) return is === 'month' && when > w.last ? written(w.at(when, ahead)) : undefined;
+    const key = keyIn.get(col);
+    if (key === undefined || is === 'other') return undefined;
+    if (isHolding(key)) return is !== 'month' || (when > w.last && place.ahead?.[key]) ? undefined : written(w.at(when, key));
+    const c = plan.get(key);
+    // A column that was taken out here has nothing any more.
+    if (!c) return '';
+    if (c.holds === 'words') return is === 'month' ? (book.words[when]?.[key] ?? '') : undefined;
+    if (is === 'budget') {
+      const budget = budgetAt(book, when, key);
+      // The tool has no budgets for details, so those stay as they were.
+      return budget === undefined && c.detail ? undefined : written(budget);
+    }
+    if (is === 'month') return known.has(when) ? written(f.at(when, key)) : undefined;
+    const months = f.months.filter((m) => m.startsWith(when));
+    return months.length ? written(c.detail ? detailOver(f, months, c) : f.sum(months, key)) : undefined;
+  };
+  const label = ({ is, when }: Row) => (is === 'month' ? monthText(when) : when);
+  const columns = columnsIn(place.tab, sheet);
+  const isLabel = (field: string) => field === config.settings.month_field;
+  const had = (field: string, { was }: Row) => (was === undefined ? '' : (sheet.columns[field][was] ?? ''));
+  // The sheet can have a month at its end that nothing is planned for yet. It is as empty here, until something is.
+  const empty = new Set(rows.filter((r) => r.is === 'month' && r.was !== undefined && !Object.keys(book.entered[r.when] ?? {}).length && columns.every(({ field }) => isLabel(field) || !had(field, r))));
+  return Object.fromEntries(columns.map(({ field, col }) => {
+    const key = keyIn.get(col);
+    // Some totals start later than the figures that they add up. They start here where they do in the sheet.
+    const from = plan.get(key ?? '')?.holds === 'total' ? rows.find((r) => r.is === 'month' && had(field, r))?.when : undefined;
+    const before = ({ is, when }: Row) => from !== undefined && ((is === 'month' && when < from) || (is === 'year' && when < from.slice(0, 4)));
+    return [field, rows.map((r) => {
+      if (isLabel(field)) return had(field, r) || label(r);
+      return (empty.has(r) || before(r) ? undefined : own(col, r)) ?? had(field, r);
+    })];
+  }));
+}
+
+/** The app's columns of the bank tab, with every row that the tool has. New ones come after those that are in the sheet. */
+function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
+  const google = book.google;
+  if (!google) return {};
+  const nameOf = googleNames(book.shape);
+  const textOf = (role: Role, t: Txn): string | undefined => {
+    if (role.startsWith('raw:')) return t.raw[Number(role.slice(4))] ?? '';
+    if (role === 'category') return t.category ? nameOf(t.category) : '';
+    if (role === 'month') return monthText(rowMonth(t));
+    if (role === 'year') return rowMonth(t).slice(0, 4);
+    if (role === 'nzd') return t.category ? written(t.nzd) : '0';
+    return undefined;
+  };
+  const out: SheetCopy['columns'] = {};
+  for (const kind of KINDS) {
+    const block = google.blocks[kind];
+    if (!block) continue;
+    const columns = columnsIn(google.tab, sheet).filter((c) => c.col >= block.first && c.col < block.first + block.roles.length);
+    const mine = book.rows.filter((r) => r.kind === kind);
+    let next = block.nextRow;
+    const rowOf = new Map(mine.map((t) => [t, t.sheetRow ?? next++]));
+    for (const { field, col } of columns) {
+      const before = sheet.columns[field];
+      const role = block.roles[col - block.first];
+      // What else is in the column stays, such as its name, and rows that the tool passes over.
+      const cells = Array.from({ length: Math.max(before.length, next - 1) }, (_, i) => before[i] ?? '');
+      for (const [t, row] of rowOf) cells[row - 1] = textOf(role, t) ?? (t.sheetRow ? (before[row - 1] ?? '') : '');
+      out[field] = cells;
+    }
+  }
+  return out;
+}
+
+/** Google leaves out the empty cells at the end of a column. */
+const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.entries(columns).map(([field, cells]) => [field, cells.slice(0, cells.findLastIndex((c) => c !== '') + 1)]));
+
+/** What the app gets. */
+export function copyForApp(book: Book, { from, sheet }: AppPart, made: string): ToolCopy {
+  const config = parseConfig(sheet.configGrid);
+  const columns = trimmed({ ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) });
+  return { app: 'Finance Tool', version: 1, made, from, sheet: sealed({ ...sheet, columns }) };
+}

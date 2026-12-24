@@ -215,11 +215,13 @@ export interface FakeSheetOptions {
   room?: number;
   /** The last month with what everything is worth. */
   valued?: string;
+  /** Tabs that come after these. */
+  tabs?: OutTab[];
 }
 
 /** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. `places` tells where it has what everything is worth. */
 export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile & { places: FakePlaces } {
-  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2, valued = '2026-12' } = options;
+  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2, valued = '2026-12', tabs: more = [] } = options;
   const inSheet = rows.filter((r) => r.date <= `${to}-31`);
   const tables: Record<Kind, FakeRow[]> = {
     card: inSheet.filter((r) => r.kind === 'card'),
@@ -260,7 +262,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         if (kind === 'wise') {
           rates = nextNzd(rates, r.raw, f.amount, f.currency).rates;
           const nzd = f.currency === 'NZD' ? f.amount : f.amount / rates.rate[f.currency];
-          put(row, at - 5, toSerial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`);
+          put(row, at - 5, toSerial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`, 'mmm"/"yyyy');
           put(row, at - 4, r.category);
           put(row, at - 3, r.category ? nzd : 0, `IFERROR(IF(${L(at - 4)}${row}<>"",${L(at + 3)}${row}/IF($${L(at + 4)}${row}="NZD",1,SUMIF($${L(at - 2)}$1:$${L(at - 2)}$1,$${L(at + 4)}${row},$${L(at - 2)}${row}:$${L(at - 2)}${row})),0),0)`);
           put(row, at - 2, n ? rates.rate.USD : 0.6, n ? `IFERROR(SUMPRODUCT(($${L(at - 1)}$2:$${L(at - 1)}${row}=${L(at - 2)}$1&"T")*$${L(at + 3)}$2:$${L(at + 3)}${row}*$${L(at + 10)}$2:$${L(at + 10)}${row})/SUMIF($${L(at - 1)}$2:$${L(at - 1)}${row},${L(at - 2)}$1&"T",$${L(at + 3)}$2:$${L(at + 3)}${row}),${L(at - 2)}${row - 1})` : undefined);
@@ -271,7 +273,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         const after = at + width;
         const text = `$${L(at + (kind === 'card' ? 5 : 4))}`;
         put(row, after, r.category, n % 3 ? `IFERROR(INDEX($${L(at)}$2:$${L(after)}${row - 1},MATCH(${text}${row},${text}$2:${text}${row - 1},FALSE),${width + 1}),"")` : undefined);
-        put(row, after + 1, toSerial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`);
+        put(row, after + 1, toSerial(`${month}-01`), `Date(Year(${d}),Month(${d}),1)`, 'mmm"/"yyyy');
         let c = after + 2;
         if (kind === 'account') {
           put(row, c++, toSerial(weekStart(f.date)), `Date(Year(${d}),Month(${d}),Day(${d}))-WeekDay(Date(Year(${d}),Month(${d}),Day(${d})),1)+3`);
@@ -344,7 +346,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     put(3, CAT_FOOD_COLUMN, 'Cat food');
     months.forEach((m, n) => {
       const row = n + 4;
-      put(row, 1, toSerial(`${m}-01`));
+      put(row, 1, toSerial(`${m}-01`), undefined, 'mmm"/"yyyy');
       if (m <= to) put(row, CAT_FOOD_COLUMN, CAT_FOOD);
       const detailsOf = ({ name }: FakeColumn) => {
         for (const d of DETAILS) if (d.about === name) fillWith(row, d.name, m > to ? d.ahead?.(m) : d.over?.(m, (other, back = 0) => held.get(at(other, row - back)) ?? 0), d.format);
@@ -396,7 +398,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     const yearRow = new Map<string, number>();
     for (const y of years) {
       yearRow.set(y, row);
-      put(row, 1, toSerial(`${y}-01-01`));
+      put(row, 1, toSerial(`${y}-01-01`), undefined, 'yyyy');
       for (const { name, is } of PLAN_COLUMNS) {
         const L = colLetters(colOf(name));
         if (is !== 'words') fill(row, name, months.reduce((n, m, i) => (m.startsWith(y) ? n + (held.get(`${L}${i + 4}`) ?? 0) : n), 0), `SUMPRODUCT(($A$4:$A$${last}>=$A${row})*($A$4:$A$${last}<$A${row + 1})*${L}$4:${L}$${last})`);
@@ -420,7 +422,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
       }
     }
   };
-  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...THERE.map((c) => c.level)] }];
+  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...THERE.map((c) => c.level)] }, ...more];
   return { name: 'Sample finances.xlsx', bytes: makeXlsx(tabs), places: places! };
 }
 
