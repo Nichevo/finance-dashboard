@@ -9,8 +9,9 @@ import { buildLedger, type Ledger } from '../../../src/data/ledger';
 import { fingerprint, loadSheet, type SheetData } from '../../../src/data/load';
 import { sliceGrid, type SheetSource } from '../../../src/data/source';
 import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
-import { planHeaders, readPlan, type Plan } from '../../../src/model/future';
+import { planHeaders, type Plan } from '../../../src/model/future';
 import { keepPlan, KEPT_PLAN, onTrack, writeKept, type KeptPlan, type OnTrack } from '../../../src/model/onTrack';
+import { planOf } from '../../../src/model/planOf';
 import { asShown } from './asShown';
 import { rowMonth, type Book, type Role, type Txn } from './book';
 import { MONTH_NAMES } from './dates';
@@ -262,8 +263,9 @@ function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; p
   const config = parseConfig(sheet.configGrid);
   const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
   const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), ['plan']) };
-  const plan = readPlan(datasets.plan, config, now);
-  return plan && { ledger: buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() }), plan };
+  const ledger = buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() });
+  const plan = planOf(ledger, now);
+  return plan && { ledger, plan };
 }
 
 /** The app's "On track?": what the investments are worth this year, against the plan as it was last reset, or else as it is now. Null without a plan. */

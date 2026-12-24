@@ -3,8 +3,8 @@
  * and the plan.
  *
  * What a plan expects is taken as what the investments are worth at the end of each year. Some plans have the balance at
- * the start of a year instead, or are kept at the end of it: the ledger's own Decembers tell which. The expected balance
- * at the end of a month is that part of the way to the end of the year.
+ * the start of a year instead (`atYearEnd` tells which). The expected balance at the end of a month is that part of the
+ * way to the end of the year.
  *
  * A plan that follows the sheet moves along with every figure that is typed there, so nothing can ever be far from it.
  * The Finance Tool can keep the plan as it was on a day ("resetting" it), and then that is what counts from there on.
@@ -17,6 +17,7 @@ import { monthRows, monthIndex, sumGetter } from '../data/ledger';
 import { toNumber } from '../data/types';
 import { FLOW_KEYS } from './flow';
 import type { Plan, PlanYear } from './future';
+import { invested } from './planOf';
 
 export interface ExpectedYear {
   year: number;
@@ -67,42 +68,14 @@ export interface OnTrack {
   points: TrackPoint[];
 }
 
-function invested(ledger: Ledger, year: number, month: number): number | null {
-  const r = ledger.monthRow(year, month);
-  if (!r) return null;
-  const only = (ledger.data.config.settings.track_balances ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  let total = 0, any = false;
-  for (const b of ledger.data.config.balances) {
-    if (b.group === 'debt' || !ledger.has(b.key) || (only.length && !only.includes(b.key))) continue;
-    const v = ledger.num(b.key, r.row);
-    if (!Number.isFinite(v)) continue;
-    total += v;
-    any = true;
-  }
-  return any ? total : null;
-}
-
-/** Whether the plan has what there is at the end of each year, going by the Decembers that the ledger has. */
-function isAtYearEnd(ledger: Ledger, plan: Plan): boolean {
-  let start = 0, end = 0;
-  for (const y of plan.years) {
-    const [before, after] = [invested(ledger, y.year - 1, 12), invested(ledger, y.year, 12)];
-    if (before === null || after === null || !Number.isFinite(y.balance)) continue;
-    start += Math.abs(y.balance - before);
-    end += Math.abs(y.balance - after);
-  }
-  // Being a bit nearer can be chance.
-  return end < start / 2;
-}
-
 const leftOver = (y: PlanYear | undefined) => (y ? y.income + y.pension + y.inheritance - y.expenses + y.other - y.added : 0);
 
 /** What a plan expects at the end of each year. */
-export function expectedYears(ledger: Ledger, plan: Plan): ExpectedYear[] {
+export function expectedYears(plan: Plan): ExpectedYear[] {
   const { years } = plan;
   if (!years.length) return [];
   // Such a plan puts what was left over in a year into the next one.
-  if (isAtYearEnd(ledger, plan)) return years.map((y, i) => ({ year: y.year, age: y.age, worth: y.balance, added: y.added + leftOver(years[i - 1]) }));
+  if (plan.atYearEnd) return years.map((y, i) => ({ year: y.year, age: y.age, worth: y.balance, added: y.added + leftOver(years[i - 1]) }));
   const [first] = years;
   return [
     { year: first.year - 1, age: first.age - 1, worth: first.balance, added: NaN },
@@ -115,7 +88,7 @@ export function keepPlan(ledger: Ledger, plan: Plan, on: string): KeptPlan | nul
   const last = ledger.lastActual;
   const worth = last ? invested(ledger, last.year, last.month) : null;
   if (!last || worth === null) return null;
-  const years = expectedYears(ledger, plan).filter((y) => y.year >= last.year && Number.isFinite(y.worth));
+  const years = expectedYears(plan).filter((y) => y.year >= last.year && Number.isFinite(y.worth));
   return years.length ? { on, from: { ...last, worth }, years } : null;
 }
 
@@ -140,7 +113,7 @@ export function onTrack(ledger: Ledger, plan: Plan, kept: KeptPlan | null = null
   if (!asOf) return null;
   // It says nothing about the time before it was kept.
   if (kept && monthIndex(asOf.year, asOf.month) < monthIndex(kept.from.year, kept.from.month)) return onTrack(ledger, plan);
-  const years = kept ? kept.years : expectedYears(ledger, plan);
+  const years = kept ? kept.years : expectedYears(plan);
   const y = years.find((x) => x.year === asOf.year);
   const actual = invested(ledger, asOf.year, asOf.month);
   if (!y || !Number.isFinite(y.worth + y.added) || actual === null) return null;

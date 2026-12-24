@@ -13,7 +13,9 @@
  * "#n" picks the nth column with that header.
  *
  * How the plan grows (the same rule as the sheet's own model): each year the
- * balance grows at the return, plus what was added and left over. From two
+ * balance grows at the return, plus what was added and left over. When the plan
+ * has the balance at the end of each year, that is what was added in the year
+ * itself and left over in the one before (`atYearEnd`, see planOf.ts). From two
  * years before full retirement, `reserve_years` of
  * spending are held at `reserve_rate` instead.
  *
@@ -48,6 +50,8 @@ export const PARTS = ['food', 'travel', 'misc', 'fun', 'low_food', 'low_travel',
 
 export interface Plan {
   years: PlanYear[];
+  /** Whether the balance of a year is what there is at the end of it, with that year's own `added` in it already. Else it is at the start. */
+  atYearEnd: boolean;
   /** Row of the current year. */
   start: number;
   partAge: number;
@@ -127,7 +131,7 @@ export function readPlan(grid: Grid | undefined, cfg: AppConfig, today = new Dat
   const firstPension = years.find((y) => y.pension > 0);
   const pension = Number.isFinite(toNumber(s.pension_amount)) ? toNumber(s.pension_amount) : firstPension?.pension ?? 0;
   const pensionAge = Number.isFinite(toNumber(s.pension_age)) ? toNumber(s.pension_age) : firstPension?.age ?? 67;
-  return { years, start, partAge, fullAge, partShare, incomeGrowth, pension, pensionAge };
+  return { years, atYearEnd: false, start, partAge, fullAge, partShare, incomeGrowth, pension, pensionAge };
 }
 
 export function whatIfDefs(plan: Plan, cfg: AppConfig): AssumptionDef[] {
@@ -208,7 +212,9 @@ export function project(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOpt
     const partnerOff = a.partner === 0 ? y.parts.partner_income : 0;
     const spending = (y.expenses + partnerOff + (opts.extraSpend?.(y, t) ?? 0)) * (1 + (a.spend ?? 0)) * (1 + (a.costRise ?? 0)) ** t;
     const deflate = (1 + a.inflation) ** t;
-    const flow = income + pension - spending + (a.inherit ? y.inheritance : 0) / deflate + y.other / deflate + (opts.lump?.(y.age) ?? 0);
+    // What was added in a year is in the balance at the end of it, so that needs what the next year adds.
+    const later = plan.atYearEnd && i + 1 < years.length ? years[i + 1].added - y.added : 0;
+    const flow = income + pension - spending + (a.inherit ? y.inheritance : 0) / deflate + y.other / deflate + later + (opts.lump?.(y.age) ?? 0);
     if (locked > 0 && y.age >= until) locked = 0;
     path.push({ age: y.age, balance, outside: balance - locked, income: income + pension, spending });
     if (runsOut == null && balance < 0) runsOut = y.age;

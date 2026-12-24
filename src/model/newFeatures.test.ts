@@ -7,12 +7,13 @@ import { sampleHoldings } from '../sample/sampleHoldings';
 import { sampleSheet } from '../sample/sampleSheet';
 import { affordability, earliestRetirement } from './afford';
 import { drift, readTargetMix } from './drift';
-import { project, readPlan, whatIfDefs, type Plan } from './future';
+import { project, whatIfDefs, type Plan } from './future';
 import { homeAlerts } from './insights';
 import { readHoldings } from './invest';
 import type { Txn } from './merchants';
 import { bankTransactions } from './merchants';
 import { expectedYears, keepPlan, onTrack, readKept, writeKept } from './onTrack';
+import { isAtYearEnd, planOf } from './planOf';
 import { outcomeRange, quantile, rng } from './range';
 import { defaultsOf } from './scenario';
 import { findSubscriptions } from './subscriptions';
@@ -21,7 +22,7 @@ const today = new Date('2026-10-05T00:00:00Z');
 const setup = async () => {
   const data = await loadSheet(gridSource(sampleSheet()), () => today, () => gridSource(sampleHoldings()));
   const ledger = buildLedger(data);
-  const plan = readPlan(data.datasets.plan, data.config, today)!;
+  const plan = planOf(ledger, today)!;
   return { data, ledger, plan, cfg: data.config, a: defaultsOf(whatIfDefs(plan, data.config)) };
 };
 
@@ -50,14 +51,16 @@ describe('on track against the plan', () => {
   /** The same plan for a sheet that writes down what there is at the end of each year. */
   const atEnds = (ledger: Ledger, plan: Plan): Plan => {
     const [now, next] = [2026, 2027].map((year) => ['fund_a', 'fund_b', 'retirement'].reduce((n, k) => n + ledger.num(k, ledger.monthRow(year, 12)!.row), 0));
-    return { ...plan, years: plan.years.map((y, i) => ({ ...y, balance: i === 0 ? now : i === 1 ? next : y.balance })) };
+    const ends = { ...plan, years: plan.years.map((y, i) => ({ ...y, balance: i === 0 ? now : i === 1 ? next : y.balance })) };
+    return { ...ends, atYearEnd: isAtYearEnd(ledger, ends) };
   };
 
   it('knows a plan that has what there is at the end of each year', async () => {
     const { ledger, plan } = await setup();
-    expect(expectedYears(ledger, plan)[0]).toMatchObject({ year: 2025, worth: plan.years[0].balance });
+    expect(expectedYears(plan)[0]).toMatchObject({ year: 2025, worth: plan.years[0].balance });
     const ends = atEnds(ledger, plan);
-    const [first, second] = expectedYears(ledger, ends);
+    expect([plan.atYearEnd, ends.atYearEnd]).toEqual([false, true]);
+    const [first, second] = expectedYears(ends);
     expect(first).toMatchObject({ year: 2026, age: plan.years[0].age, worth: ends.years[0].balance });
     const { income, pension, inheritance, expenses, other, added } = plan.years[0];
     expect(second.added).toBeCloseTo(ends.years[1].added + income + pension + inheritance - expenses + other - added, 6);

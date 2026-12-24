@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { buildLedger, type Ledger } from '../../../src/data/ledger';
 import { lock, newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
-import { readPlan } from '../../../src/model/future';
 import { onTrack } from '../../../src/model/onTrack';
+import { planOf } from '../../../src/model/planOf';
 import { appSheet, fieldOf, fundsCopy } from '../sample/app';
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
@@ -189,8 +189,8 @@ describe('“On track?” in the tool', () => {
   const NOW = new Date(LOADED);
   /** What the app itself makes of its copy. */
   const inApp = (b: Book) => {
-    const { data } = ledgerOf(b, part);
-    return onTrack(ledgerOf(b, part), readPlan(data.datasets.plan, data.config, NOW)!);
+    const ledger = ledgerOf(b, part);
+    return onTrack(ledger, planOf(ledger, NOW)!);
   };
 
   it('is the same as in the app', () => {
