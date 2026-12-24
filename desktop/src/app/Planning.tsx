@@ -22,6 +22,7 @@ import { useChosen, type Place } from './chosen';
 import type { EntryBoxHandle } from './EntryBox';
 import { list, percent, plural, whole } from './format';
 import { calledIn, whyNot } from './formulaWords';
+import { Beside, PlanningGraphs, useGraphs } from './Graphs';
 import { Grid, type Cell, type GridHandle, type GridText, type Heading } from './Grid';
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
@@ -51,6 +52,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const figures = useMemo(() => figuresOf(book), [book]);
   const bank = useMemo(() => addUp(book.rows), [book.rows]);
   const [view, setView] = useView(first && ((v) => withColumn(plan, showing(v, first.when, figures.over), first.key)));
+  const graphs = useGraphs();
   const grid = useRef<GridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<Copied<Entry> | null>(null);
@@ -373,7 +375,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           onView={changeView}
           years={years}
           onNow={goBack}
-          ticks={[yearTick('Year totals', view, changeView), { name: 'Budgets', isOn: view.budgets, onTurn: (budgets) => changeView({ budgets }) }]}
+          ticks={[yearTick('Year totals', view, changeView), { name: 'Budgets', isOn: view.budgets, onTurn: (budgets) => changeView({ budgets }) }, graphs.tick]}
           hidden={away}
           hides="Columns with nothing in them for a year"
           adds={adds}
@@ -409,33 +411,35 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         onBreakdown={isBrokenDown ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
         onColumn={() => shapeColumn(at.column)}
       />
-      <Grid
-        ref={grid}
-        label="Planning"
-        size={view.size}
-        headWidth={Math.round(HEAD * view.size)}
-        bands={bands}
-        columns={gridColumns}
-        rows={gridRows}
-        after={more.below}
-        foot={foot}
-        cell={cell}
-        footCell={footCell}
-        selection={chosen}
-        onSelect={choose}
-        entry={entry}
-        onType={onType}
-        refer={refer}
-        onPoint={(c) => {
-          const name = refer(chosen.at, c);
-          return !!name && !!bar.current?.take(name);
-        }}
-        {...does}
-        onOpen={onOpen}
-        canDrag={(h) => canDrag(plan, blocks, h.col, h.band !== undefined)}
-        dropPlace={dropPlace}
-        onHeading={heading}
-      />
+      <Beside graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} />}>
+        <Grid
+          ref={grid}
+          label="Planning"
+          size={view.size}
+          headWidth={Math.round(HEAD * view.size)}
+          bands={bands}
+          columns={gridColumns}
+          rows={gridRows}
+          after={more.below}
+          foot={foot}
+          cell={cell}
+          footCell={footCell}
+          selection={chosen}
+          onSelect={choose}
+          entry={entry}
+          onType={onType}
+          refer={refer}
+          onPoint={(c) => {
+            const name = refer(chosen.at, c);
+            return !!name && !!bar.current?.take(name);
+          }}
+          {...does}
+          onOpen={onOpen}
+          canDrag={(h) => canDrag(plan, blocks, h.col, h.band !== undefined)}
+          dropPlace={dropPlace}
+          onHeading={heading}
+        />
+      </Beside>
       <footer className="key small muted">
         <span className="swatch past" /> from your bank rows
         <span className="swatch ahead" /> forecast

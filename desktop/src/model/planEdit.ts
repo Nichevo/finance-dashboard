@@ -45,7 +45,7 @@ function put<N extends keyof Lists>(book: Book, name: N, when: string, key: stri
 }
 
 /** Puts an entry in its cell, whatever was there. */
-function putEntry(book: Book, c: PlanColumn, when: string, over: string, entry: Entry | null): Book {
+export function putEntry(book: Book, c: PlanColumn, when: string, over: string, entry: Entry | null): Book {
   const list = listOf(c, when, over);
   const next = put(book, list, when, c.key, (entry ?? undefined) as never);
   return list === 'entered' && entry === null ? put(next, 'forecast', when, c.key, undefined) : next;

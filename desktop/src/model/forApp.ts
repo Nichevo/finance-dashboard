@@ -9,6 +9,8 @@ import { buildLedger } from '../../../src/data/ledger';
 import { fingerprint, loadSheet, type SheetData } from '../../../src/data/load';
 import { sliceGrid, type SheetSource } from '../../../src/data/source';
 import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
+import { planHeaders, readPlan } from '../../../src/model/future';
+import { onTrack, type OnTrack } from '../../../src/model/onTrack';
 import { asShown } from './asShown';
 import { rowMonth, type Book, type Role, type Txn } from './book';
 import { MONTH_NAMES } from './dates';
@@ -230,10 +232,10 @@ function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
 }
 
 /** What the app reads in the other tabs, worked out again with the figures that there are now. */
-function otherTabs(book: Book, config: AppConfig, now: number): SheetCopy['datasets'] {
+function otherTabs(book: Book, config: AppConfig, now: number, only?: string[]): SheetCopy['datasets'] {
   const calc = calcOf(book, now);
   return Object.fromEntries(config.datasets.flatMap((d) => {
-    const tab = d.workbook === '' && book.tabs.find((t) => t.name === d.tab);
+    const tab = d.workbook === '' && (!only || only.includes(d.key)) && book.tabs.find((t) => t.name === d.tab);
     if (!tab) return [];
     const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(`${quoteTab(d.tab)}!${d.range}`);
     const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
@@ -248,6 +250,18 @@ function otherTabs(book: Book, config: AppConfig, now: number): SheetCopy['datas
 
 /** Google leaves out the empty cells at the end of a column. */
 const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.entries(columns).map(([field, cells]) => [field, cells.slice(0, cells.findLastIndex((c) => c !== '') + 1)]));
+
+/** What the settings of the app call the columns of the plan by age. */
+export const planHeadersIn = (part: AppPart | null) => (part ? planHeaders(parseConfig(part.sheet.configGrid)) : {});
+
+/** The app's "On track?": what the investments are worth this year, against the plan by age. Null when the sheet has no such plan. */
+export function onTrackIn(book: Book, { sheet }: AppPart, now: Date): OnTrack | null {
+  const config = parseConfig(sheet.configGrid);
+  const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
+  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), ['plan']) };
+  const plan = readPlan(datasets.plan, config, now);
+  return plan && onTrack(buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() }), plan);
+}
 
 /** What the app gets. */
 export function copyForApp(book: Book, { from, sheet }: AppPart, made: string): ToolCopy {

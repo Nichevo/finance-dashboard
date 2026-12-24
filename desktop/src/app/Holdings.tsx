@@ -16,6 +16,7 @@ import { Bar, sumText } from './Bar';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { useChosen } from './chosen';
 import { list, money, plural } from './format';
+import { Beside, OnTrackGraph, useGraphs, useOnTrack } from './Graphs';
 import { Grid, type Cell, type GridHandle, type GridText } from './Grid';
 import { hidingIt, HoldingDialog, whyAway } from './HoldingDialog';
 import { BOTTOM, figureOf, figureText, holdingSays, isBottom, THIN, timeText, type Row } from './holdingWords';
@@ -42,6 +43,8 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   const figures = useMemo(() => figuresOf(book), [book]);
   const w = useMemo(() => worthsOf(book, figures), [book, figures]);
   const [view, setView] = useSaved('holdings view', readView);
+  const graphs = useGraphs();
+  const track = useOnTrack(book, state.app.part, session.clock, graphs.isOn);
   const grid = useRef<GridHandle>(null);
   const copied = useRef<Copied<Entry> | null>(null);
   /** The one whose window is open, or null for a new one. */
@@ -287,7 +290,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     <div className="screen planning holdings">
       <header className="screen-head">
         <h1>Holdings</h1>
-        <TableTools view={view} onView={changeView} years={years} onNow={goBack} ticks={[yearTick('Year rows', view, changeView)]} hidden={hidden.size} hides="Ones with nothing in them for a year" adds={adds} more={<button onClick={() => setHasShares(true)}>Shares…</button>}>
+        <TableTools view={view} onView={changeView} years={years} onNow={goBack} ticks={[yearTick('Year rows', view, changeView), ...(track === null ? [] : [graphs.tick])]} hidden={hidden.size} hides="Ones with nothing in them for a year" adds={adds} more={<button onClick={() => setHasShares(true)}>Shares…</button>}>
           <Choice label="Figures" all={SHOW} value={view.show} onChoose={(show) => changeView({ show })} />
         </TableTools>
       </header>
@@ -319,29 +322,31 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
           )
         }
       </Bar>
-      <Grid
-        ref={grid}
-        label="Holdings"
-        size={view.size}
-        headWidth={Math.round(HEAD * view.size)}
-        bands={bands}
-        columns={gridColumns}
-        rows={gridRows}
-        after={more.below}
-        foot={foot}
-        openFoot
-        cell={cell}
-        footCell={footCell}
-        selection={chosen}
-        onSelect={choose}
-        entry={entry}
-        onType={onType}
-        {...does}
-        onOpen={(c) => all[c.row].is === 'year' && all[c.row].when && years.turn(all[c.row].when)}
-        canDrag={() => false}
-        dropPlace={() => null}
-        onHeading={(h) => h.band === undefined && columns[h.col].is === 'one' && setSetting({ holding: columns[h.col].of[0] })}
-      />
+      <Beside graphs={graphs.isOn && track !== null && <OnTrackGraph track={track} />}>
+        <Grid
+          ref={grid}
+          label="Holdings"
+          size={view.size}
+          headWidth={Math.round(HEAD * view.size)}
+          bands={bands}
+          columns={gridColumns}
+          rows={gridRows}
+          after={more.below}
+          foot={foot}
+          openFoot
+          cell={cell}
+          footCell={footCell}
+          selection={chosen}
+          onSelect={choose}
+          entry={entry}
+          onType={onType}
+          {...does}
+          onOpen={(c) => all[c.row].is === 'year' && all[c.row].when && years.turn(all[c.row].when)}
+          canDrag={() => false}
+          dropPlace={() => null}
+          onHeading={(h) => h.band === undefined && columns[h.col].is === 'one' && setSetting({ holding: columns[h.col].of[0] })}
+        />
+      </Beside>
       <footer className="key small muted">
         <span className="swatch past" /> what it was worth
         <span className="swatch ahead" /> forecast

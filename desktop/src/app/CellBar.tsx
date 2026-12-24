@@ -5,6 +5,7 @@ import type { Entry } from '../model/entry';
 import { besidesAt, type Figures } from '../model/figures';
 import { monthsFor } from '../model/measures';
 import { entryAt } from '../model/planEdit';
+import { leftOverOf } from '../model/planColumns';
 import { cellAt, type TableColumn, type TableRow } from '../model/planTable';
 import { Bar, sumText } from './Bar';
 import type { EntryBoxHandle } from './EntryBox';
@@ -65,7 +66,7 @@ export function CellBar({ box, book, figures, bankRows, bankSum, row, column, pl
     const extra = plan && besidesAt(book, figures, row.when, plan.key);
     return `${rows}${extra ? `, and your sheet ${extra < 0 ? 'takes off' : 'adds'} ${money(Math.abs(extra))}` : ''}`;
   };
-  const left = row.is === 'month' ? book.plan.find((c) => c.holds === 'total' && c.takes && c.adds?.some((k) => book.plan.find((x) => x.key === k)?.income)) : undefined;
+  const left = row.is === 'month' ? leftOverOf(book.plan) : undefined;
   const leftOver = left ? (figures.at(row.when, left.key) ?? 0) : 0;
   return (
     <Bar
