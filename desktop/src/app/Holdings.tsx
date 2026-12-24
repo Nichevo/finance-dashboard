@@ -8,19 +8,19 @@ import { isCounted, worthsOf, type Holding, type Worths } from '../model/holding
 import { holdingBlocks, holdingColour, WEALTH, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
 import { isWorthForGoogle } from '../model/holdingsToGoogle';
 import { rowsFrom, timeOf } from '../model/planTable';
-import { addYear, dropYear, lastAdded, nextYear } from '../model/planYears';
 import { catKey } from '../model/text';
 import { readWorth } from '../model/worthEntry';
+import { yearAfter } from './addYear';
 import { Bar, sumText } from './Bar';
-import { cellsIn, copyBlock, fillBlock, pasteBlock, type Cells, type Copied, type Filled } from './blockEdit';
+import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { useChosen } from './chosen';
 import { list, money, plural } from './format';
-import { Grid, type Cell, type GridHandle, type GridText, type Selection } from './Grid';
+import { Grid, type Cell, type GridHandle, type GridText } from './Grid';
 import { hidingIt, HoldingDialog, whyAway } from './HoldingDialog';
 import { BOTTOM, figureOf, figureText, holdingSays, isBottom, THIN, timeText, type Row } from './holdingWords';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
-import { breakable, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
+import { breakable, readOver, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
 
 const SHOW: Record<Show, string> = { worth: 'Value', paid: 'Paid in', gain: 'Gain', rate: 'Return' };
 
@@ -30,18 +30,9 @@ interface View extends TableView {
   folded: string[];
 }
 
-function readView(saved: string | null): View {
-  const usual: View = { ...USUAL, show: 'worth', folded: [] };
-  try {
-    return { ...usual, ...(JSON.parse(saved ?? '{}') as Partial<View>) };
-  } catch {
-    return usual;
-  }
-}
+const readView = readOver<View>({ ...USUAL, show: 'worth', folded: [] });
 
 const HEAD = 158;
-/** What was done to some cells, for the step in Undo and for the message about it. */
-const DONE = { typing: 'Changed', filling: 'Filled', pasting: 'Pasted', clearing: 'Emptied' };
 const FOOT = (Object.keys(BOTTOM) as Summary[]).map((is) => ({ is, when: is === 'expected' ? GROWTH : '' }));
 
 export function Holdings({ state, session, toGoogle }: { state: State; session: Session; toGoogle: () => void }) {
@@ -157,12 +148,6 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   const isMarked = useMemo(() => Object.entries(book.changed).some(([when, cells]) => Object.keys(cells).some((key) => isHolding(key) && isWorthForGoogle(book, when, key))), [book]);
   const isGuessed = texts.some((line) => line.some((t) => t.className?.includes('missed')));
 
-  const next = nextYear(figures);
-  const added = lastAdded(book, figures);
-  const addNext = () => {
-    session.plan(addYear, `adding ${next}`, `Added ${next}. Its forecasts go on like those of the year before.`);
-    goTo({ row: byYear ? { is: 'year', when: next } : { is: 'month', when: `${next}-01`, ahead: true } }, 'well');
-  };
   const dialog = setting && (
     <HoldingDialog
       book={book}
@@ -210,7 +195,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   };
   const rates = new Set(book.holdings.filter((h) => h.is === 'rate').map((h) => catKey(h.name)));
   const read = (text: string, r: Row): Entry | null | undefined => (r.is === 'expected' ? readGrowth(text) : readWorth(text, rates));
-  const put = (cells: WorthCell[], did: keyof typeof DONE) => {
+  const put = (cells: WorthCell[], did: Did) => {
     if (!cells.length) return;
     const [{ when, key, entry }] = cells;
     const h = book.holdings.find((x) => x.key === key)!;
@@ -229,13 +214,13 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     const v = r.is === 'month' && r.ahead ? w.at(r.when, c.key) : undefined;
     return e !== null ? writeEntry(e) : v === undefined ? '' : writeEntry(Math.round(v * 100) / 100);
   };
-  const onType = (at: Cell, text: string): boolean => {
+  const onType = (at: Cell, text: string): string | null => {
     const [r, c] = [all[at.row], columns[at.col]];
-    if (text === entry(at) || !openTo(r, c)) return true;
+    if (text === entry(at) || !openTo(r, c)) return null;
     const e = read(text, r);
-    if (e === undefined) return false;
+    if (e === undefined) return r.is === 'expected' ? 'Type what it grows in a year, such as 5%.' : `Type a number, or a sum such as =1200+350${rates.size ? ` or =849/${[...rates][0].toUpperCase()}` : ''}.`;
     put([{ when: r.when, key: c.key, entry: e }], 'typing');
-    return true;
+    return null;
   };
   const cells: Cells<Row, HoldingColumn, Entry> = {
     rows: all,
@@ -253,15 +238,12 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
       return n === undefined ? '' : as === 'percent' ? writeGrowth(Math.round(n * 1000) / 1000) : String(as === 'rate' ? n : Math.round(n * 100) / 100);
     },
   };
-  const entries = (filled: Filled<Row, HoldingColumn, Entry>[]) => filled.map(({ r, c, entry }): WorthCell => ({ when: r.when, key: c.key, entry }));
-  const copy = (s: Selection) => (copied.current = copyBlock(cells, s)).text;
-  const onPaste = (s: Selection, text: string) => {
-    const { cells: filled, bad } = pasteBlock(cells, s, text, copied.current);
-    put(entries(filled), 'pasting');
-    if (bad) session.tell(`${plural(bad, 'cell')} couldn’t be read as a number, so ${bad === 1 ? 'it' : 'they'} stayed as before.`, { bad: true });
-  };
-  const onFill = (source: Selection, top: number, bottom: number) => put(entries(fillBlock(cells, source, top, bottom)), 'filling');
-  const onClear = (s: Selection) => put(cellsIn(cells, s).flatMap(({ r, c }) => (openTo(r, c) && worthAt(book, r.when, c.key) !== null ? [{ when: r.when, key: c.key, entry: null }] : [])), 'clearing');
+  const does = editing({
+    cells, copied,
+    hasSome: (r, c) => worthAt(book, r.when, c.key) !== null,
+    put: (filled, did) => put(filled.map(({ r, c, entry }) => ({ when: r.when, key: c.key, entry })), did),
+    tell: (problem) => session.tell(problem, { bad: true }),
+  });
 
   const at = { row: all[chosen.at.row], column: columns[chosen.at.col] };
   const said = holdingSays(book, w, figures, view.show, at.row, at.column);
@@ -275,9 +257,10 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     setView(v);
     stay();
   };
+  const more = yearAfter({ book, figures, session, byYear, hint: 'In Planning as well, going on like the year before it', goTo: (row) => goTo({ row }, 'well') });
   const adds = [
     { is: 'holding', name: 'Investment, loan or account…', hint: 'Anything that you own or owe', add: () => setSetting({ holding: null }) },
-    { is: 'year', name: `The year ${next}`, hint: 'In Planning as well, going on like the year before it', add: addNext },
+    more.inMenu,
   ];
 
   return (
@@ -294,7 +277,6 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
         onColumn={at.column.is === 'one' ? () => setSetting({ holding: at.column.of[0] }) : undefined}
         where={timeText(book, w, at.row)}
         text={entry(chosen.at)}
-        help={at.row.is === 'expected' ? 'Type what it grows in a year, such as 5%.' : `Type a number, or a sum such as =1200+350${rates.size ? ` or =849/${[...rates][0].toUpperCase()}` : ''}.`}
         onType={(text) => onType(chosen.at, text)}
         onDone={() => grid.current?.focus()}
         figure={said.figure}
@@ -317,18 +299,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
         bands={bands}
         columns={gridColumns}
         rows={gridRows}
-        after={
-          <>
-            <button onClick={addNext} title="In Planning as well, going on like the year before it">
-              + Add {next}
-            </button>
-            {added && (
-              <button className="plain" onClick={() => session.plan(dropYear, `removing ${added}`, `Removed ${added}.`)}>
-                Remove {added}
-              </button>
-            )}
-          </>
-        }
+        after={more.below}
         foot={foot}
         openFoot
         cell={cell}
@@ -337,10 +308,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
         onSelect={choose}
         entry={entry}
         onType={onType}
-        onClear={onClear}
-        copy={copy}
-        onPaste={onPaste}
-        onFill={onFill}
+        {...does}
         onOpen={(c) => all[c.row].is === 'year' && all[c.row].when && years.turn(all[c.row].when)}
         canDrag={() => false}
         dropPlace={() => null}

@@ -119,6 +119,10 @@ export function readEntry(text: string, keyOf: (name: string) => string | undefi
   return tidy(f, words(keyOf)) ?? undefined;
 }
 
+/** The first name in brackets that no column has, for when a formula can't be read. */
+export const unknownIn = (text: string, keyOf: (name: string) => string | undefined): string | undefined =>
+  [...text.matchAll(new RegExp(COLUMN, 'g'))].map((m) => squash(m[1])).find((name) => !keyOf(name));
+
 /** What it looks like in the box where it is typed. */
 export function writeEntry(e: Entry | null | undefined, nameOf?: (key: string) => string): string {
   if (e === null || e === undefined) return '';
@@ -138,7 +142,7 @@ export function describeEntry(e: Entry, figure?: (back: number, of: Of) => strin
   if (looksAround(e)) {
     if (!figure) return 'Worked out from other columns';
     const numbers = write(f, { cell: (of, back) => figure(back, of), over: (is, _, from) => (is === 'sum' ? `${from + 1} months` : `the average of ${from} months`), space: ' ' });
-    return numbers.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ');
+    return numbers.replace(/\*/g, ' × ').replace(/\//g, ' ÷ ').replace(/ - /g, ' − ');
   }
   const said = write(f, { ...inWords((key) => key), over: (_, __, from) => `the average of the last ${from} months` }).replace(/\*/g, ' × ');
   return /^last (year|month)$|^\d+ \w+ ago$/.test(said) ? `Same as ${said}` : said[0].toUpperCase() + said.slice(1);

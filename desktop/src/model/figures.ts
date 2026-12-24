@@ -175,11 +175,12 @@ export function withForecasts(book: Book): Book {
   return isSame ? book : { ...book, forecast };
 }
 
-/** Whether what is entered here looks at itself in the end, by way of other columns. */
-export function goesRound(book: Book, month: string, key: string): boolean {
+/** Whether what is entered in one of these cells looks at itself in the end, by way of other columns. */
+export function goesRound(book: Book, cells: { when: string; key: string }[]): boolean {
   const over = lastOver(book);
   const months = monthsOf(book, over);
   let isRound = false;
-  cellsOf(book, addUp(book.rows), months, over, { entered: workingOut(book, months, over), onRound: () => (isRound = true) })(key, months.indexOf(month));
+  const at = cellsOf(book, addUp(book.rows), months, over, { entered: workingOut(book, months, over), onRound: () => (isRound = true) });
+  for (const { when, key } of cells) at(key, months.indexOf(when));
   return isRound;
 }

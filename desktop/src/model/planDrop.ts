@@ -1,5 +1,6 @@
-/** Dragging the headings of the planning table: where one goes when it is dropped over a column. */
+/** Dragging the headings of the planning table and of the breakdowns: where one goes when it is dropped over a column. */
 import type { PlanColumn } from './book';
+import { LOOSE, type DetailBlock } from './detailTable';
 import { mainOf, moneyIn } from './planColumns';
 import { INCOME, isGroup, MEASURES, OTHER, TOTALS, TYPES, UNPLANNED, type Block } from './planTable';
 import { familyOf, planWith, type Change } from './shape';
@@ -81,4 +82,18 @@ export function dropAt(plan: PlanColumn[], blocks: Block[], from: { col: number;
   const change: Change = isNew ? { do: 'add', key: mine.key, name: mine.name, is: 'category', income: isIncome, ...place } : { do: 'move', key: mine.key, ...place };
   if (planWith(plan, change) === plan) return { change: null, line: from.col, label: 'Stays here' };
   return { change, line, label: isNew ? `Add to ${group}` : byKey.get(mine.key)?.under === under ? `Move within ${group}` : `Move to ${group}` };
+}
+
+/** The same for a column that says more about another one. It always goes behind one of the plan's own. */
+export function dropDetail(plan: PlanColumn[], blocks: DetailBlock[], from: number, col: number, right: boolean): Drop | null {
+  const columns = blocks.flatMap((b) => b.columns);
+  const [mine, over] = [columns[from], columns[col]];
+  const block = blocks[over.block];
+  const stays: Drop = { change: null, line: from, label: 'Stays here' };
+  if (block.key === LOOSE) return mine.block === over.block ? stays : null;
+  // The plan's own figure stays in front.
+  const beside = right || !over.detail ? over : columns[col - 1];
+  const change: Change = { do: 'move', key: mine.key, under: block.key, ...(beside.detail ? { after: beside.key } : {}) };
+  if (beside === mine || planWith(plan, change) === plan) return stays;
+  return { change, line: columns.indexOf(beside) + 1, label: `Move ${mine.block === over.block ? 'within' : 'to'} ${block.name}` };
 }

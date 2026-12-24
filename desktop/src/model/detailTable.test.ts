@@ -3,6 +3,7 @@ import { loadedBook } from '../sample/loaded';
 import type { Book } from './book';
 import { detailAt, detailBlocks, detailColour, detailOver, goingOn, isWorkedOut, LOOSE } from './detailTable';
 import { figuresOf } from './figures';
+import { dropDetail } from './planDrop';
 import { enter } from './planEdit';
 import { hiddenColumns, withShown } from './planHide';
 import { shape } from './shape';
@@ -102,5 +103,38 @@ describe('typing in what is new', () => {
     const months = ['2026-10', '2026-11'];
     const without = enter(book, months.map((when) => ({ when, key: '# bill', entry: null })));
     expect(goingOn(without, months.map((when) => ({ when, key: '# days', entry: 30 }))).map((c) => [c.when, c.key])).toEqual([['2026-10', '# bill'], ['2026-11', '# bill']]);
+  });
+});
+
+describe('dragging a heading', () => {
+  const all = blocks(book);
+  const columns = all.flatMap((b) => b.columns);
+  const col = (name: string) => columns.findIndex((c) => c.name === name);
+  const drop = (name: string, over: string, right = false) => dropDetail(book.plan, all, col(name), col(over), right);
+
+  it('puts it in front of the one it is dropped on, or behind it', () => {
+    expect(drop('Meter', 'Price a unit')).toEqual({ change: { do: 'move', key: '# meter', under: 'power', after: '# days' }, line: col('Price a unit'), label: 'Move within Power' });
+    expect(drop('Meter', 'Bill', true)).toEqual({ change: { do: 'move', key: '# meter', under: 'power', after: '# bill' }, line: col('Bill') + 1, label: 'Move within Power' });
+    expect(headings(blocks(shape(book, [drop('Meter', 'Bill', true)!.change!])))[1]).toBe('Power: In Planning, Days, Price a unit, Price a day, Units, Bill, Meter, Read by');
+  });
+
+  it('puts it with another figure of the plan, which stays in front', () => {
+    expect(drop('Bread', 'Litres')).toEqual({ change: { do: 'move', key: '# bread', under: 'fuel' }, line: col('Fuel') + 1, label: 'Move to Fuel' });
+    // Over the plan's own figure it goes first, on either half.
+    expect([drop('Bread', 'Fuel'), drop('Bread', 'Fuel', true)]).toEqual([drop('Bread', 'Litres'), drop('Bread', 'Litres')]);
+    expect(headings(blocks(shape(book, [drop('Bread', 'Litres')!.change!])))[3]).toBe('Fuel: In Planning, Bread, Litres, Price a litre');
+  });
+
+  it('changes nothing where it is already', () => {
+    for (const [over, right] of [['Meter', false], ['Meter', true], ['Units', false], ['Price a day', true]] as const) expect(drop('Meter', over, right)).toEqual({ change: null, line: col('Meter'), label: 'Stays here' });
+  });
+
+  it('is never dropped with the ones that belong to nothing, but can leave them', () => {
+    const lost = { ...book, plan: book.plan.map((c) => (c.key === '# cat food' ? { ...c, under: 'gone' } : c)) };
+    const those = blocks(lost);
+    const at = (name: string) => those.flatMap((b) => b.columns).findIndex((c) => c.name === name);
+    expect(dropDetail(lost.plan, those, at('Bread'), at('Cat food'), false)).toBeNull();
+    expect(dropDetail(lost.plan, those, at('Cat food'), at('Cat food'), true)).toMatchObject({ change: null });
+    expect(dropDetail(lost.plan, those, at('Cat food'), at('Bread'), true)).toMatchObject({ change: { do: 'move', key: '# cat food', under: 'groceries', after: '# bread' }, label: 'Move to Groceries' });
   });
 });

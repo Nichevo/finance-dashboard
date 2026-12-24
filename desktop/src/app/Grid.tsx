@@ -4,6 +4,7 @@
  * them.
  */
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { EntryBox, type EntryBoxHandle } from './EntryBox';
 
 const ROW = 24;
 
@@ -100,8 +101,12 @@ interface Props {
    * is set when a key was pressed, and not Enter or the mouse.
    */
   entry: (c: Cell, typing: boolean) => string | null;
-  /** Something was typed into the cell. False when it can't be read. */
-  onType: (c: Cell, text: string) => boolean;
+  /** Something was typed into the cell. Says why when it can't be that. */
+  onType: (c: Cell, text: string) => string | null;
+  /** What `to` is called in a formula that is typed into `from`, so that a click on it can put that in. Null when it can't. */
+  refer?: (from: Cell, to: Cell) => string | null;
+  /** A cell is pressed while nothing is typed in the table itself. True when a box somewhere else took it. */
+  onPoint?: (c: Cell) => boolean;
   onClear: (s: Selection) => void;
   copy: (s: Selection) => string;
   onPaste: (s: Selection, text: string) => void;
@@ -152,16 +157,24 @@ const Row = memo(function Row({ id, index, row, columns, cell, style }: RowProps
   );
 });
 
+/** Why a cell can't be what was typed, and on which side of the cell there is room to say so. */
+interface Problem {
+  why: string;
+  above: boolean;
+  before: boolean;
+}
+
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
+export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ first: 0, count: 40 });
+  const editor = useRef<EntryBoxHandle>(null);
   /** The text in the cell that is being edited. `quick` when it was started by typing: then the arrow keys move on. */
-  const [edit, setEdit] = useState<{ cell: Cell; text: string; quick: boolean; bad: boolean } | null>(null);
+  const [edit, setEdit] = useState<{ cell: Cell; text: string; quick: boolean; problem?: Problem } | null>(null);
   const [fill, setFill] = useState<{ top: number; bottom: number } | null>(null);
   const drag = useRef<'select' | 'rows' | 'fill' | null>(null);
   const id = label.toLowerCase();
@@ -208,7 +221,12 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
   };
 
   useImperativeHandle(ref, () => ({
-    focus: () => box.current?.focus({ preventScroll: true }),
+    focus: () => {
+      const take = () => box.current?.focus({ preventScroll: true });
+      take();
+      // While a window is still there, nothing behind it can have the focus.
+      if (document.activeElement !== box.current) setTimeout(take);
+    },
     show: (row) => {
       box.current!.scrollTop = Math.max(0, row * high - room().height * 0.4);
       look();
@@ -237,12 +255,18 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
       if (typed === undefined) onOpen(c);
       return;
     }
-    setEdit({ cell: c, text: typed ?? had, quick: typed !== undefined, bad: false });
+    setEdit({ cell: c, text: typed ?? had, quick: typed !== undefined });
   };
-  /** Takes what was typed, and moves on when it can be read. */
+  /** Takes what was typed, and moves on when it can be that. */
   const finish = (down: number, across: number) => {
     if (!edit) return;
-    if (!onType(edit.cell, edit.text)) return setEdit({ ...edit, bad: true });
+    const why = onType(edit.cell, edit.text);
+    if (why !== null) {
+      const { row, col } = edit.cell;
+      const { height, width } = room();
+      // It stands on the side of the cell where there is room for it.
+      return setEdit({ ...edit, problem: { why, above: inFoot || (row + 1) * high - box.current!.scrollTop > height * 0.7, before: lefts[col] - headWidth - box.current!.scrollLeft > width / 2 } });
+    }
     setEdit(null);
     if (down || across) move(edit.cell, down, across);
     box.current?.focus({ preventScroll: true });
@@ -296,12 +320,22 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     const row = Math.floor((e.clientY - (isLow ? bottom : body).current!.getBoundingClientRect().top) / high);
     return { row: isLow ? rows.length + clamp(row, foot.length - 1) : clamp(row, last.row), col: columnUnder(e.clientX).col };
   };
+  /** Set when what was pressed last put its name into a formula. The box that it is typed in keeps the focus then. */
+  const pointed = useRef(false);
+  const point = (c: Cell) => {
+    const name = edit && refer?.(edit.cell, c);
+    pointed.current = edit ? !!name && editor.current!.take(name) : !!onPoint?.(c);
+    return pointed.current;
+  };
+  const keepFocus = (e: MouseEvent) => pointed.current && e.preventDefault();
   const onDown = (e: PointerEvent) => {
+    pointed.current = false;
     if (e.button || (e.target as HTMLElement).closest('input, button, .line-head')) return;
-    if (edit) finish(0, 0);
     const isLow = e.currentTarget === bottom.current;
     const c = cellUnder(e, isLow);
     const line = (e.target as HTMLElement).closest('.row-head');
+    if (!line && !(e.target as HTMLElement).closest('.fill') && point(c)) return;
+    if (edit) finish(0, 0);
     drag.current = (e.target as HTMLElement).closest('.fill') ? 'fill' : line ? 'rows' : 'select';
     if (drag.current === 'rows') onSelect({ at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } });
     else if (drag.current === 'select') select(c, e.shiftKey && isLow === inFoot);
@@ -318,12 +352,13 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     } else if (drag.current === 'rows') onSelect({ at, to: { row: rowAt(c.row, selection.to.row), col: last.col } });
     else if (c.row !== selection.to.row || c.col !== selection.to.col) select(c, true);
   };
-  const onDouble = (e: MouseEvent) => !(e.target as HTMLElement).closest('.row-head, .line-head, input') && start(at);
+  const onDouble = (e: MouseEvent) => !pointed.current && !(e.target as HTMLElement).closest('.row-head, .line-head, input') && start(at);
   const onUp = () => {
     if (drag.current === 'fill' && fill) onFill(selection, fill.top, fill.bottom);
     drag.current = null;
     setFill(null);
   };
+  const pressing = { onPointerDown: onDown, onMouseDown: keepFocus, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onDoubleClick: onDouble };
 
   // ---- dragging a heading ----
   const [held, setHeld] = useState<{ from: Heading; x: number; y: number; place: DropPlace | null } | null>(null);
@@ -336,8 +371,10 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     return el.dataset.band === undefined ? { col: Number(el.dataset.col) } : { band: el.dataset.band, col: Number(el.dataset.first) };
   };
   const onHeadDown = (e: PointerEvent) => {
-    dragged.current = false;
+    dragged.current = pointed.current = false;
     const from = e.button ? null : headingOf(e.target);
+    // While a formula is typed, a heading stands for its column.
+    if (from && from.band === undefined && !(e.target as HTMLElement).closest('button') && point({ row: (edit?.cell ?? at).row, col: from.col })) return;
     // The small buttons in a heading are for clicking only. A band is one big button.
     if (from && canDrag(from) && (from.band !== undefined || !(e.target as HTMLElement).closest('button'))) press.current = { from, x: e.clientX, y: e.clientY };
   };
@@ -400,16 +437,17 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
         </>
       )}
       {edit && (
-        <input
+        <EntryBox
+          ref={editor}
           autoFocus
-          className={edit.bad ? 'editor bad' : 'editor'}
+          className={edit.problem ? 'editor bad' : 'editor'}
           aria-label="Type into the cell"
-          aria-invalid={edit.bad}
+          aria-invalid={!!edit.problem}
           style={{ ...place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col), minWidth: Math.max(columns[edit.cell.col]?.width ?? 0, edit.text.length * 7.4 * size + 18) }}
-          value={edit.text}
-          onChange={(e) => setEdit({ ...edit, text: e.target.value, bad: false })}
+          text={edit.text}
+          onText={(text) => setEdit({ ...edit, text, problem: undefined })}
           onFocus={(e) => !edit.quick && e.target.select()}
-          onBlur={() => !edit.bad && finish(0, 0)}
+          onBlur={() => !edit.problem && finish(0, 0)}
           onKeyDown={(e) => {
             const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
             if (e.key === 'Escape') {
@@ -420,6 +458,11 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
             e.preventDefault();
           }}
         />
+      )}
+      {edit?.problem && (
+        <div role="alert" className={['problem', edit.problem.above && 'above', edit.problem.before && 'before'].filter(Boolean).join(' ')} style={place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col)}>
+          <span>{edit.problem.why}</span>
+        </div>
       )}
     </>
   );
@@ -451,6 +494,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
         className="sheet-head"
         ref={head}
         onPointerDown={onHeadDown}
+        onMouseDown={keepFocus}
         onPointerMove={onHeadMove}
         onPointerUp={onHeadUp}
         onPointerCancel={onHeadUp}
@@ -485,7 +529,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
         <div role="row" className="sheet-row names">
           <div className="corner" />
           {columns.map((c, i) => (
-            <div role="columnheader" key={c.key} data-col={i} className={c.className} title={c.title} onClick={() => onSelect({ at: { row: at.row, col: i }, to: { row: at.row, col: i } })}>
+            <div role="columnheader" key={c.key} data-col={i} className={c.className} title={c.title} onClick={() => !pointed.current && onSelect({ at: { row: at.row, col: i }, to: { row: at.row, col: i } })}>
               {c.head}
             </div>
           ))}
@@ -496,11 +540,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
         className="sheet-body"
         ref={body}
         style={{ height: rows.length * high, width: lefts[lefts.length - 1] }}
-        onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerCancel={onUp}
-        onDoubleClick={onDouble}
+        {...pressing}
       >
         {rows.slice(view.first, view.first + view.count).map((r, i) => (
           <Row key={r.key} id={id} index={view.first + i} row={r} columns={columns} cell={cell} style={{ top: (view.first + i) * high }} />
@@ -513,7 +553,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
           <div>{after}</div>
         </div>
       )}
-      <div className="sheet-foot" ref={bottom} {...(openFoot ? { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onDoubleClick: onDouble } : {})}>
+      <div className="sheet-foot" ref={bottom} {...(openFoot ? pressing : {})}>
         {foot.map((r, i) => (
           <Row key={r.key} id={`${id}-foot`} index={i} row={r} columns={columns} cell={footCell} />
         ))}

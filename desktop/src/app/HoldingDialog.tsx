@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
-import type { Book, PlanColumn } from '../model/book';
+import { useState } from 'react';
+import type { Book } from '../model/book';
 import { monthLabel } from '../model/dates';
 import { addHolding, changeHolding, enterWorth, GROWTH, holdingNameProblem, isInSheet, readGrowth, removeHolding, withHoldingShown, writeGrowth, type Setup } from '../model/holdingEdit';
 import { VALUE_DAY, worthsOf, type Holding, type Worths } from '../model/holdings';
-import { moneyIn } from '../model/planColumns';
 import type { Hidden, Why } from '../model/planHide';
 import { toAmount } from '../model/text';
 import { isRateName } from '../model/worthEntry';
+import { ColumnOptions } from './ColumnOptions';
 import { Dialog } from './parts';
 
 const KINDS: Record<Holding['is'], { name: string; hint: string }> = {
@@ -27,31 +27,6 @@ export function whyAway(w: Worths, key: string, why: Why): string {
 /** What hiding it, or showing it again, is called in Undo and in the message about it. */
 export const hidingIt = (name: string, isShown: boolean): [label: string, toast: string] =>
   isShown ? [`showing ${name}`, `${name} is always in the table now.`] : [`hiding ${name}`, `Hid ${name}. It still counts. Tick “Hidden columns” to see it again.`];
-
-/** The plan's columns that money can go through, by their group. */
-function ColumnOptions({ plan }: { plan: PlanColumn[] }) {
-  const groups = useMemo(() => {
-    const [byKey, incomes] = [new Map(plan.map((c) => [c.key, c])), moneyIn(plan)];
-    const all = new Map<string, PlanColumn[]>();
-    for (const c of plan) {
-      if (c.holds === 'total' || c.holds === 'words') continue;
-      let head: PlanColumn | undefined = c;
-      while (head?.under) head = byKey.get(head.under);
-      const name = head && head !== c ? head.name : incomes.has(c.key) ? 'Income' : 'Other';
-      all.set(name, [...(all.get(name) ?? []), c]);
-    }
-    return [...all];
-  }, [plan]);
-  return groups.map(([name, columns]) => (
-    <optgroup key={name} label={name}>
-      {columns.map((c) => (
-        <option key={c.key} value={c.key}>
-          {c.name}
-        </option>
-      ))}
-    </optgroup>
-  ));
-}
 
 /** Only what says something, in one order, so that two of them can be compared. */
 const tidy = ({ name, is, under, paid, later, plus, interest }: Setup): Setup => ({

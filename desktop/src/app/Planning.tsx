@@ -4,22 +4,25 @@ import { monthLabel, monthOf } from '../model/dates';
 import { looksBack, readEntry, writeEntry, type Entry } from '../model/entry';
 import { figuresOf, type Figures } from '../model/figures';
 import { isHolding } from '../model/holdingEdit';
+import { namesOf } from '../model/names';
 import { spendingTotal } from '../model/planColumns';
 import { canDrag, dropAt } from '../model/planDrop';
 import { canEnter, entryAt, forYear, spread, type CellEntry } from '../model/planEdit';
 import { hiddenColumns, withShown } from '../model/planHide';
 import { blocksOf, cellAt, colourOf, isGroup, lastTwelve, MEASURES, nextTwelve, rowsFrom, sumAt, timeOf, TOTALS, TYPES, type TableColumn, type TableRow } from '../model/planTable';
 import { isForGoogle } from '../model/planToGoogle';
-import { addYear, dropYear, lastAdded, nextYear } from '../model/planYears';
 import { planWith, shape, type Change } from '../model/shape';
 import { catKey } from '../model/text';
 import { addUp, rowCount, total, unplanned } from '../model/totals';
-import { cellsIn, copyBlock, fillBlock, pasteBlock, type Cells, type Copied, type Filled } from './blockEdit';
+import { yearAfter } from './addYear';
+import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { allNames } from './categories';
 import { CellBar } from './CellBar';
 import { useChosen } from './chosen';
+import type { EntryBoxHandle } from './EntryBox';
 import { list, percent, plural, whole } from './format';
-import { Grid, type Cell, type GridHandle, type GridText, type Heading, type Selection } from './Grid';
+import { calledIn, whyNot } from './formulaWords';
+import { Grid, type Cell, type GridHandle, type GridText, type Heading } from './Grid';
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
@@ -30,8 +33,6 @@ import { breakable, useYears, widthFor, widthOfText } from './tableView';
 import { TypesDialog } from './TypesDialog';
 
 const HEAD = 112;
-/** What was done to some cells, for the step in Undo and for the message about it. */
-const DONE = { typing: 'Changed', filling: 'Filled', pasting: 'Pasted', clearing: 'Emptied', spreading: 'Spread it over' };
 /** The window that is open to change the plan in. */
 type Shaping = { is: 'column'; subject: Subject } | { is: 'types' | 'measures'; isNew?: boolean };
 
@@ -42,10 +43,13 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const bank = useMemo(() => addUp(book.rows), [book.rows]);
   const [view, setView] = useView();
   const grid = useRef<GridHandle>(null);
+  const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<Copied<Entry> | null>(null);
   const [open, setOpen] = useState<{ category: string; month: string } | null>(null);
   const [shaping, setShaping] = useState<Shaping | null>(null);
   const names = useMemo(() => allNames(book), [book]);
+  /** What formulas call the columns. */
+  const called = useMemo(() => namesOf(book), [book]);
 
   // ---- what is in view ----
   const years = useYears(figures, view, setView);
@@ -213,9 +217,13 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   /** A year that has months ahead takes a total to spread over them. */
   const canSpread = (r: TableRow, c: TableColumn) => r.is === 'year' && !c.total && !c.words && byKey.has(c.key) && figures.months.some((m) => m.startsWith(r.when) && m > figures.over);
   const labelFor = (cells: CellEntry[]) => (cells.length === 1 ? `${byKey.get(cells[0].key)!.name}, ${cells[0].when.length === 4 ? `budget ${cells[0].when}` : monthLabel(cells[0].when)}` : plural(cells.length, 'cell'));
-  const put = (cells: CellEntry[], did: keyof typeof DONE) => {
-    const what = did === 'spreading' ? plural(cells.length, 'month') : plural(cells.length, 'cell');
-    if (cells.length) session.enter(cells, `${did} ${labelFor(cells)}`, cells.length > 1 || did === 'spreading' ? `${DONE[did]} ${what}.` : undefined);
+  /** Says why when it can't be done. While something is typed, the box itself shows that. */
+  const put = (cells: CellEntry[], did: Did | 'spreading'): string | null => {
+    if (!cells.length) return null;
+    const toast = did === 'spreading' ? `Spread it over ${plural(cells.length, 'month')}.` : cells.length > 1 ? `${DONE[did]} ${plural(cells.length, 'cell')}.` : undefined;
+    const problem = session.enter(cells, `${did} ${labelFor(cells)}`, toast);
+    if (problem && did !== 'typing') session.tell(problem, { bad: true });
+    return problem;
   };
   const entry = (at: Cell, typing: boolean): string | null => {
     const r = rows[at.row];
@@ -226,31 +234,34 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     if (column.holds === 'words') return book.words[r.when]?.[column.key] ?? '';
     const e = entryAt(book, column, r.when, figures.over);
     if (r.is === 'month' && !r.ahead && e === null && !column.holds && !typing) return null;
-    return e !== null ? writeEntry(e) : r.is === 'month' && r.ahead ? writeEntry(figures.at(r.when, column.key)) : '';
+    return e !== null ? writeEntry(e, called.nameOf) : r.is === 'month' && r.ahead ? writeEntry(figures.at(r.when, column.key)) : '';
   };
   /** What was typed or pasted. Undefined when it can't be read, or says something that this cell can't look back at. */
   const read = (r: TableRow, column: PlanColumn, text: string): Entry | null | undefined => {
     if (column.holds === 'words') return text.trim() || null;
-    const e = readEntry(text);
+    const e = readEntry(text, called.keyOf);
     return r.is === 'budget' && e && forYear(figures, r.when, column.key, e) === null ? undefined : e;
   };
-  const onType = (at: Cell, text: string): boolean => {
+  const onType = (at: Cell, text: string): string | null => {
     const r = rows[at.row];
     const c = columns[at.col];
-    if (text === entry(at, true)) return true;
+    if (text === entry(at, true)) return null;
     if (canSpread(r, c)) {
-      const e = readEntry(text);
+      const e = readEntry(text, called.keyOf);
       const amount = e === null || e === undefined ? null : forYear(figures, r.when, c.key, e);
       const cells = amount === null ? null : spread(figures, r.when, c.key, amount);
-      if (cells) put(cells, 'spreading');
-      return !!cells;
+      return cells ? put(cells, 'spreading') : whyNot(text, called, 'That can’t be spread over the months ahead. Type a total for the whole year.');
     }
     const column = canType(r, c);
-    if (!column) return true;
+    if (!column) return null;
     const e = read(r, column, text);
-    if (e === undefined) return false;
-    put([{ when: r.when, key: column.key, entry: e }], 'typing');
-    return true;
+    if (e === undefined) return whyNot(text, called, 'Type a number, a sum such as =12*85, or: last year, last month, average 12.');
+    return put([{ when: r.when, key: column.key, entry: e }], 'typing');
+  };
+  /** What a cell is called in a formula that is typed into another one. Only a year's own row has all of it. */
+  const refer = (from: Cell, to: Cell): string | null => {
+    const [r, there] = [rows[from.row], rows[to.row]];
+    return there.is === (r.is === 'month' ? 'month' : 'year') ? calledIn({ when: r.when, key: columns[from.col].key }, { when: there.when, key: columns[to.col].key }, called) : null;
   };
   const contentOf = (r: TableRow, c: TableColumn): Entry | null => {
     const column = canType(r, c);
@@ -269,15 +280,12 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const cells: Cells<TableRow, TableColumn, Entry> = {
     rows, columns, contentOf, kindOf: (r) => r.is, canType: (r, c) => !!canType(r, c), textOf: copyOf, read: (text, r, c) => read(r, canType(r, c)!, text),
   };
-  const entries = (filled: Filled<TableRow, TableColumn, Entry>[]) => filled.map(({ r, c, entry }): CellEntry => ({ when: r.when, key: c.key, entry }));
-  const copy = (s: Selection) => (copied.current = copyBlock(cells, s)).text;
-  const onPaste = (s: Selection, text: string) => {
-    const { cells: filled, bad } = pasteBlock(cells, s, text, copied.current);
-    put(entries(filled), 'pasting');
-    if (bad) session.tell(`${plural(bad, 'cell')} couldn’t be read as a number, so ${bad === 1 ? 'it' : 'they'} stayed as before.`, { bad: true });
-  };
-  const onFill = (source: Selection, top: number, bottom: number) => put(entries(fillBlock(cells, source, top, bottom)), 'filling');
-  const onClear = (s: Selection) => put(cellsIn(cells, s).flatMap(({ r, c }) => (canType(r, c) && (r.is === 'budget' || contentOf(r, c) !== null) ? [{ when: r.when, key: c.key, entry: null }] : [])), 'clearing');
+  const does = editing({
+    cells, copied,
+    hasSome: (r, c) => r.is === 'budget' || contentOf(r, c) !== null,
+    put: (filled, did) => put(filled.map(({ r, c, entry }) => ({ when: r.when, key: c.key, entry })), did),
+    tell: (problem) => session.tell(problem, { bad: true }),
+  });
   const onOpen = (at: Cell) => {
     const r = rows[at.row];
     const c = columns[at.col];
@@ -308,12 +316,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     const group = c?.holds === 'total' ? (isGroup(blocks[columns[chosen.at.col].block]) ? c.key : undefined) : c?.under;
     setShaping({ is: 'column', subject: { key: null, name: '', under: group, ...(c && c.holds !== 'total' ? { after: c.key } : {}), income: c?.income && !group } });
   };
-  const next = nextYear(figures);
-  const added = lastAdded(book, figures);
-  const addNext = () => {
-    session.plan(addYear, `adding ${next}`, `Added ${next}. Its forecasts go on like those of the year before.`);
-    goTo({ row: byYear ? { is: 'year', when: next } : { is: 'month', when: `${next}-01`, ahead: true } }, 'well');
-  };
+  const more = yearAfter({ book, figures, session, byYear, hint: 'Goes on like the year before it, with the same rules and figures', goTo: (row) => goTo({ row }, 'well') });
   const adds = [
     { is: 'column', name: 'Category or group…', hint: 'A new column for bank rows and forecasts', add: addCategory },
     ...(spendingTotal(plan)
@@ -322,7 +325,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
           { is: 'measure', name: 'Percentage or average…', hint: 'Of any total, group or category', add: () => setShaping({ is: 'measures', isNew: true }) },
         ]
       : []),
-    { is: 'year', name: `The year ${next}`, hint: 'Goes on like the year before it', add: addNext },
+    more.inMenu,
   ];
 
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
@@ -376,6 +379,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
       )}
       <CellBar
         key={`${at.row.is} ${at.row.when} ${at.column.key}`}
+        box={bar}
         book={book}
         figures={figures}
         bankRows={at.row.is === 'month' ? rowCount(bank, at.column, at.row.when) : 0}
@@ -400,18 +404,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
         bands={bands}
         columns={gridColumns}
         rows={gridRows}
-        after={
-          <>
-            <button onClick={addNext} title="Goes on like the year before it, with the same rules and figures">
-              + Add {next}
-            </button>
-            {added && (
-              <button className="plain" onClick={() => session.plan(dropYear, `removing ${added}`, `Removed ${added}.`)}>
-                Remove {added}
-              </button>
-            )}
-          </>
-        }
+        after={more.below}
         foot={foot}
         cell={cell}
         footCell={footCell}
@@ -419,10 +412,12 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
         onSelect={choose}
         entry={entry}
         onType={onType}
-        onClear={onClear}
-        copy={copy}
-        onPaste={onPaste}
-        onFill={onFill}
+        refer={refer}
+        onPoint={(c) => {
+          const name = refer(chosen.at, c);
+          return !!name && !!bar.current?.take(name);
+        }}
+        {...does}
         onOpen={onOpen}
         canDrag={(h) => canDrag(plan, blocks, h.col, h.band !== undefined)}
         dropPlace={dropPlace}

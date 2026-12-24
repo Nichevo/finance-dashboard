@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
+import { Breakdowns } from './Breakdowns';
 import { clock } from './format';
 import { Google } from './Google';
 import { Holdings } from './Holdings';
@@ -10,7 +11,7 @@ import type { Session, State, Toast } from './session';
 import { Statements } from './Statements';
 import { Welcome } from './Welcome';
 
-type Screen = 'statements' | 'planning' | 'holdings' | 'google' | 'settings';
+type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'google' | 'settings';
 
 function SaveStatus({ state, session }: { state: State; session: Session }) {
   const { save, past } = state;
@@ -123,6 +124,7 @@ export function App({ session }: { session: Session }) {
   const menu: [Screen, string, number, boolean][] = [
     ['statements', 'Statements', state.news?.fresh ?? left, true],
     ['planning', 'Planning', 0, false],
+    ['breakdowns', 'Breakdowns', 0, false],
     ['holdings', 'Holdings', 0, false],
     ['google', 'Google', ready, false],
   ];
@@ -148,6 +150,7 @@ export function App({ session }: { session: Session }) {
           <Statements state={state} session={session} month={month ?? workingMonth(state.book)} setMonth={setMonth} toGoogle={() => setScreen('google')} />
         )}
         {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => setScreen('google')} />}
+        {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => setScreen('google')} />}
         {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => setScreen('google')} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => setScreen('statements')} />}
         {screen === 'settings' && <Settings state={state} session={session} />}

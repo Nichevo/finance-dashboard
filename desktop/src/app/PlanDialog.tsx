@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Book, PlanColumn } from '../model/book';
 import { monthLabel } from '../model/dates';
 import type { Figures } from '../model/figures';
-import { moneyIn } from '../model/planColumns';
+import { mainOf, moneyIn } from '../model/planColumns';
 import { lastUsed, type Hidden, type Why } from '../model/planHide';
 import { countedIn, familyOf, keyAfter, keyFor, nameProblem, NO_GROUP, notesOf, placesFor, planWith, type Change } from '../model/shape';
 import { list } from './format';
@@ -55,7 +55,8 @@ interface Props {
 /** Adding a category or a group, and changing its name, its group, the totals that count it and whether it is in the table. */
 export function PlanDialog({ book, figures, hidden, subject, onDo, onClose }: Props) {
   const { plan } = book;
-  const column = plan.find((c) => c.key === subject.key);
+  const main = mainOf(plan);
+  const column = main.find((c) => c.key === subject.key);
   const incomes = moneyIn(plan);
   const isGroup = column?.holds === 'total' && !!placesFor(plan).some((p) => p.key === column.key);
   const isTotal = column?.holds === 'total' && !isGroup;
@@ -89,11 +90,11 @@ export function PlanDialog({ book, figures, hidden, subject, onDo, onClose }: Pr
     under = keyFor(plan, g, 'group');
     // It goes next to the group that this one was in, and counts in the same totals.
     const like = column ? (column.under ?? column.key) : subject.under;
-    let beside = plan.find((c) => c.key === like);
-    while (beside?.under) beside = plan.find((c) => c.key === beside!.under);
-    changes.push({ do: 'add', key: under, name: g, is: 'group', income: isIncome, after: (beside ?? plan[plan.length - 1]).key, ...(like ? { like } : {}) });
+    let beside = main.find((c) => c.key === like);
+    while (beside?.under) beside = main.find((c) => c.key === beside!.under);
+    changes.push({ do: 'add', key: under, name: g, is: 'group', income: isIncome, after: (beside ?? main[main.length - 1]).key, ...(like ? { like } : {}) });
   }
-  const last = plan.filter((c) => c.under === under && c.holds !== 'words' && !own.has(c.key) && (under || (c.holds !== 'total' && c.income === isIncome))).at(-1)?.key;
+  const last = main.filter((c) => c.under === under && c.holds !== 'words' && !own.has(c.key) && (under || (c.holds !== 'total' && c.income === isIncome))).at(-1)?.key;
   const after = !column && subject.after && (subject.under ?? '') === (under ?? '') ? subject.after : last;
   const at = { ...(under ? { under } : {}), ...(after ? { after } : {}) };
   if (!column) changes.push({ do: 'add', key, name: typed, is: 'category', income: isIncome, ...at });

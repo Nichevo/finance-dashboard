@@ -98,12 +98,13 @@ describe('figures that are worked out from other columns', () => {
 
   it('tells when a formula would look at itself in the end', () => {
     const entered = (when: string, key: string, entry: string): Book => ({ ...book, entered: { ...book.entered, [when]: { ...book.entered[when], [key]: entry } } });
-    expect(goesRound(book, '2028-03', 'power')).toBe(false);
-    expect(goesRound(entered('2028-03', '# days', '[power]/10'), '2028-03', '# days')).toBe(true);
-    expect(goesRound(entered('2028-03', '# days', '[= home]'), '2028-03', '# days')).toBe(true);
+    expect(goesRound(book, [{ when: '2028-03', key: 'power' }])).toBe(false);
+    expect(goesRound(entered('2028-03', '# days', '[power]/10'), [{ when: '2028-03', key: '# days' }])).toBe(true);
+    expect(goesRound(entered('2028-03', '# days', '[= home]'), [{ when: '2028-03', key: '# days' }])).toBe(true);
+    expect(goesRound(entered('2028-03', '# days', '[power]/10'), [{ when: '2028-02', key: '# days' }, { when: '2028-03', key: 'power' }])).toBe(true);
     // The month before is something else, and so is a month that is over, where power has its bank rows.
-    expect(goesRound(entered('2028-03', '# days', '[power] last month'), '2028-03', '# days')).toBe(false);
-    expect(goesRound(entered('2026-11', '# days', '[power]/10'), '2026-11', '# days')).toBe(false);
+    expect(goesRound(entered('2028-03', '# days', '[power] last month'), [{ when: '2028-03', key: '# days' }])).toBe(false);
+    expect(goesRound(entered('2026-11', '# days', '[power]/10'), [{ when: '2026-11', key: '# days' }])).toBe(false);
     // Should one come in with a copy of the sheet, it counts as nothing.
     const b = withForecasts(entered('2028-03', '# days', '[power]/10'));
     expect([at(b, '2028-03', '# days'), at(b, '2028-03', 'power')]).toEqual([undefined, expect.closeTo(at(book, '2028-03', '# units')! * 0.3012, 6)]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { besidesParts, describeEntry, entryFrom, formulaFor, lookedAt, looksAround, looksAtKey, looksBack, reachOf, readEntry, result, sameEntry, withOtherKey, worth, writeEntry, type Look } from './entry';
+import { besidesParts, describeEntry, entryFrom, formulaFor, lookedAt, looksAround, looksAtKey, looksBack, reachOf, readEntry, result, sameEntry, unknownIn, withOtherKey, worth, writeEntry, type Look } from './entry';
 
 /** So many months ago it was worth 100 and as much more, and the price was a tenth of that. The meter has nothing yet. */
 const look: Look = (back, of) => (of === null ? 100 + back : of === '# price' ? (100 + back) / 10 : undefined);
@@ -75,6 +75,11 @@ describe('formulas that look at other columns', () => {
 
   it('can’t look at a column that isn’t there, or at nothing', () => {
     for (const wrong of ['[prise]*2', '[]', '[price', '0 months of [price]', '[price] next month']) expect([wrong, readEntry(wrong, keyOf)]).toEqual([wrong, undefined]);
+  });
+
+  it('says which name no column has, for when one is misspelt', () => {
+    expect([unknownIn('=[Price]*[Unit s]*[Prise]', keyOf), unknownIn('=[10% [new]]*[  Pricey ]', keyOf)]).toEqual(['Unit s', 'Pricey']);
+    expect([unknownIn('=[Price]**2', keyOf), unknownIn('soon', keyOf)]).toEqual([undefined, undefined]);
   });
 
   it('can choose', () => {

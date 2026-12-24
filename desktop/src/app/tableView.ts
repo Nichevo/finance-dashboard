@@ -37,6 +37,15 @@ export function useSaved<T extends object>(key: string, read: (saved: string | n
   return [value, change];
 }
 
+/** Makes sense of a saved view: the usual one, with what was saved in place of that. */
+export const readOver = <T extends object>(usual: T) => (saved: string | null): T => {
+  try {
+    return { ...usual, ...(JSON.parse(saved ?? '{}') as Partial<T>) };
+  } catch {
+    return usual;
+  }
+};
+
 export interface Years {
   all: string[];
   /** The first one that is shown. */
