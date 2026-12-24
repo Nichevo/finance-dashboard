@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * breakdowns, holdings, copying for Google, closing and opening again. GitHub runs it after every Windows build.
+ * breakdowns, holdings, prices, copying for Google, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -13,6 +13,7 @@ import { chromium, type Page } from 'playwright-core';
 import { readBook } from '../src/model/book';
 import { spreadsheetOf } from '../src/model/spreadsheet';
 import { googleCopy, statementFolder } from '../src/sample/files';
+import { fakePrices } from '../src/sample/shares';
 import { fakeRows } from '../src/sample/world';
 import { openWorkbook } from '../src/model/xlsx';
 
@@ -25,6 +26,8 @@ const root = mkdtempSync(join(tmpdir(), 'finance-tool-'));
 const money = join(root, 'Dropbox', 'Money');
 const master = join(money, 'Finance master.json');
 const spreadsheet = join(money, 'Finance spreadsheet.xlsx');
+/** Where MarketMonitor and the tool leave each other files. */
+const prices = join(process.env.LOCALAPPDATA!, 'MarketMonitor prices');
 const env = { ...process.env, APPDATA: join(root, 'appdata') };
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -228,12 +231,32 @@ try {
   console.log(`ok  the return over twelve months is ${back}`);
   await picture(page, '10 returns');
 
+  // A share, whose price this script looks up in place of MarketMonitor, and a value that comes from that.
+  await page.getByRole('group', { name: 'Figures' }).getByRole('button', { name: 'Value' }).click();
+  await page.getByRole('button', { name: 'Shares…' }).click();
+  await page.getByText('There are no prices yet').waitFor();
+  await page.getByLabel('Add shares to').selectOption({ label: 'US shares' });
+  await page.getByLabel('Name', { exact: true }).fill('Zedcorp');
+  await page.getByLabel('Symbol', { exact: true }).fill('zzzq');
+  await page.getByLabel('Units', { exact: true }).fill('62.5');
+  const wanted = (): { symbols: string[] } => JSON.parse(readFileSync(join(prices, 'finance-tool.wanted.json'), 'utf8'));
+  await until('the tool asks for the prices that it needs', () => wanted().symbols.join() === 'NZDAUD=X,NZDUSD=X,ZZZQ');
+  writeFileSync(join(prices, 'finance-tool.prices.json'), fakePrices(wanted().symbols, new Date()));
+  await page.getByText('Prices from MarketMonitor, saved just now').waitFor({ timeout: 15_000 });
+  await picture(page, '11 shares');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the share is saved', () => bookInFile().shares?.[0].units === 62.5);
+  await (await cellOf(page, 'Nov 2026', 'US shares')).click();
+  await page.getByRole('button', { name: /^Use the prices: \$/ }).click();
+  await until('a value from its price is saved', () => !!bookInFile().priced?.['2026-11']?.['$ us shares'] && typeof bookInFile().worth['2026-11']['$ us shares'] === 'number');
+
   await screens.getByRole('button', { name: /^Google/ }).click();
   await page.getByText('2029 is new here').waitFor();
   for (const [what, name, right] of [
     ['the forecast', 'Groceries, January 2027', /^=[A-Z]+\d+\*1\.03$/],
     ['the bill', 'Days (Power) to Read by (Power), December 2026', /^31\t0\.3105\t0\.97\t60800\t=([A-Z]+)(\d+)-\1\d+\t=[A-Z]+\2\*[A-Z]+\2\tThem$/],
     ['the value', 'Index fund, December 2026', /^=29000\+500$/],
+    ['the value from a price', 'US shares, November 2026', /^\d+(\.\d+)?$/],
     ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
   ] as const) {
     const row = page.getByRole('row', { name });
@@ -252,7 +275,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '11 google');
+    if (table === 'Main bank') await picture(page, '12 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -264,8 +287,8 @@ try {
   const made = openWorkbook(readFileSync(spreadsheet));
   const rows = made.sheet('Bank rows')!.lastRow - 1;
   if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
-  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
-  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings and the returns`);
+  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
+  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings, the returns and the shares`);
 
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
@@ -278,7 +301,7 @@ try {
   await page.getByRole('button', { name: 'Files and folders' }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
-  await picture(page, '12 files and folders');
+  await picture(page, '13 files and folders');
   excel.kill();
   await once(excel, 'exit');
   await page.getByRole('button', { name: 'Bring it up to date' }).click();

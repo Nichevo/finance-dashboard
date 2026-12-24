@@ -47,6 +47,8 @@ export function tauriComputer(): Computer {
       return bytes.length ? bytes : null;
     },
     writeSpreadsheet: (name, bytes) => call('write_spreadsheet', bytes, { name }),
+    prices: () => call('read_prices'),
+    wantPrices: (symbols) => call('want_prices', { symbols }),
     copy: (text) => navigator.clipboard.writeText(text),
     beforeClose: (finish) => {
       const win = getCurrentWindow();

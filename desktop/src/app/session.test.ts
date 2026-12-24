@@ -7,8 +7,10 @@ import { makeXlsx } from '../model/makeXlsx';
 import { withShown } from '../model/planHide';
 import { tick, typeTicks, typeChanges } from '../model/planTypes';
 import { addYear } from '../model/planYears';
+import { placeShares } from '../model/sharesTab';
 import { madeFrom } from '../model/spreadsheet';
 import { openWorkbook } from '../model/xlsx';
+import { fakePrices } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { Session } from './session';
 
@@ -242,6 +244,100 @@ describe('the holdings', () => {
     await s.undo();
     await s.undo();
     expect(s.get().book).toBe(before);
+  });
+});
+
+describe('shares and prices', () => {
+  /** Noon on a day in January, after which every value of that month is due. */
+  const at = (day: number, month = 0) => new Date(2027, month, day, 12);
+  /** The tool with prices beside it, and the day that it is. */
+  async function priced(day = at(25)) {
+    const clock = { now: day };
+    const pc = demoComputer();
+    pc.prices = async () => (pc.wanted.length ? fakePrices(pc.wanted, clock.now) : null);
+    const { s } = await begun(pc, () => clock.now);
+    const found = placeShares(s.get().book, (await s.sharesFrom())!.found).shares;
+    const value = (key: string, month = '2027-01') => s.get().book.worth[month]?.[key];
+    return { pc, s, clock, found, value };
+  }
+
+  it('asks for the exchange rates, and fills them in once there are prices', async () => {
+    const { pc, s, value } = await priced();
+    expect(pc.wanted).toEqual(['NZDAUD=X', 'NZDUSD=X']);
+    expect([s.get().prices, s.get().past]).toEqual([null, []]);
+    await s.refresh();
+    expect(s.get().toast).toMatchObject({ text: 'Filled in 2 values for January 2027 from share prices and exchange rates.', undo: true });
+    const rate = value('$ usd');
+    expect(rate).toBeGreaterThan(0.5);
+    await s.undo();
+    await s.refresh();
+    // Undo means that you don't want them.
+    expect([value('$ usd'), s.get().past]).toEqual([undefined, []]);
+    s.usePrices('2027-01', '$ usd', 'using the price of USD');
+    expect([value('$ usd'), s.get().past.map((p) => p.label)]).toEqual([rate, ['using the price of USD']]);
+  });
+
+  it('saves your shares, and fills in what they are worth', async () => {
+    const { pc, s, found, value } = await priced();
+    await s.price(found);
+    expect(pc.wanted).toEqual(['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ']);
+    await s.price(found);
+    s.shares(found);
+    expect(s.get().toast).toMatchObject({ text: 'Saved your shares, and filled in 2 values for January 2027.' });
+    expect(value('$ us shares')).toBeGreaterThan(10_000);
+    await s.finish();
+    const saved = readBook(pc.saved!.text);
+    expect([saved.shares, saved.worth['2027-01']['$ us shares']]).toEqual([found, value('$ us shares')]);
+    expect(openWorkbook(pc.spreadsheets.get('Finance spreadsheet.xlsx')!).sheet('Shares')!.text(2, 2)).toBe('Kiwi Leaders Fund');
+    // Without the shares it is empty again.
+    await s.undo();
+    expect([s.get().book.shares, value('$ us shares')]).toEqual([undefined, undefined]);
+  });
+
+  it('follows the prices of the day without asking, and fills in the next month as well', async () => {
+    const { s, clock, found, value } = await priced(at(21));
+    await s.price(found);
+    await s.price(found);
+    s.shares(found);
+    const [early, steps] = [value('$ index fund'), s.get().past.length];
+    clock.now = at(22);
+    await s.refresh();
+    expect(value('$ index fund')).not.toBe(early);
+    expect(s.get().past).toHaveLength(steps);
+    const last = value('$ index fund');
+    clock.now = at(23, 1);
+    await s.refresh();
+    expect(s.get().toast!.text).toBe('Filled in 4 values for February 2027 from share prices and exchange rates.');
+    expect([value('$ index fund'), typeof value('$ index fund', '2027-02')]).toEqual([last, 'number']);
+  });
+
+  it('says when the file can’t be read, and works without it', async () => {
+    const { pc, s } = await priced();
+    pc.prices = async () => '{"half';
+    await s.refresh();
+    expect(s.get()).toMatchObject({ prices: null, noPrices: 'The file with the prices can’t be read.', past: [] });
+    pc.prices = async () => Promise.reject(new Error('The prices couldn’t be read: no access.'));
+    await s.refresh();
+    expect(s.get().noPrices).toBe('The prices couldn’t be read: no access.');
+  });
+
+  it('leaves everything as it is while another PC’s version waits for a choice', async () => {
+    const { pc, s, value } = await priced();
+    pc.saved = { ...pc.saved!, stamp: 'other' };
+    s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'typing');
+    await s.finish();
+    expect(s.get().save.is).toBe('elsewhere');
+    await s.price();
+    expect([value('$ usd'), s.get().save.is]).toEqual([undefined, 'elsewhere']);
+  });
+
+  it('says so when that isn’t a sheet at all', async () => {
+    const { pc, s } = await priced();
+    pc.read = async () => new Uint8Array([1, 2, 3]);
+    expect(await s.sharesFrom()).toBeNull();
+    expect(s.get().toast).toMatchObject({ bad: true });
+    pc.chooseFile = async () => null;
+    expect(await s.sharesFrom()).toBeNull();
   });
 });
 

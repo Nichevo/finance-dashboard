@@ -59,6 +59,10 @@ export interface Computer {
   /** A spreadsheet copy that is next to the master file, or null when there is none with this name. */
   readSpreadsheet(name: string): Promise<Uint8Array | null>;
   writeSpreadsheet(name: string, bytes: Uint8Array): Promise<void>;
+  /** The file with prices that MarketMonitor keeps on this PC, or null when there is none. */
+  prices(): Promise<string | null>;
+  /** Tells MarketMonitor which prices are needed: their symbols, and nothing else. */
+  wantPrices(symbols: string[]): Promise<void>;
   copy(text: string): Promise<void>;
   /** Runs this before the window closes. */
   beforeClose(finish: () => Promise<void>): void;

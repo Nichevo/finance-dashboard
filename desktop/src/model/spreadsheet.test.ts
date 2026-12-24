@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadedBook, sheetCopy } from '../sample/loaded';
+import { FAKE_SHARES, fakePrices } from '../sample/shares';
 import { emptyBook, rowMonth, spent, type Book } from './book';
 import { fromSerial, monthRange } from './dates';
 import { figuresOf } from './figures';
@@ -8,7 +9,9 @@ import { addHolding, enterWorth, GROWTH } from './holdingEdit';
 import { worthsOf } from './holdings';
 import { makeXlsx } from './makeXlsx';
 import { enter } from './planEdit';
+import { readPrices, wantedPrices } from './prices';
 import { shape } from './shape';
+import { placeShares } from './sharesTab';
 import { madeFrom, spreadsheetOf } from './spreadsheet';
 import { colLetters, colNumber, openWorkbook, type Grid, type Workbook } from './xlsx';
 
@@ -332,5 +335,28 @@ describe('the holdings in it', () => {
       const h = b.holdings.find((x) => x.key === key)!;
       for (const m of now.months.filter((x) => now.at(x, key) !== undefined)) expect([key, m, cellOf(t, 'Paid in so far', h.name, m).v]).toEqual([key, m, expect.closeTo(now.of([h]).added(null, m), 6)]);
     }
+  });
+});
+
+describe('the shares in it', () => {
+  const { shares } = placeShares(book, FAKE_SHARES);
+  const withThem: Book = { ...book, shares };
+  const prices = readPrices(fakePrices(wantedPrices(withThem, null).filter((s) => s !== 'QZZX'), new Date(2026, 11, 22, 12)))!;
+  const file = openWorkbook(spreadsheetOf(withThem, 'v7', NOW, prices));
+  const tab = file.sheet('Shares')!;
+
+  it('works out what each of them is worth, and each holding', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8].map((c) => tab.text(1, c))).toEqual(['In', 'Name', 'Symbol', 'Units', 'Price on 22 December 2026', 'Currency', 'One NZ$ buys', 'Worth (NZ$)']);
+    for (const row of [2, 3, 4, 6]) expect(workOut(tab.get(row, 8)!.f!, tab, file)).toBeCloseTo(tab.number(row, 8)!, 8);
+    // One without a price stays empty, for you to type it in.
+    expect([tab.text(5, 3), tab.get(5, 5), tab.get(5, 8)]).toEqual(['QZZX', undefined, undefined]);
+    expect([tab.text(8, 1), tab.get(8, 8)!.f, tab.text(9, 1), tab.get(9, 8)!.f]).toEqual(['Index fund', 'SUMIF(A$2:A$6,A8,H$2:H$6)', 'US shares', 'SUMIF(A$2:A$6,A9,H$2:H$6)']);
+    expect(tab.number(8, 8)).toBeCloseTo(tab.number(2, 8)! + tab.number(3, 8)!, 8);
+  });
+
+  it('has them without prices as well, and no tab when there are none', () => {
+    const bare = open(withThem).sheet('Shares')!;
+    expect([bare.text(1, 5), bare.number(2, 4), bare.get(2, 5)]).toEqual(['Price', 4200, undefined]);
+    expect(wb.sheet('Shares')).toBeNull();
   });
 });

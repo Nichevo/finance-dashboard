@@ -7,6 +7,7 @@
 mod copies;
 mod files;
 mod master;
+mod prices;
 mod settings;
 
 use std::{
@@ -196,6 +197,24 @@ fn write_spreadsheet(app: AppHandle, request: Request<'_>) -> Answer<()> {
     copies::write(&copies_folder(&app)?, name.unwrap_or_default(), bytes)
 }
 
+/// Only two files in one folder of this PC can be used for this, and neither has an amount in it.
+fn prices_folder(app: &AppHandle) -> Answer<PathBuf> {
+    app.path()
+        .local_data_dir()
+        .map(|dir| prices::folder(&dir))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn read_prices(app: AppHandle) -> Answer<Option<String>> {
+    prices::read(&prices_folder(&app)?)
+}
+
+#[tauri::command(async)]
+fn want_prices(app: AppHandle, symbols: Vec<String>) -> Answer<()> {
+    prices::want(&prices_folder(&app)?, &symbols)
+}
+
 fn main() {
     tauri::Builder::default()
         // A second start brings the window forward, so that two of them never save over each other.
@@ -222,7 +241,9 @@ fn main() {
             write_book,
             set_aside,
             read_spreadsheet,
-            write_spreadsheet
+            write_spreadsheet,
+            read_prices,
+            want_prices
         ])
         .run(tauri::generate_context!())
         .expect("the window couldn’t be opened");

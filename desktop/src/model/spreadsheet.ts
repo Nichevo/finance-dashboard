@@ -15,6 +15,8 @@ import { monthsFor, type Measure } from './measures';
 import { entryAt } from './planEdit';
 import { hiddenColumns, type Hidden } from './planHide';
 import { blocksOf, cellAt, colourOf, lastTwelve, nextTwelve, sumAt, yearsOf, type TableColumn, type TableRow } from './planTable';
+import type { Prices } from './prices';
+import { SHARES, sharesTab } from './sharesCopy';
 import { COLUMNS, TABLE_NAMES } from './statements';
 import { catKey } from './text';
 import { besides } from './totals';
@@ -154,12 +156,13 @@ function yearsTab(book: Book, figures: Figures, columns: Column[]): OutTab {
   return { name: 'Years', ...layout(columns, TOP), rows };
 }
 
-function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean): OutTab {
+function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean, hasShares: boolean): OutTab {
   const steps = [
     `Type or paste new rows at the bottom of ${ROWS}, and copy the Month formula down.`,
     `When a month is over, copy its row in ${PLANNING} from the month above it, except for the date. Then the bank rows count instead of the forecasts.`,
     ...(hasDetails ? [`Type new readings and prices in ${BREAKDOWNS}, in the row of their month.`] : []),
     ...(hasHoldings ? [`Type what everything is worth over the forecasts in ${HOLDINGS}. The months below it go on from there.`] : []),
+    ...(hasShares ? [`For your shares, type new prices and exchange rates in ${SHARES}. The totals below them are what to type in ${HOLDINGS}.`] : []),
   ];
   const lines = [
     `A copy of everything in your Finance Tool, made on ${dateLabel(now.slice(0, 10))}.`,
@@ -173,6 +176,7 @@ function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean): OutTa
           `${RETURNS} has what each investment returned, by year.`,
         ]
       : []),
+    ...(hasShares ? [`${SHARES} has how many shares you have, and what they are worth with the last prices.`] : []),
     'Columns that are hidden in the tool are folded away here. Click a + above the letters of the columns to see them.',
     `${ROWS} has every row from your statements. A row without a category isn’t counted, and “${UNDECIDED}” still needs one.`,
     '',
@@ -185,7 +189,7 @@ function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean): OutTa
 }
 
 /** The whole book as an .xlsx file. `from` says which version of the master file it was made from. */
-export function spreadsheetOf(book: Book, from: string, now: string): Uint8Array {
+export function spreadsheetOf(book: Book, from: string, now: string, prices: Prices | null = null): Uint8Array {
   const figures = figuresOf(book);
   const hidden = hiddenColumns(book, figures);
   const [columns, details] = [columnsOf(book, figures, hidden), detailColumns(book, hidden)];
@@ -203,13 +207,15 @@ export function spreadsheetOf(book: Book, from: string, now: string): Uint8Array
       const [k, m] = [of ?? key, addMonths(month, -back)];
       return isText(k, m) && !isText(key, month) ? undefined : (at(k, m) ?? holdings.cellOf(k, m))?.replace(`${tab}!`, '');
     })?.replace(/^=/, '');
+  const shares = sharesTab(book, prices);
   const tabs = [
     planningTab(book, figures, columns, formulaOf),
     yearsTab(book, figures, columns),
     ...(details.length ? [breakdownsTab(book, figures, details, formulaOf, at)] : []),
     ...holdings.tabs,
+    ...(shares ? [shares] : []),
     rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c),
-    aboutTab(now, details.length > 0, holdings.tabs.length > 0),
+    aboutTab(now, details.length > 0, holdings.tabs.length > 0, !!shares),
   ];
   return makeXlsx(tabs, { program: PROGRAM, from });
 }

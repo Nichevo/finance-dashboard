@@ -1651,6 +1651,88 @@ select {
   opacity: 1;
 }
 
+.shares {
+  overflow: auto;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.shares table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.shares :is(th, td) {
+  height: 30px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--grid);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+.shares :is(th, td).number {
+  text-align: right;
+}
+.shares tbody:last-child tr:last-child > * {
+  border-bottom: 0;
+}
+.shares thead th {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 0 10px;
+  background: #f3f5f8;
+  font-weight: 600;
+}
+.shares .group > * {
+  background: #f8f9fb;
+}
+.shares .group > th {
+  padding: 0 10px;
+  font-weight: 600;
+}
+.shares .group small {
+  margin-left: 6px;
+  font-weight: 400;
+}
+.shares td.number {
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.shares .group > td.number {
+  font-weight: 600;
+}
+.shares input {
+  width: 100%;
+  min-width: 90px;
+  padding: 3px 6px;
+  border-color: transparent;
+  background: none;
+  font-size: 13px;
+}
+.shares input:is(:hover, :focus),
+.shares input[aria-invalid='true'] {
+  border-color: var(--field);
+  background: var(--card);
+}
+.shares input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.shares td:first-child {
+  width: 40%;
+}
+.shares .symbol {
+  text-transform: uppercase;
+}
+.shares .plain {
+  padding: 0 8px;
+  color: var(--muted);
+}
+.types-form .ways {
+  display: flex;
+  gap: 8px;
+}
+
 /* ---- on top of everything ---- */
 dialog {
   width: min(560px, calc(100vw - 40px));
@@ -1666,6 +1748,9 @@ dialog.wide {
 }
 dialog:has(.measures) {
   width: min(660px, calc(100vw - 40px));
+}
+dialog:has(.shares) {
+  width: min(860px, calc(100vw - 40px));
 }
 dialog:has(.types) {
   width: fit-content;

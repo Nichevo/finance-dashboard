@@ -6,13 +6,18 @@
 import { ChangedElsewhere, type Computer, type FileInfo, type Settings } from '../files/computer';
 import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
 import { compareWithGoogle, type Comparison } from '../model/compare';
+import { monthLabel } from '../model/dates';
 import { looksAround } from '../model/entry';
 import { goesRound } from '../model/figures';
 import { readGoogleCopy } from '../model/googleCopy';
 import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '../model/googleSync';
 import { enterWorth, type WorthCell } from '../model/holdingEdit';
 import { enter, type CellEntry } from '../model/planEdit';
+import { changeShares, fillIn, putPrices, wentBack, type FilledIn } from '../model/priced';
+import { readPrices, wantedPrices, type Prices } from '../model/prices';
 import { shape, type Change } from '../model/shape';
+import type { Share } from '../model/shares';
+import { findShares, type FoundShare } from '../model/sharesTab';
 import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
@@ -62,6 +67,9 @@ export interface State {
   /** The spreadsheet copy: its name, when it was last found to be up to date, and why it isn't when that failed. */
   copy: { name: string; at: number | null; why: string | null };
   check: SheetCheck | null;
+  /** Prices of shares and exchange rates, or why there are none. Both are empty until MarketMonitor saves some. */
+  prices: Prices | null;
+  noPrices: string | null;
   toast: Toast | null;
 }
 
@@ -73,6 +81,9 @@ const COPY = 'Finance spreadsheet';
 
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-NZ')} ${n === 1 ? one : more}`;
+
+/** "2 values for January 2027" */
+const valuesOf = (cells: WorthCell[]) => `${count(cells.length, 'value')}${new Set(cells.map((c) => c.when)).size > 1 ? '' : ` for ${monthLabel(cells[0].when)}`}`;
 
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 
@@ -87,7 +98,7 @@ function readSheet(book: Book, bytes: Uint8Array, file: string, now: Date): { bo
 export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
-    past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, at: null, why: null }, check: null, toast: null,
+    past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, at: null, why: null }, check: null, prices: null, noPrices: null, toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -146,6 +157,7 @@ export class Session {
     this.stamp = saved.stamp;
     this.set({ phase: 'ready', why: null, settings, book, past: [], news: null, save: { is: 'saved', at: null } });
     await this.look();
+    await this.price();
     return true;
   }
 
@@ -161,6 +173,7 @@ export class Session {
         this.stamp = await this.computer.writeBook(settings.folder, writeBook(book), '');
         this.set({ phase: 'ready', why: null, settings, book, check, past: [], save: { is: 'saved', at: this.now().getTime() } });
         await this.look();
+        await this.price();
       }
       await this.computer.saveSettings(settings);
     } finally {
@@ -301,6 +314,64 @@ export class Session {
     this.plan((b) => enterWorth(b, cells, this.today()), label, toast);
   }
 
+  // ---- shares and prices ----
+
+  /**
+   * Asks MarketMonitor for the prices that are needed, reads the ones that it has, and fills in the values that are due.
+   * `more` are shares that aren't saved yet.
+   */
+  async price(more: Share[] = []) {
+    let prices: Prices | null = null;
+    let noPrices: string | null = null;
+    try {
+      const text = await this.computer.prices();
+      prices = text === null ? null : readPrices(text);
+      if (text !== null && !prices) noPrices = 'The file with the prices can’t be read.';
+      const { book } = this.state;
+      const wanted = wantedPrices({ ...book, shares: [...(book.shares ?? []), ...more] }, prices);
+      if (wanted.length) await this.computer.wantPrices(wanted);
+    } catch (e) {
+      noPrices = messageOf(e);
+    }
+    this.set({ prices, noPrices });
+    if (prices) this.fill(fillIn(this.state.book, prices, this.today()));
+  }
+
+  private fill({ book, before, filled }: FilledIn) {
+    // While another PC's version waits for a choice, this one stays as it is.
+    if (book === this.state.book || this.state.save.is === 'elsewhere') return;
+    if (filled.length) {
+      this.set({ book: before });
+      return this.change(book, 'filling in prices', `Filled in ${valuesOf(filled)} from share prices and exchange rates.`);
+    }
+    // The day isn't over yet, so its prices changed a little. That is no step to go back to.
+    this.set({ book });
+    this.saveSoon();
+  }
+
+  /** Puts what the prices say in this cell, whatever is in it. */
+  usePrices(month: string, key: string, label: string) {
+    const { prices } = this.state;
+    if (prices) this.plan((b) => putPrices(b, prices, [{ month, key }], this.today()).book, label);
+  }
+
+  shares(shares: Share[]) {
+    const { book, filled } = changeShares(this.state.book, shares, this.state.prices, this.today());
+    this.plan(() => book, 'changing your shares', `Saved your shares${filled.length ? `, and filled in ${valuesOf(filled)}` : ''}.`);
+    void this.price();
+  }
+
+  /** The shares in a copy of a sheet that has a line for each of them. Null when you didn't choose one, or it couldn't be read. */
+  async sharesFrom(): Promise<{ file: string; found: FoundShare[] } | null> {
+    try {
+      const file = await this.computer.chooseFile('Choose a copy of the sheet with your shares', 'spreadsheet');
+      return file && { file: file.name, found: findShares(openWorkbook(await this.computer.read(file.path))) };
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+      return null;
+    }
+  }
+
   // ---- the Google sheet ----
 
   async loadSheet(file: FileInfo) {
@@ -310,6 +381,7 @@ export class Session {
       const { book, check } = readSheet(this.state.book, bytes, file.name, this.now());
       this.change(book, `loading ${file.name}`);
       this.set({ check });
+      await this.price();
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
     } finally {
@@ -351,7 +423,7 @@ export class Session {
   async undo() {
     const last = this.state.past[this.state.past.length - 1];
     if (!last) return;
-    this.set({ book: last.book, past: this.state.past.slice(0, -1), news: null });
+    this.set({ book: wentBack(last.book, this.state.book), past: this.state.past.slice(0, -1), news: null });
     this.tell(`Undid ${last.label}.`);
     this.saveSoon();
     // Taking back "add rows" makes those files new again.
@@ -394,7 +466,7 @@ export class Session {
    */
   private makeCopy(): Promise<void> {
     this.queue = this.queue.then(async () => {
-      const { phase, save, book } = this.state;
+      const { phase, save, book, prices } = this.state;
       const from = this.stamp;
       if (phase !== 'ready' || save.is !== 'saved') return;
       let name = '';
@@ -404,7 +476,7 @@ export class Session {
           const there = await this.computer.readSpreadsheet(name);
           const its = there && madeFrom(there);
           if (there && its === null) continue;
-          if (its !== from) await this.computer.writeSpreadsheet(name, spreadsheetOf(book, from, this.now().toISOString()));
+          if (its !== from) await this.computer.writeSpreadsheet(name, spreadsheetOf(book, from, this.now().toISOString(), prices));
           break;
         }
         this.copied = from;
@@ -447,5 +519,6 @@ export class Session {
       }
     }
     if (!this.state.news) await this.look();
+    await this.price();
   }
 }

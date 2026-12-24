@@ -6,6 +6,7 @@ import { isMissed, worthAt } from '../model/holdingEdit';
 import type { Holding, Moved, Worths } from '../model/holdings';
 import { dayOf, holdingAt, KINDS_COUNTED, spanOf, summaryAt, WEALTH, yearTo, type HoldingColumn, type HoldingFigure, type Show, type Summary } from '../model/holdingsTable';
 import type { TableRow } from '../model/planTable';
+import { fromPrices } from '../model/priced';
 import { dollars, list, money, percent, whole } from './format';
 
 /** The rows at the bottom stand behind the others. */
@@ -192,6 +193,10 @@ export function holdingSays(book: Book, w: Worths, f: Figures, show: Show, row: 
   if (c.is === 'growth') return said([`How much more they are worth than ${before}, besides what was paid in`, madeUpOf(c.of, (h) => w.of([h]).growth(...span))]);
   if (c.is === 'return' || (show === 'rate' && c.key !== WEALTH)) return said(returned(facts, c, ...yearTo(w, row), isMonth ? 'over the 12 months up to this one' : time));
   if (show !== 'worth' && c.key !== WEALTH) return said(its.n === undefined ? [''] : show === 'paid' ? paidUpTo(facts, c, span[1]) : gainAt(c, span[1]));
-  if (c.is === 'one') return said(worthSays(facts, row, c, its.n, time, before));
+  if (c.is === 'one') {
+    const [says, more = ''] = worthSays(facts, row, c, its.n, time, before);
+    const filled = isMonth && fromPrices(book, row.when, c.key) ? 'Filled in from the prices of that day' : '';
+    return said([says, [filled, more].filter(Boolean).join('. ')]);
+  }
   return said(its.n === undefined ? [''] : totalSays(facts, c, span, time, before));
 }

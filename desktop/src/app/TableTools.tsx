@@ -48,9 +48,11 @@ interface Props {
   /** What hides by itself. */
   hides: string;
   adds: Add[];
+  /** Another button, in front of the menu. */
+  more?: ReactNode;
 }
 
-export function TableTools({ view, onView, years, onNow, children, ticks, hidden, hides, adds }: Props) {
+export function TableTools({ view, onView, years, onNow, children, ticks, hidden, hides, adds, more }: Props) {
   const byYear = view.rows === 'years';
   const all: Tick[] = [...ticks, { name: hidden ? `Hidden columns (${hidden})` : 'Hidden columns', hint: `${hides} hide by themselves, and so do the ones that you hide`, isOn: view.hidden, onTurn: (isOn) => onView({ hidden: isOn }) }];
   return (
@@ -73,6 +75,7 @@ export function TableTools({ view, onView, years, onNow, children, ticks, hidden
           </label>
         ))}
       </span>
+      {more}
       <button className="adds" popoverTarget="table-adds">
         + Add <span aria-hidden="true">▾</span>
       </button>
