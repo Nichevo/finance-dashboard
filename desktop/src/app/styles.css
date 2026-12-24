@@ -1107,6 +1107,26 @@ select {
 .sheet .cell.plus {
   color: var(--good);
 }
+/* The rows at the bottom of the holdings table. */
+.sheet .sum > .row-head {
+  background: #eceff3;
+}
+.sheet .sum.ahead > .row-head {
+  background: oklch(0.91 0.07 150);
+}
+.sheet .sum > .cell {
+  --dark: 0.02;
+  font-weight: 600;
+}
+/* No value was typed in for this month, or a return is over less than a year. */
+.missed,
+.sheet .cell:is(.missed, .part) {
+  color: #8a93a1;
+  font-style: italic;
+}
+.sheet .cell.part {
+  font-weight: 450;
+}
 /* Changed here, and not in Google yet. */
 .sheet .cell.changed::after {
   content: '';
@@ -1415,6 +1435,32 @@ select {
   padding: 0;
   color: var(--muted);
 }
+.plan-form .lines {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+.plan-form .line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-form > .line.line {
+  flex-direction: row;
+  gap: 10px;
+}
+.plan-form .line > select {
+  flex: 1;
+  min-width: 0;
+}
+.plan-form .line > .short.short {
+  flex: none;
+  width: 90px;
+  padding: 4px 8px;
+  color: var(--text);
+}
+.plan-form .lines > .link {
+  align-self: flex-start;
+}
 .plan-form > footer {
   display: flex;
   justify-content: flex-end;
@@ -1662,15 +1708,15 @@ dialog::backdrop {
 /* In a narrower window, such as half a screen, the ways to fill a cell go below it. The room for them
    stays, so that the table doesn't jump from one cell to the next. */
 @media (max-width: 1340px) {
-  .cell-bar {
+  .planning:not(.holdings) .cell-bar {
     flex-wrap: wrap;
     align-content: flex-start;
     min-height: 86px;
   }
-  .cell-bar .says {
+  .planning:not(.holdings) .cell-bar .says {
     flex-basis: calc(100% - 370px);
   }
-  .cell-bar .where + .says {
+  .planning:not(.holdings) .cell-bar .where + .says {
     flex-basis: calc(100% - 170px);
   }
 }
@@ -1682,6 +1728,9 @@ dialog::backdrop {
   }
   .planning .screen-head h1 {
     flex: 1 0 calc(100% - 420px);
+  }
+  .holdings .screen-head h1 {
+    flex-basis: calc(100% - 480px);
   }
   .planning .screen-head .actions {
     display: contents;

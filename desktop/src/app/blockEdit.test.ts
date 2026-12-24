@@ -29,7 +29,7 @@ const said = (cells: Filled<Line, number, number>[]) => cells.map(({ r, c, entry
 describe('blocks of cells', () => {
   it('are copied without the lines of another kind in between', () => {
     expect(cellsIn(table, at(1, 1, 3, 0))).toHaveLength(6);
-    expect(copyBlock(table, at(0, 0, 3, 1))).toEqual({ text: '1.0\t2.0\n4.0\t\n7.0\t8.0', entries: [[1, 2], [4, null], [7, 8]] });
+    expect(copyBlock(table, at(0, 0, 3, 1))).toEqual({ kind: 'month', text: '1.0\t2.0\n4.0\t\n7.0\t8.0', entries: [[1, 2], [4, null], [7, 8]] });
     expect(copyBlock(table, at(2, 0, 2, 2)).text).toBe('5.0\t2.0\t9.0');
   });
 
@@ -48,9 +48,11 @@ describe('blocks of cells', () => {
   });
 
   it('that were copied here keep what was typed, which can be more than their text', () => {
-    const copied = { text: '1.0\n2.0', entries: [[1.234], [2.345]] };
+    const copied = { kind: 'month', text: '1.0\n2.0', entries: [[1.234], [2.345]] };
     expect(said(pasteBlock(table, at(3, 0), '1.0\r\n2.0\r\n', copied).cells)).toBe('Mar0=1.234 Apr0=2.345');
     expect(said(pasteBlock(table, at(3, 0), '1.0\n2.5', copied).cells)).toBe('Mar0=1 Apr0=2.5');
+    // In rows of another kind it is read again, because it can mean something else there.
+    expect(said(pasteBlock(table, at(3, 0), '1.0\n2.0', { ...copied, kind: 'total' }).cells)).toBe('Mar0=1 Apr0=2');
   });
 
   it('are filled down with what they have, over and over', () => {

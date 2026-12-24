@@ -71,6 +71,13 @@ export interface Sums {
   earned(from: string | null, to: string): Earned | undefined;
 }
 
+/** What a month comes to when no value is typed in for it. */
+export interface Step {
+  before: number;
+  growth: number;
+  added: number;
+}
+
 export interface Worths {
   /** From the first month with a value to the last one of the plan. */
   months: string[];
@@ -79,10 +86,12 @@ export interface Worths {
   at(month: string, key: string): number | undefined;
   /** What the exchange rate with this name was in a month, or else the last one before it. */
   rateIn(month: string): RateOf;
-  /** What goes into it in a month, as the forecasts have it. */
-  planned(month: string, key: string): number;
-  /** Whether the first value is explained by the money that went in before it. Otherwise that value counts as paid in. */
-  isPaidFor(key: string): boolean;
+  /** What it comes to by going on from the month before. Undefined when it doesn't go on by itself. */
+  step(month: string, key: string): Step | undefined;
+  /** Whether what went in since the month before is only what was planned, because the bank rows aren't here yet. */
+  isGuessed(month: string, key: string): boolean;
+  /** The first value, when the money that went in before it doesn't explain it. Then it counts as paid in. */
+  startOf(key: string): Flow | undefined;
   of(holdings: Holding[]): Sums;
 }
 
@@ -182,7 +191,15 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
   const moneyIn = moneyOf(book, f, holdings.flatMap((h) => [...(h.paid ?? []), ...(h.interest ? [h.interest] : [])]));
   const sumOf = (keys: string[], month: string) => keys.reduce((n, k) => n + signOf(columns.get(k)) * (f.at(month, k) ?? 0), 0);
   const inMonth = (h: Holding, month: string) => (h.later ? addMonths(month, -1) : month);
+  /** What goes in, as the forecasts have it. */
   const planned = (h: Holding, month: string) => sumOf(h.paid ?? [], inMonth(h, month)) + (h.plus ?? 0);
+  const stepFrom = (h: Holding, before: number | undefined, month: string): Step | undefined => {
+    const add = planned(h, month);
+    if (!goesOn(h) || (before === undefined && !add)) return undefined;
+    // What comes out of an investment when it is empty was on its way for a while.
+    const isLate = before === 0 && add < 0 && h.is === 'investment';
+    return { before: before ?? 0, growth: ((before ?? 0) * (h.rate ?? 0)) / 12, added: isLate ? 0 : add };
+  };
 
   const seriesOf = (h: Holding): Series => {
     const typed = months.map((m) => value('worth', m, h.key));
@@ -191,13 +208,8 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
     months.forEach((m, i) => {
       const before = worth[i - 1];
       const has = typed[i] ?? value('expect', m, h.key);
-      if (has !== undefined || !goesOn(h) || (before === undefined && m <= last)) worth.push(has);
-      else {
-        const add = planned(h, m);
-        // What comes out of an investment when it is empty was on its way for a while.
-        const isLate = before === 0 && add < 0 && h.is === 'investment';
-        worth.push(before === undefined && !add ? undefined : (before ?? 0) * (1 + (h.rate ?? 0) / 12) + (isLate ? 0 : add));
-      }
+      const step = has !== undefined || (before === undefined && m <= last) ? undefined : stepFrom(h, before, m);
+      worth.push(step ? step.before + step.growth + step.added : has);
     });
     const first = worth.findIndex((v) => v !== undefined);
     const none: Series = { worth, first, flows: [], costs: [], paid: months.map(() => 0), count: months.map(() => 0), isPaidFor: true };
@@ -291,7 +303,14 @@ export function worthsOf(book: Book, f: Figures = figuresOf(book)): Worths {
   return {
     months, last, rateIn, of,
     at: (month, key) => series.get(key)?.worth[place.get(month) ?? -1],
-    planned: (month, key) => planned(byKey.get(key)!, month),
-    isPaidFor: (key) => series.get(key)?.isPaidFor ?? false,
+    step: (month, key) => stepFrom(byKey.get(key)!, series.get(key)!.worth[(place.get(month) ?? 0) - 1], month),
+    isGuessed: (month, key) => {
+      const i = place.get(month) ?? 0;
+      return month <= last && !!byKey.get(key)?.paid?.some((k) => moneyIn(k).some((x) => x.isPlanned && x.date > (dates[i - 1] ?? '') && x.date <= dates[i]));
+    },
+    startOf: (key) => {
+      const s = series.get(key);
+      return s && !s.isPaidFor ? s.flows[0] : undefined;
+    },
   };
 }

@@ -53,8 +53,10 @@ describe('what everything is worth', () => {
 
   it('goes on from what is typed for a month ahead', () => {
     const w = worthsOf(bookOf([{ ...fund, plus: 20 }], typed('2026-11', [1000]), { expect: { '2027-02': { '$ fund': 5000 } } }));
-    expect([w.at('2027-02', '$ fund'), w.at('2027-03', '$ fund')]).toEqual([5000, 5000 * 1.005 + 20]);
+    expect([w.at('2027-02', '$ fund'), w.at('2027-03', '$ fund')]).toEqual([5000, 5000 + 25 + 20]);
     expect(w.last).toBe('2026-11');
+    // What it would have been stays known.
+    expect(w.step('2027-02', '$ fund')).toEqual({ before: w.at('2027-01', '$ fund'), growth: expect.closeTo(w.at('2027-01', '$ fund')! * 0.005, 8), added: 20 });
   });
 
   it('goes on the same way when a month was forgotten', () => {
@@ -101,6 +103,18 @@ describe('what was paid in', () => {
     expect([later.added('2026-09', '2026-10'), later.added('2026-10', '2026-11')]).toEqual([150, 10]);
   });
 
+  it('is what was planned until the bank rows of the month are here', () => {
+    const values = typed('2026-10', [1000, 1100, 1210]);
+    const rows = [row('2026-10-05', 'Fund', -90), row('2026-11-05', 'Fund', -90)];
+    const more = { forecast: each(ahead, () => ({ fund: 120 })) };
+    const guessed = worthsOf(bookOf([fund], values, { ...more, rows }));
+    expect([guessed.of([fund]).added('2026-11', '2026-12'), guessed.isGuessed('2026-12', '$ fund'), guessed.isGuessed('2026-11', '$ fund')]).toEqual([120, true, false]);
+    const known = worthsOf(bookOf([fund], values, { ...more, rows: [...rows, row('2026-12-05', 'Fund', -95)] }));
+    expect([known.of([fund]).added('2026-11', '2026-12'), known.isGuessed('2026-12', '$ fund')]).toEqual([95, false]);
+    // For a month ahead there is only the plan.
+    expect(known.isGuessed('2027-01', '$ fund')).toBe(false);
+  });
+
   it('has what is typed in for a month halfway through it, and what it pays out comes off', () => {
     const h: Holding = { ...fund, paid: ['# from work', 'dividends'] };
     const b = bookOf([h], typed('2026-09', [1000, 1100, 1160]), { typed: { '2026-10': { '# from work': 80 } }, rows: [row('2026-11-03', 'Dividends', 25)] });
@@ -113,8 +127,8 @@ describe('what was paid in', () => {
     const months = monthRange('2026-01', '2026-06');
     const rows = months.map((m) => row(`${m}-05`, 'Fund', -200));
     const [from, before] = [1230, 9000].map((first) => worthsOf(bookOf([fund], typed('2026-06', [first]), { rows })));
-    expect([from.isPaidFor('$ fund'), from.of([fund]).added(null, '2026-06'), from.of([fund]).growth(null, '2026-06')]).toEqual([true, 1200, 30]);
-    expect([before.isPaidFor('$ fund'), before.of([fund]).added(null, '2026-06'), before.of([fund]).growth(null, '2026-06')]).toEqual([false, 9000, 0]);
+    expect([from.startOf('$ fund'), from.of([fund]).added(null, '2026-06'), from.of([fund]).growth(null, '2026-06')]).toEqual([undefined, 1200, 30]);
+    expect([before.startOf('$ fund'), before.of([fund]).added(null, '2026-06'), before.of([fund]).growth(null, '2026-06')]).toEqual([{ date: '2026-06-21', amount: 9000 }, 9000, 0]);
   });
 
   it('still counts when its category was taken out of the plan, or has another name there', () => {

@@ -5,13 +5,17 @@ import type { Difference } from '../model/compare';
 import { dayLabel, monthLabel } from '../model/dates';
 import { writeEntry } from '../model/entry';
 import { readyForGoogle, roomAt, waiting } from '../model/googleSync';
-import { isYear } from '../model/planEdit';
+import { GROWTH, writeGrowth } from '../model/holdingEdit';
+import { holdingsForGoogle } from '../model/holdingsToGoogle';
+import type { Clash } from '../model/planEdit';
 import { planForGoogle, planNews } from '../model/planToGoogle';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { colLetters } from '../model/xlsx';
 import { categoryLabel } from './categories';
 import { money, plural, when } from './format';
+import { HoldingChanges } from './HoldingsToGoogle';
 import { Mark } from './parts';
+import { span } from './Paste';
 import { PlanChanges, PlanDifferences } from './PlanToGoogle';
 import type { Session, SheetCheck, State } from './session';
 
@@ -111,6 +115,8 @@ function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kin
   );
 }
 
+const written = ({ when }: Clash, e: Clash['mine']) => (when === GROWTH && typeof e === 'number' ? writeGrowth(e) : writeEntry(e)) || 'nothing';
+
 function whyDifferent(d: Difference): string {
   if (d.google === null) return 'The cell is empty. Copy the formula from the month above it down.';
   if (d.odd) return `Its formula isn’t like the others in its column. Copy cell ${d.odd} and paste it there.`;
@@ -133,7 +139,7 @@ function CheckResult({ check }: { check: SheetCheck }) {
             {plural(off.length, 'figure')} of {all} {off.length === 1 ? 'is' : 'are'} different in Google.
           </Mark>
         ) : (
-          <Mark ok>All {all} figures are the same as in Google: every category, total and forecast.</Mark>
+          <Mark ok>All {all} figures are the same as in Google: every category, total and forecast, and what everything is worth.</Mark>
         )}
       </p>
       {off.length > 0 && (
@@ -179,11 +185,11 @@ function CheckResult({ check }: { check: SheetCheck }) {
       )}
       {check.clashes.length > 0 && (
         <>
-          <p>{plural(check.clashes.length, 'planning cell')} {check.clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
+          <p>{plural(check.clashes.length, 'cell')} of Planning or Holdings {check.clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
           <ul className="changes">
             {check.clashes.slice(0, 100).map((c) => (
               <li key={`${c.when} ${c.name}`}>
-                {isYear(c.when) ? `Budget ${c.when}` : monthLabel(c.when)}, {c.name}: you had {writeEntry(c.mine) || 'nothing'} here, and Google has <strong>{writeEntry(c.google) || 'nothing'}</strong>
+                {c.name}, {span(c.when)}: you had {written(c, c.mine)} here, and Google has <strong>{written(c, c.google)}</strong>
               </li>
             ))}
           </ul>
@@ -218,6 +224,7 @@ export function Google({ state, session, toStatements }: { state: State; session
   const loaded = book.google ? Date.parse(book.google.loaded) : 0;
   const isNew = newest && newest.modified > loaded;
   const paste = useMemo(() => planForGoogle(book), [book]);
+  const worth = useMemo(() => holdingsForGoogle(book), [book]);
   const news = useMemo(() => planNews(book), [book]);
 
   return (
@@ -245,8 +252,14 @@ export function Google({ state, session, toStatements }: { state: State; session
         </>
       )}
       {news && <PlanDifferences news={news} />}
+      {worth && (
+        <>
+          <h2 className="section">{paste ? 3 : 2}. Copy your holdings</h2>
+          <HoldingChanges paste={worth} session={session} />
+        </>
+      )}
 
-      <h2 className="section">{paste ? 3 : 2}. Load a fresh copy and compare</h2>
+      <h2 className="section">{2 + (paste ? 1 : 0) + (worth ? 1 : 0)}. Load a fresh copy and compare</h2>
       <section className="card">
         <p>
           In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.

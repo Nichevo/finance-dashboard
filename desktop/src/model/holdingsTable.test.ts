@@ -89,7 +89,7 @@ describe('the figures', () => {
     expect([at('rate', month('2026-12'), '$ index fund'), at('rate', year('2026'), '$ index fund')]).toEqual([twelve, twelve]);
     expect(at('worth', month('2026-12'), 'investment return')).toBe(at('rate', month('2026-12'), 'investment total'));
     // There is less than a year to go by here.
-    expect(holdingAt(w, 'rate', month('2026-02'), column('$ index fund', 'rate'))).toEqual({ n: expect.any(Number), as: 'percent', isPart: true });
+    expect(holdingAt(w, 'rate', month('2026-02'), column('$ index fund', 'rate'))).toEqual({ n: expect.any(Number), as: 'percent', since: '2025-10-21' });
     expect(at('rate', month('2025-10'), '$ index fund')).toBeUndefined();
     expect(at('rate', year('2026'), '$ house loan')).toBeGreaterThan(0.03);
   });
@@ -107,13 +107,13 @@ describe('the rows at the bottom', () => {
   it('sum up everything so far', () => {
     const some = column('investment total').sums;
     expect([at('paid', 'investment total'), at('gain', 'investment total')]).toEqual([some.added(null, w.last), some.growth(null, w.last)]);
-    expect([at('year', 'investment total'), at('all', 'investment total')]).toEqual([some.earned(addMonths(w.last, -12), w.last)!.rate, some.earned(null, w.last)!.rate]);
+    expect([at('twelve', 'investment total'), at('all', 'investment total')]).toEqual([some.earned(addMonths(w.last, -12), w.last)!.rate, some.earned(null, w.last)!.rate]);
     expect(at('paid', 'investment total')! + at('gain', 'investment total')!).toBeCloseTo(some.worth(w.last)!, 6);
   });
 
   it('say what a loan costs, and nothing about what earns nothing', () => {
-    expect([at('paid', '$ house loan'), at('year', '$ house loan')]).toEqual([undefined, expect.closeTo(0.036, 2)]);
-    for (const key of [WEALTH, '$ credit card', '$ wise', 'investment added', 'loan total', '$ usd']) for (const what of ['paid', 'gain', 'year', 'all'] as const) expect([key, at(what, key)]).toEqual([key, undefined]);
+    expect([at('paid', '$ house loan'), at('twelve', '$ house loan')]).toEqual([undefined, expect.closeTo(0.036, 2)]);
+    for (const key of [WEALTH, '$ credit card', '$ wise', 'investment added', 'loan total', '$ usd']) for (const what of ['paid', 'gain', 'twelve', 'all'] as const) expect([key, at(what, key)]).toEqual([key, undefined]);
   });
 
   it('have the growth that is expected, and for all of them together what that comes to', () => {

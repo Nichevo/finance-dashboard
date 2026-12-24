@@ -15,8 +15,8 @@ import { Session } from './session';
 const SETTINGS = { folder: 'C:\\Dropbox\\Money', statements: ['C:\\Dropbox\\Money\\Statements'] };
 const december = fakeRows().filter((r) => r.date >= '2026-12-01').length;
 
-async function begun(pc: DemoComputer = demoComputer()) {
-  const s = new Session(pc);
+async function begun(pc: DemoComputer = demoComputer(), now?: () => Date) {
+  const s = new Session(pc, now);
   await s.start();
   await s.begin(SETTINGS, (await pc.downloads())[0]);
   return { pc, s };
@@ -199,6 +199,26 @@ describe('the planning table', () => {
     pc.copy = async () => Promise.reject(new Error('another program has it'));
     expect(await s.copyText('650')).toBe(false);
     expect(s.get().toast).toMatchObject({ bad: true, text: 'That couldn’t be copied: another program has it' });
+  });
+});
+
+describe('the holdings', () => {
+  it('take values for the months up to this one, and what is expected after it', async () => {
+    const { pc, s } = await begun(undefined, () => new Date(2027, 0, 1, 8, 30));
+    expect(s.today()).toBe('2027-01-01');
+    const before = s.get().book;
+    const key = '$ index fund';
+    s.worth([{ when: '2027-01', key, entry: 31000 }, { when: '2027-02', key, entry: 32000 }], 'typing Index fund', 'Typed.');
+    expect(s.get()).toMatchObject({ toast: { text: 'Typed.', undo: true }, past: [{ label: 'typing Index fund' }] });
+    await s.finish();
+    const saved = readBook(pc.saved!.text);
+    expect([saved.worth['2027-01'][key], saved.worth['2027-02'], saved.expect['2027-02'][key]]).toEqual([31000, undefined, 32000]);
+    // The sheet doesn't have them yet, so they stay when a fresh copy is loaded.
+    await s.loadSheet((await pc.downloads())[0]);
+    expect(s.get().book).toMatchObject({ worth: { '2027-01': { [key]: 31000 } }, expect: { '2027-02': { [key]: 32000 } }, changed: saved.changed });
+    await s.undo();
+    await s.undo();
+    expect(s.get().book).toBe(before);
   });
 });
 

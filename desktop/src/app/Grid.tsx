@@ -3,7 +3,7 @@
  * fill down, and drag a heading to another place. It draws only the rows in view, and knows nothing about what is in
  * them.
  */
-import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 
 const ROW = 24;
 
@@ -89,6 +89,8 @@ interface Props {
   after?: ReactNode;
   /** Rows that stay in view at the bottom. */
   foot: GridRow[];
+  /** Whether those can be chosen and typed into as well. They count on from the last row. */
+  openFoot?: boolean;
   cell: TextOf;
   footCell: TextOf;
   selection: Selection;
@@ -152,10 +154,11 @@ const Row = memo(function Row({ id, index, row, columns, cell, style }: RowProps
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, cell, footCell, selection, onSelect, entry, onType, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
+export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ first: 0, count: 40 });
   /** The text in the cell that is being edited. `quick` when it was started by typing: then the arrow keys move on. */
   const [edit, setEdit] = useState<{ cell: Cell; text: string; quick: boolean; bad: boolean } | null>(null);
@@ -167,8 +170,12 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
   const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
   const template = useMemo(() => [headWidth, ...columns.map((c) => c.width)].map((w) => `${w}px`).join(' '), [columns, headWidth]);
   const last = { row: rows.length - 1, col: columns.length - 1 };
+  /** The last row that can be chosen. */
+  const end = last.row + (openFoot ? foot.length : 0);
   const block = blockOf(selection);
   const { at } = selection;
+  /** The rows at the bottom are a part of their own, so a selection is all in them or not at all. */
+  const inFoot = at.row > last.row;
 
   const look = () => {
     const el = box.current;
@@ -191,8 +198,10 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     const el = box.current!;
     const { height, width } = room();
     const top = c.row * high;
-    if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + high > el.scrollTop + height) el.scrollTop = top + high - height;
+    if (c.row <= last.row) {
+      if (top < el.scrollTop) el.scrollTop = top;
+      else if (top + high > el.scrollTop + height) el.scrollTop = top + high - height;
+    }
     const left = lefts[c.col] - headWidth;
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (left + columns[c.col].width > el.scrollLeft + width) el.scrollLeft = left + columns[c.col].width - width;
@@ -208,14 +217,18 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
   }));
 
   /** This row, or the one behind it when it is only a line. Going up, that is the one above it. */
-  const rowAt = (row: number, from: number) => {
-    const r = clamp(row, last.row);
-    return rows[r].line ? r + (r < from ? -1 : 1) : r;
-  };
+  const rowAt = (row: number, from: number) => (rows[row]?.line ? row + (row < from ? -1 : 1) : row);
   const select = (to: Cell, extend = false) => {
     const next = { row: rowAt(to.row, extend ? selection.to.row : at.row), col: clamp(to.col, last.col) };
     onSelect(extend ? { at, to: next } : { at: next, to: next });
     reveal(next);
+  };
+  /** Moves on from a cell, or makes the selection reach that far. Only a single step goes into the rows at the bottom, or out of them. */
+  const move = (from: Cell, down: number, across: number, extend = false) => {
+    const row = from.row + down;
+    const [first, final] = inFoot ? [last.row + 1, end] : [0, last.row];
+    const steps = Math.abs(down) === 1 && !extend && row >= 0 && row <= end;
+    select({ row: steps ? row : Math.max(first, Math.min(final, row)), col: from.col + across }, extend);
   };
 
   const start = (c: Cell, typed?: string) => {
@@ -231,7 +244,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     if (!edit) return;
     if (!onType(edit.cell, edit.text)) return setEdit({ ...edit, bad: true });
     setEdit(null);
-    if (down || across) select({ row: edit.cell.row + down, col: edit.cell.col + across });
+    if (down || across) move(edit.cell, down, across);
     box.current?.focus({ preventScroll: true });
   };
 
@@ -240,7 +253,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     const ctrl = e.ctrlKey || e.metaKey;
     const from = e.shiftKey ? selection.to : at;
     const page = Math.max(1, Math.floor(room().height / high) - 1);
-    const go = (down: number, across: number) => select({ row: from.row + down, col: from.col + across }, e.shiftKey);
+    const go = (down: number, across: number) => move(from, down, across, e.shiftKey);
     const far = rows.length + columns.length;
     const line = (row: number): Selection => ({ at: { row, col: block.left }, to: { row, col: block.right } });
     const keys: Record<string, () => void> = {
@@ -252,8 +265,8 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
       PageDown: () => go(page, 0),
       Home: () => go(ctrl ? -far : 0, -far),
       End: () => go(ctrl ? far : 0, far),
-      Tab: () => select({ row: at.row, col: at.col + (e.shiftKey ? -1 : 1) }),
-      Enter: () => (e.shiftKey ? select({ row: at.row - 1, col: at.col }) : start(at)),
+      Tab: () => move(at, 0, e.shiftKey ? -1 : 1),
+      Enter: () => (e.shiftKey ? move(at, -1, 0) : start(at)),
       F2: () => start(at),
       Delete: () => onClear(selection),
       Backspace: () => onClear(selection),
@@ -264,6 +277,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     if (keys[e.key]) keys[e.key]();
     else if (ctrl && e.key.toLowerCase() === 'd') {
       // One row is filled from the one above it, and more rows from the first of them.
+      if (inFoot) return e.preventDefault();
       if (block.bottom > block.top) onFill(line(block.top), block.top + 1, block.bottom);
       else if (block.top) onFill(line(block.top - 1), block.top, block.top);
     } else if (e.key.length === 1 && !ctrl && !e.altKey) start(at, e.key);
@@ -277,28 +291,34 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     const col = clamp(x >= lefts[lefts.length - 1] ? last.col : lefts.findIndex((l) => l > x) - 1, last.col);
     return { col, right: x > lefts[col] + columns[col].width / 2 };
   };
-  const cellUnder = (e: PointerEvent): Cell => ({ row: clamp(Math.floor((e.clientY - body.current!.getBoundingClientRect().top) / high), last.row), col: columnUnder(e.clientX).col });
+  /** The cell under the pointer, in the part of the table that it was pressed in. */
+  const cellUnder = (e: PointerEvent, isLow: boolean): Cell => {
+    const row = Math.floor((e.clientY - (isLow ? bottom : body).current!.getBoundingClientRect().top) / high);
+    return { row: isLow ? rows.length + clamp(row, foot.length - 1) : clamp(row, last.row), col: columnUnder(e.clientX).col };
+  };
   const onDown = (e: PointerEvent) => {
     if (e.button || (e.target as HTMLElement).closest('input, button, .line-head')) return;
     if (edit) finish(0, 0);
-    const c = cellUnder(e);
+    const isLow = e.currentTarget === bottom.current;
+    const c = cellUnder(e, isLow);
     const line = (e.target as HTMLElement).closest('.row-head');
     drag.current = (e.target as HTMLElement).closest('.fill') ? 'fill' : line ? 'rows' : 'select';
     if (drag.current === 'rows') onSelect({ at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } });
-    else if (drag.current === 'select') select(c, e.shiftKey);
-    body.current!.setPointerCapture(e.pointerId);
+    else if (drag.current === 'select') select(c, e.shiftKey && isLow === inFoot);
+    e.currentTarget.setPointerCapture(e.pointerId);
     box.current!.focus({ preventScroll: true });
     e.preventDefault();
   };
   const onMove = (e: PointerEvent) => {
     if (!drag.current) return;
-    const c = cellUnder(e);
+    const c = cellUnder(e, inFoot);
     if (drag.current === 'fill') {
       setFill(c.row > block.bottom ? { top: block.bottom + 1, bottom: c.row } : c.row < block.top ? { top: c.row, bottom: block.top - 1 } : null);
       reveal({ row: c.row, col: at.col });
     } else if (drag.current === 'rows') onSelect({ at, to: { row: rowAt(c.row, selection.to.row), col: last.col } });
     else if (c.row !== selection.to.row || c.col !== selection.to.col) select(c, true);
   };
+  const onDouble = (e: MouseEvent) => !(e.target as HTMLElement).closest('.row-head, .line-head, input') && start(at);
   const onUp = () => {
     if (drag.current === 'fill' && fill) onFill(selection, fill.top, fill.bottom);
     drag.current = null;
@@ -361,12 +381,48 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
     then?.();
   };
 
-  const place = (top: number, bottom: number, left: number, right: number): CSSProperties => ({ top: top * high, height: (bottom - top + 1) * high, left: lefts[left], width: lefts[right + 1] - lefts[left] });
+  const place = (top: number, bottom: number, left: number, right: number): CSSProperties => ({ top: (top - (inFoot ? rows.length : 0)) * high, height: (bottom - top + 1) * high, left: lefts[left], width: lefts[right + 1] - lefts[left] });
   // The table can have shrunk under a selection that is about to be moved.
-  const shown = block.bottom <= last.row && block.right <= last.col;
+  const shown = block.bottom <= end && block.right <= last.col;
   useEffect(() => {
-    if (edit && (edit.cell.row > last.row || edit.cell.col > last.col)) setEdit(null);
-  }, [edit, last.row, last.col]);
+    if (edit && (edit.cell.row > end || edit.cell.col > last.col)) setEdit(null);
+  }, [edit, end, last.col]);
+
+  /** Around the chosen cells, and the box to type in. */
+  const marks = (
+    <>
+      {shown && (
+        <>
+          {(block.top !== block.bottom || block.left !== block.right) && <div className="picked" style={place(block.top, block.bottom, block.left, block.right)} />}
+          <div className="active" style={place(at.row, at.row, at.col, at.col)} />
+          {fill && <div className="filling" style={place(fill.top, fill.bottom, block.left, block.right)} />}
+          {!edit && !inFoot && <div className="fill" title="Drag down to fill the months below" style={{ top: (block.bottom + 1) * high - 4, left: lefts[block.right + 1] - 4 }} />}
+        </>
+      )}
+      {edit && (
+        <input
+          autoFocus
+          className={edit.bad ? 'editor bad' : 'editor'}
+          aria-label="Type into the cell"
+          aria-invalid={edit.bad}
+          style={{ ...place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col), minWidth: Math.max(columns[edit.cell.col]?.width ?? 0, edit.text.length * 7.4 * size + 18) }}
+          value={edit.text}
+          onChange={(e) => setEdit({ ...edit, text: e.target.value, bad: false })}
+          onFocus={(e) => !edit.quick && e.target.select()}
+          onBlur={() => !edit.bad && finish(0, 0)}
+          onKeyDown={(e) => {
+            const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
+            if (e.key === 'Escape') {
+              setEdit(null);
+              box.current!.focus({ preventScroll: true });
+            } else if (moves[e.key]) finish(...moves[e.key]);
+            else return;
+            e.preventDefault();
+          }}
+        />
+      )}
+    </>
+  );
 
   const line = held?.place && <div className="drop-line" style={{ left: lefts[held.place.line] }} />;
   let first = 0;
@@ -376,9 +432,9 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
       className={held ? 'sheet dragging' : 'sheet'}
       role="grid"
       aria-label={label}
-      aria-rowcount={rows.length}
+      aria-rowcount={end + 1}
       aria-colcount={columns.length}
-      aria-activedescendant={`${id}-${at.row}-${at.col}`}
+      aria-activedescendant={inFoot ? `${id}-foot-${at.row - rows.length}-${at.col}` : `${id}-${at.row}-${at.col}`}
       tabIndex={0}
       style={{ '--columns': template, '--size': size, '--row': `${high}px`, '--head': `${headWidth}px` } as CSSProperties}
       onScroll={look}
@@ -444,41 +500,12 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        onDoubleClick={(e) => !(e.target as HTMLElement).closest('.row-head, .line-head, input') && start(at)}
+        onDoubleClick={onDouble}
       >
         {rows.slice(view.first, view.first + view.count).map((r, i) => (
           <Row key={r.key} id={id} index={view.first + i} row={r} columns={columns} cell={cell} style={{ top: (view.first + i) * high }} />
         ))}
-        {shown && (
-          <>
-            {(block.top !== block.bottom || block.left !== block.right) && <div className="picked" style={place(block.top, block.bottom, block.left, block.right)} />}
-            <div className="active" style={place(at.row, at.row, at.col, at.col)} />
-            {fill && <div className="filling" style={place(fill.top, fill.bottom, block.left, block.right)} />}
-            {!edit && <div className="fill" title="Drag down to fill the months below" style={{ top: (block.bottom + 1) * high - 4, left: lefts[block.right + 1] - 4 }} />}
-          </>
-        )}
-        {edit && (
-          <input
-            autoFocus
-            className={edit.bad ? 'editor bad' : 'editor'}
-            aria-label="Type into the cell"
-            aria-invalid={edit.bad}
-            style={{ ...place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col), minWidth: Math.max(columns[edit.cell.col]?.width ?? 0, edit.text.length * 7.4 * size + 18) }}
-            value={edit.text}
-            onChange={(e) => setEdit({ ...edit, text: e.target.value, bad: false })}
-            onFocus={(e) => !edit.quick && e.target.select()}
-            onBlur={() => !edit.bad && finish(0, 0)}
-            onKeyDown={(e) => {
-              const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
-              if (e.key === 'Escape') {
-                setEdit(null);
-                box.current!.focus({ preventScroll: true });
-              } else if (moves[e.key]) finish(...moves[e.key]);
-              else return;
-              e.preventDefault();
-            }}
-          />
-        )}
+        {!inFoot && marks}
         {line}
       </div>
       {after && (
@@ -486,10 +513,11 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
           <div>{after}</div>
         </div>
       )}
-      <div className="sheet-foot">
+      <div className="sheet-foot" ref={bottom} {...(openFoot ? { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onDoubleClick: onDouble } : {})}>
         {foot.map((r, i) => (
           <Row key={r.key} id={`${id}-foot`} index={i} row={r} columns={columns} cell={footCell} />
         ))}
+        {inFoot && marks}
       </div>
       {held && (
         <div className={held.place ? 'held' : 'held not-here'} style={{ left: held.x + 14, top: held.y + 16 }}>

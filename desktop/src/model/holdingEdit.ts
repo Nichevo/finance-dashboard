@@ -42,6 +42,9 @@ export function readGrowth(text: string): number | null | undefined {
   return n === null ? undefined : Number((n / 100).toPrecision(10));
 }
 
+/** What growth looks like in the box where it is typed: "6%". */
+export const writeGrowth = (rate: number | null) => (rate === null ? '' : `${Number((rate * 100).toPrecision(10))}%`);
+
 function put<T>(list: ByMonth<T>, when: string, key: string, v: T | undefined): ByMonth<T> {
   if (v === undefined && list[when]?.[key] === undefined) return list;
   const row = { ...list[when], [key]: v } as Record<string, T>;

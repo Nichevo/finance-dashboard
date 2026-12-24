@@ -1,13 +1,14 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import type { Book, PlanColumn } from '../model/book';
-import { monthLabel, MONTH_NAMES } from '../model/dates';
+import { monthLabel, monthOf } from '../model/dates';
 import { looksBack, readEntry, writeEntry, type Entry } from '../model/entry';
 import { figuresOf, type Figures } from '../model/figures';
+import { isHolding } from '../model/holdingEdit';
 import { spendingTotal } from '../model/planColumns';
 import { canDrag, dropAt } from '../model/planDrop';
 import { canEnter, entryAt, forYear, spread, type CellEntry } from '../model/planEdit';
 import { hiddenColumns, withShown } from '../model/planHide';
-import { blocksOf, cellAt, colourOf, isGroup, lastTwelve, MEASURES, nextTwelve, rowsFrom, sumAt, timeOf, TOTALS, TYPES, yearsOf, type TableColumn, type TableRow } from '../model/planTable';
+import { blocksOf, cellAt, colourOf, isGroup, lastTwelve, MEASURES, nextTwelve, rowsFrom, sumAt, timeOf, TOTALS, TYPES, type TableColumn, type TableRow } from '../model/planTable';
 import { isForGoogle } from '../model/planToGoogle';
 import { addYear, dropYear, lastAdded, nextYear } from '../model/planYears';
 import { planWith, shape, type Change } from '../model/shape';
@@ -16,41 +17,23 @@ import { addUp, rowCount, total, unplanned } from '../model/totals';
 import { cellsIn, copyBlock, fillBlock, pasteBlock, type Cells, type Copied, type Filled } from './blockEdit';
 import { allNames } from './categories';
 import { CellBar } from './CellBar';
+import { useChosen } from './chosen';
 import { list, percent, plural, whole } from './format';
 import { Grid, type Cell, type GridHandle, type GridText, type Heading, type Selection } from './Grid';
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
-import { PlanTools } from './PlanTools';
-import { breakable, SIZES, useFolds, useView, widthFor, widthOfText, type View } from './planView';
+import { COLUMNS, useFolds, useView, type View } from './planView';
 import type { Session, State } from './session';
+import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
+import { breakable, useYears, widthFor, widthOfText } from './tableView';
 import { TypesDialog } from './TypesDialog';
 
 const HEAD = 112;
 /** What was done to some cells, for the step in Undo and for the message about it. */
 const DONE = { typing: 'Changed', filling: 'Filled', pasting: 'Pasted', clearing: 'Emptied', spreading: 'Spread it over' };
-/** A cell by what it is and not by where it stands, because rows and columns come and go. */
-interface Spot {
-  row: TableRow;
-  key: string;
-}
 /** The window that is open to change the plan in. */
 type Shaping = { is: 'column'; subject: Subject } | { is: 'types' | 'measures'; isNew?: boolean };
-
-const shortMonth = (m: string) => `${MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3)} ${m.slice(0, 4)}`;
-/** The month on the calendar. */
-const today = () => `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-
-/** An eye, with a line through it when a click hides something. */
-function Eye({ off }: { off: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" width="1.1em" height="1.1em" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-      <path d="M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8Z" />
-      <circle cx="8" cy="8" r="1.9" />
-      {off && <path d="M2.8 13.6 13.2 2.4" />}
-    </svg>
-  );
-}
 
 export function Planning({ state, session, toGoogle }: { state: State; session: Session; toGoogle: () => void }) {
   const { book } = state;
@@ -59,20 +42,15 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const bank = useMemo(() => addUp(book.rows), [book.rows]);
   const [view, setView] = useView();
   const grid = useRef<GridHandle>(null);
-  const [spots, setSpots] = useState<{ at: Spot; to: Spot } | null>(null);
+  const copied = useRef<Copied<Entry> | null>(null);
   const [open, setOpen] = useState<{ category: string; month: string } | null>(null);
   const [shaping, setShaping] = useState<Shaping | null>(null);
   const names = useMemo(() => allNames(book), [book]);
 
   // ---- what is in view ----
-  const years = useMemo(() => yearsOf(figures), [figures]);
-  const thisYear = Number(figures.over.slice(0, 4));
+  const years = useYears(figures, view, setView);
+  const { from, folded: foldedYears, haveRows: totals } = years;
   const byYear = view.rows === 'years';
-  const back = byYear ? view.yearsBack : view.back;
-  const from = years.find((y) => Number(y) >= thisYear - back) ?? '';
-  const foldedYears = useMemo(() => new Set(years.filter((y) => byYear !== view.turned.includes(y))), [years, byYear, view.turned]);
-  // When the rows are the years, those stay, also to fold one again that was opened.
-  const totals = view.totals || byYear;
   const rows = useMemo(() => rowsFrom(book, figures, { from, folded: foldedYears, totals, budgets: view.budgets }), [book, figures, from, foldedYears, totals, view.budgets]);
   const folded = useFolds(plan, view);
   const hidden = useMemo(() => hiddenColumns(book, figures), [book, figures]);
@@ -85,7 +63,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     return [...hidden.keys()].filter((k) => byKey.has(k) || others.has(k)).length;
   }, [book, months, hidden, byKey]);
   const twelve = useMemo(() => [lastTwelve(figures), nextTwelve(figures)], [figures]);
-  const isMarked = useMemo(() => Object.entries(book.changed).some(([when, cells]) => Object.keys(cells).some((key) => isForGoogle(book, when, key))), [book]);
+  const isMarked = useMemo(() => Object.entries(book.changed).some(([when, cells]) => Object.keys(cells).some((key) => !isHolding(key) && isForGoogle(book, when, key))), [book]);
 
   const cell = useCallback((r: number, i: number): GridText => textOf(book, figures, rows[r], columns[i], byKey.get(columns[i].key)), [book, figures, rows, columns, byKey]);
   const footCell = useCallback((r: number, i: number): GridText => (columns[i].words ? { text: '' } : tidy(sumAt(figures, twelve[r], columns[i]), columns[i], false)), [figures, columns, twelve]);
@@ -95,7 +73,6 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     if (key === TOTALS || key === MEASURES) setView({ closed: turn(view.closed) });
     else setView({ folded: turn([...folded].filter((k) => !view.closed.includes(k))) });
   };
-  const toggleYear = (y: string) => setView({ turned: view.turned.includes(y) ? view.turned.filter((x) => x !== y) : [...view.turned, y] });
   const showColumn = (c: { key: string; name: string }, isShown: boolean) => session.plan((b) => withShown(b, figuresOf(b), c.key, isShown), ...hiding(c.name, isShown));
   /** Opens the window that this column, or everything in this block, is changed in. */
   const shapeColumn = (c: TableColumn) => {
@@ -119,7 +96,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
           ].filter(Boolean);
           return {
             key: `${b.key}|${c.key}`,
-            width: Math.ceil(Math.max(alone, widthOfText(also, false) + 10, widthFor(c.heading, { bold: c.total, words: c.words, folds: c.open !== undefined && !isHead }, figs)) * view.size),
+            width: Math.ceil(Math.max(alone, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.total, words: c.words, folds: c.open !== undefined && !isHead }, figs)) * view.size),
             className: ['cell', colourOf(blocks, n), c.total ? (c.depth ? 'subtotal' : 'total') : '', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
             title: `${isHead ? `${b.name}, total` : c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
             head: (
@@ -133,21 +110,14 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
                   {breakable(c.heading)}
                   {also && <small> {also}</small>}
                 </span>
-                <span className="tools">
-                  {!c.measure && (
-                    <button
-                      tabIndex={-1}
-                      aria-label={`${c.hidden ? 'Show' : 'Hide'} ${c.name}`}
-                      title={c.hidden ? 'Always show it' : isHead ? 'Hide the whole group' : 'Hide it'}
-                      onClick={(e) => (e.stopPropagation(), showColumn(c, !!c.hidden))}
-                    >
-                      <Eye off={!c.hidden} />
-                    </button>
-                  )}
-                  <button tabIndex={-1} aria-label={`Change ${c.name}`} title={c.measure ? 'Choose the percentages and averages' : b.key === TYPES ? 'Choose what counts in it' : 'Change its name or its group'} onClick={(e) => (e.stopPropagation(), shapeColumn(c))}>
-                    ✎
-                  </button>
-                </span>
+                <HeadTools
+                  name={c.name}
+                  isHidden={!!c.hidden}
+                  onShow={c.measure ? undefined : (isShown) => showColumn(c, isShown)}
+                  hideHint={isHead ? 'Hide the whole group' : undefined}
+                  onChange={() => shapeColumn(c)}
+                  changeHint={c.measure ? 'Choose the percentages and averages' : b.key === TYPES ? 'Choose what counts in it' : 'Change its name or its group'}
+                />
               </>
             ),
           };
@@ -183,7 +153,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     for (const r of book.rows) if (r.category === undefined) n.set(r.month ?? r.date.slice(0, 7), (n.get(r.month ?? r.date.slice(0, 7)) ?? 0) + 1);
     return n;
   }, [book.rows]);
-  const thisMonth = today();
+  const thisMonth = monthOf(session.today());
   const gridRows = useMemo(
     () =>
       rows.map((r) => {
@@ -202,9 +172,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
                 {left > 0 ? <span className="warn-dot">!</span> : r.when === thisMonth && <span className="now-mark">now</span>}
               </>
             ) : r.is === 'year' ? (
-              <button className="turn" aria-expanded={!isFolded} title={isFolded ? `Open the months of ${r.when}` : `Fold ${r.when} to one row`} onClick={() => toggleYear(r.when)}>
-                <span aria-hidden="true">{isFolded ? '▸' : '▾'}</span> {r.when}
-              </button>
+              <YearHead year={r.when} isFolded={isFolded} onTurn={() => years.turn(r.when)} />
             ) : r.is === 'budget' ? (
               `Budget${year}`
             ) : year ? (
@@ -227,26 +195,13 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const nextMonth = twelve[1][0] ?? '';
   const now = rows.findIndex((r) => (r.is === 'month' ? r.when === nextMonth : r.is === 'year' && r.when === nextMonth.slice(0, 4)));
   const start = now < 0 ? Math.max(0, rows.length - 1) : now;
-  const cellOf = ({ row, key }: Spot): Cell => {
-    const same = rows.findIndex((r) => r.is === row.is && r.when === row.when);
-    // What folded away is in the total for its year, or for its group.
-    const r = same >= 0 ? same : rows.findIndex((x) => x.is === 'year' && x.when === row.when.slice(0, 4));
-    let k: string | undefined = key;
-    while (k && !columns.some((c) => c.key === k)) k = byKey.get(k)?.under;
-    return { row: r < 0 ? start : r, col: Math.max(0, columns.findIndex((c) => c.key === k)) };
-  };
-  const first = { row: start, col: Math.max(0, columns.findIndex((c) => !c.total)) };
-  const chosen: Selection = spots ? { at: cellOf(spots.at), to: cellOf(spots.to) } : { at: first, to: first };
-  const spotOf = (c: Cell): Spot => ({ row: rows[c.row], key: columns[c.col].key });
-  const setSelection = (s: Selection) => setSpots({ at: spotOf(s.at), to: spotOf(s.to) });
-  /** Set when the chosen cell has to be scrolled to, once it is there: just into view, or with what comes under it. */
-  const follow = useRef<'just' | 'well' | null>(null);
-  useLayoutEffect(() => {
-    if (follow.current === 'well') grid.current?.show(chosen.at.row);
-    if (follow.current) grid.current?.reveal(chosen.at);
-    follow.current = null;
+  const { chosen, choose, stay, goTo, goBack } = useChosen<TableRow>({
+    grid, rows, columns,
+    start: { row: start, col: Math.max(0, columns.findIndex((c) => !c.total)) },
+    again: [from, view.rows, view.size],
+    // What folded away is in the total for its group.
+    headOf: (key) => byKey.get(key)?.under,
   });
-  useLayoutEffect(() => grid.current?.show(start), [from, view.rows, view.size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!rows.length) return <p className="screen muted">No rows yet.</p>;
 
@@ -315,7 +270,6 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
     rows, columns, contentOf, kindOf: (r) => r.is, canType: (r, c) => !!canType(r, c), textOf: copyOf, read: (text, r, c) => read(r, canType(r, c)!, text),
   };
   const entries = (filled: Filled<TableRow, TableColumn, Entry>[]) => filled.map(({ r, c, entry }): CellEntry => ({ when: r.when, key: c.key, entry }));
-  const copied = useRef<Copied<Entry> | null>(null);
   const copy = (s: Selection) => (copied.current = copyBlock(cells, s)).text;
   const onPaste = (s: Selection, text: string) => {
     const { cells: filled, bad } = pasteBlock(cells, s, text, copied.current);
@@ -327,7 +281,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const onOpen = (at: Cell) => {
     const r = rows[at.row];
     const c = columns[at.col];
-    if (r.is === 'year') toggleYear(r.when);
+    if (r.is === 'year') years.turn(r.when);
     else if (r.is === 'month' && !r.ahead && !c.measure && !byKey.get(c.key)?.holds) setOpen({ category: c.name, month: r.when });
   };
 
@@ -358,9 +312,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const added = lastAdded(book, figures);
   const addNext = () => {
     session.plan(addYear, `adding ${next}`, `Added ${next}. Its forecasts go on like those of the year before.`);
-    const spot: Spot = { row: byYear ? { is: 'year', when: next } : { is: 'month', when: `${next}-01`, ahead: true }, key: columns[chosen.at.col].key };
-    setSpots({ at: spot, to: spot });
-    follow.current = 'well';
+    goTo({ row: byYear ? { is: 'year', when: next } : { is: 'month', when: `${next}-01`, ahead: true } }, 'well');
   };
   const adds = [
     { is: 'column', name: 'Category or group…', hint: 'A new column for bank rows and forecasts', add: addCategory },
@@ -376,21 +328,14 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
   const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' ? [] : (cellAt(book, figures, r, c) ?? [])));
   const later = rows.slice(chosen.at.row + 1).filter((r) => r.is === 'month' && r.ahead);
-  const size = SIZES.indexOf(view.size);
-  const choose = (c: Cell) => setSelection({ at: c, to: c });
   /** The chosen cell stays in view when other columns come beside it. */
   const changeView = (v: Partial<View>) => {
     setView(v);
-    if (spots) follow.current = 'just';
+    stay();
   };
   const closeShaping = () => {
     setShaping(null);
     grid.current?.focus();
-  };
-  const goNow = () => {
-    grid.current?.show(start);
-    grid.current?.focus();
-    choose({ row: start, col: chosen.at.col });
   };
   const change = (changes: Change[], label: string, toast: string, key: string, isShown?: boolean) => {
     session.plan(
@@ -401,16 +346,25 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
       label,
       toast,
     );
-    const spot = { ...spotOf(chosen.at), key };
-    setSpots({ at: spot, to: spot });
-    follow.current = 'just';
+    goTo({ key });
   };
 
   return (
     <div className="screen planning">
       <header className="screen-head">
         <h1>Planning</h1>
-        <PlanTools view={view} onView={changeView} years={years} from={from} thisYear={thisYear} hidden={away} onNow={goNow} adds={adds} />
+        <TableTools
+          view={view}
+          onView={changeView}
+          years={years}
+          onNow={goBack}
+          ticks={[yearTick('Year totals', view, changeView), { name: 'Budgets', isOn: view.budgets, onTurn: (budgets) => changeView({ budgets }) }]}
+          hidden={away}
+          hides="Columns with nothing in them for a year"
+          adds={adds}
+        >
+          <Choice label="Columns" all={COLUMNS} value={view.columns} onChoose={(columns) => changeView({ columns, folded: undefined })} />
+        </TableTools>
       </header>
       {book.google && !book.google.plan && (
         <p className="card notice">
@@ -462,7 +416,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
         cell={cell}
         footCell={footCell}
         selection={chosen}
-        onSelect={setSelection}
+        onSelect={choose}
         entry={entry}
         onType={onType}
         onClear={onClear}
@@ -483,15 +437,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
             <span className="swatch changed" /> not in Google yet
           </>
         )}
-        <span className="size">
-          <button className="plain" aria-label="Smaller" disabled={size <= 0} onClick={() => setView({ size: SIZES[size - 1] })}>
-            −
-          </button>
-          {Math.round(view.size * 100)}%
-          <button className="plain" aria-label="Bigger" disabled={size >= SIZES.length - 1} onClick={() => setView({ size: SIZES[size + 1] })}>
-            +
-          </button>
-        </span>
+        <SizeButtons size={view.size} onSize={(size) => setView({ size })} />
       </footer>
       {open && <RowsDialog book={book} category={open.category} month={open.month} names={names} onChoose={(id, c) => session.choose(id, c)} onClose={() => setOpen(null)} />}
       {shaping?.is === 'column' && <PlanDialog book={book} figures={figures} hidden={hidden} subject={shaping.subject} onDo={change} onClose={closeShaping} />}

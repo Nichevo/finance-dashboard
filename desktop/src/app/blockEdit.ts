@@ -22,8 +22,9 @@ export interface Filled<R, C, E> {
   entry: E | null;
 }
 
-/** What was copied last, so that pasting it here again keeps more than its text. */
+/** What was copied last, so that pasting it in rows of the same kind keeps more than its text. */
 export interface Copied<E> {
+  kind: string;
   text: string;
   entries: (E | null)[][];
 }
@@ -41,6 +42,7 @@ export function copyBlock<R, C, E>(t: Cells<R, C, E>, s: Selection): Copied<E> {
   const columns = t.columns.slice(b.left, b.right + 1);
   const lines = linesOf(t, b.top, b.bottom, t.rows[s.at.row]);
   return {
+    kind: t.kindOf(t.rows[s.at.row]),
     text: lines.map((r) => columns.map((c) => t.textOf(r, c)).join('\t')).join('\n'),
     entries: lines.map((r) => columns.map((c) => t.contentOf(r, c))),
   };
@@ -48,12 +50,12 @@ export function copyBlock<R, C, E>(t: Cells<R, C, E>, s: Selection): Copied<E> {
 
 /** Puts a block of text in from the selection on. What can't be typed into, such as a total, is passed over. `bad` counts what couldn't be read. */
 export function pasteBlock<R, C, E>(t: Cells<R, C, E>, s: Selection, text: string, copied: Copied<E> | null): { cells: Filled<R, C, E>[]; bad: number } {
-  const mine = copied?.text === text.replace(/\r\n/g, '\n').replace(/\n$/, '') ? copied.entries : null;
   const block = parseDelimited(text, '\t');
   const [h, w] = [block.length, Math.max(0, ...block.map((line) => line.length))];
   if (!h || !w) return { cells: [], bad: 0 };
   const b = blockOf(s);
   const like = t.rows[s.at.row];
+  const mine = copied?.kind === t.kindOf(like) && copied.text === text.replace(/\r\n/g, '\n').replace(/\n$/, '') ? copied.entries : null;
   const lines = linesOf(t, b.top, t.rows.length - 1, like);
   const [tall, wide] = [linesOf(t, b.top, b.bottom, like).length, b.right - b.left + 1];
   // A block that fits in the selection a whole number of times fills it.

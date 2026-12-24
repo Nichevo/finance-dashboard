@@ -1,19 +1,10 @@
-import { useState } from 'react';
 import type { Book } from '../model/book';
-import { monthLabel, MONTH_NAMES } from '../model/dates';
+import { monthLabel } from '../model/dates';
 import { lastOver } from '../model/figures';
-import { isYear } from '../model/planEdit';
-import type { NewYear, PlanBlock, PlanNews, PlanPaste } from '../model/planToGoogle';
+import type { NewYear, PlanNews, PlanPaste } from '../model/planToGoogle';
 import { list, plural } from './format';
+import { NotThereYet, PasteTable, span, ToEmpty, UntilThere } from './Paste';
 import type { Session } from './session';
-
-/** "January 2027", "Jan to Mar 2027" or "budget for 2027". */
-function span(from: string, to = from): string {
-  if (isYear(from)) return from === to ? `budget for ${from}` : `budgets for ${from} to ${to}`;
-  if (from === to) return monthLabel(from);
-  const short = (m: string) => MONTH_NAMES[Number(m.slice(5)) - 1].slice(0, 3);
-  return `${short(from)}${from.slice(0, 4) === to.slice(0, 4) ? '' : ` ${from.slice(0, 4)}`} to ${short(to)} ${to.slice(0, 4)}`;
-}
 
 /** How a year that was added here gets into the sheet. */
 function YearToGoogle({ year, tab }: { year: NewYear; tab: string }) {
@@ -63,63 +54,21 @@ function YearToGoogle({ year, tab }: { year: NewYear; tab: string }) {
 
 /** What was changed in the planning table and isn't in the sheet yet, in blocks to copy and paste. */
 export function PlanChanges({ book, paste, session }: { book: Book; paste: PlanPaste; session: Session }) {
-  const [copied, setCopied] = useState<string[]>([]);
-  const idOf = (b: PlanBlock) => `${b.cell}|${b.text}`;
-  const last = copied[copied.length - 1];
   const cells = paste.blocks.reduce((n, b) => n + b.cells, 0) + paste.empty.length;
   const over = lastOver(book);
   const { rows, over: there } = book.google!.plan!;
   return (
     <section className="card plan-changes">
-      {cells > 0 && (
-        <p>
-          <strong>{plural(cells, 'cell')}</strong> that you changed in Planning {cells === 1 ? 'isn’t' : 'aren’t'} in your sheet yet. The tool keeps {cells === 1 ? 'it' : 'them'} either way, so copy {cells === 1 ? 'it' : 'them'} when you want your sheet to have {cells === 1 ? 'it' : 'them'} too.
-        </p>
-      )}
+      {cells > 0 && <NotThereYet cells={cells} screen="Planning" />}
       {over > there && rows[over] && (
         <p className="muted">
           Your sheet still has forecasts for {monthLabel(over)}, in row {rows[over]}. Fill in that month there the way you always do.
         </p>
       )}
-      {paste.blocks.length > 0 && (
-        <table className="rows">
-          <tbody>
-            {paste.blocks.map((b) => {
-              const isDone = copied.includes(idOf(b));
-              return (
-                <tr key={idOf(b)}>
-                  <td>
-                    {b.names.length > 3 ? `${b.names[0]} to ${b.names[b.names.length - 1]}` : list(b.names)}, {span(b.from, b.to)}
-                    {b.cells > 1 && <small className="muted"> {plural(b.cells, 'cell')}</small>}
-                  </td>
-                  <td>
-                    <button className={isDone ? undefined : 'primary'} onClick={async () => (await session.copyText(b.text)) && setCopied([...copied.filter((x) => x !== idOf(b)), idOf(b)])}>
-                      {isDone ? 'Copy again' : 'Copy'}
-                    </button>
-                  </td>
-                  <td className={isDone ? undefined : 'muted'}>
-                    {isDone && last !== idOf(b) && '✓ '}
-                    {last === idOf(b) ? 'Now click' : 'Goes in'} <strong className="address">{b.cell}</strong>
-                    {last === idOf(b) && (
-                      <>
-                        {' '}
-                        in the <strong>{paste.tab}</strong> tab and press <kbd>Ctrl</kbd> <kbd>V</kbd>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {paste.empty.length > 0 && (
-        <p>
-          You emptied {paste.empty.length === 1 ? 'this cell' : 'these cells'} here, so empty {paste.empty.length === 1 ? 'it' : 'them'} there as well: {paste.empty.map((c) => `${c.cell} (${c.name}, ${span(c.when)})`).join(', ')}.
-        </p>
-      )}
+      <PasteTable tab={paste.tab} blocks={paste.blocks} session={session} />
+      <ToEmpty cells={paste.empty} />
       {paste.noRow.length > 0 && <p>Your sheet has no row for {list(paste.noRow.map((w) => `the ${span(w)}`))}, so that only stays here until it has one.</p>}
-      {cells > 0 && <p className="muted small">They leave this list once a fresh copy of your sheet has them.</p>}
+      {cells > 0 && <UntilThere />}
       {paste.newYear && <YearToGoogle year={paste.newYear} tab={paste.tab} />}
     </section>
   );

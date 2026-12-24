@@ -109,8 +109,8 @@ export interface HoldingFigure {
   /** Undefined when the cell is empty. */
   n?: number;
   as: 'money' | 'percent' | 'rate';
-  /** A return over less than a year. */
-  isPart?: true;
+  /** The day that a return started, when that is less than a year before. */
+  since?: string;
 }
 
 export function holdingAt(w: Worths, show: Show, row: TableRow, c: HoldingColumn): HoldingFigure {
@@ -120,7 +120,7 @@ export function holdingAt(w: Worths, show: Show, row: TableRow, c: HoldingColumn
   if (c.is === 'growth') return { n: c.sums.growth(from, to), as: 'money' };
   if (c.is === 'return' || (show === 'rate' && c.key !== WEALTH)) {
     const its = c.earns && c.sums.earned(...yearTo(w, row));
-    return { n: its?.rate, as: 'percent', ...(its && !its.isYearly ? { isPart: true } : {}) };
+    return { n: its?.rate, as: 'percent', ...(its && !its.isYearly ? { since: its.since } : {}) };
   }
   if (show === 'worth' || c.key === WEALTH) return { n: c.sums.worth(to), as: c.of[0]?.is === 'rate' ? 'rate' : 'money' };
   if (c.sums.worth(to) === undefined) return { as: 'money' };
@@ -128,7 +128,7 @@ export function holdingAt(w: Worths, show: Show, row: TableRow, c: HoldingColumn
 }
 
 /** The rows at the bottom: how it all went up to the last values, and what is expected of it. */
-export type Summary = 'paid' | 'gain' | 'year' | 'all' | 'expected';
+export type Summary = 'paid' | 'gain' | 'twelve' | 'all' | 'expected';
 
 export function summaryAt(w: Worths, what: Summary, c: HoldingColumn): HoldingFigure {
   const as = what === 'paid' || what === 'gain' ? 'money' : 'percent';
@@ -136,8 +136,8 @@ export function summaryAt(w: Worths, what: Summary, c: HoldingColumn): HoldingFi
   if (!c.earns || (c.is !== 'one' && c.is !== 'total') || (c.earns === 'costs' && as === 'money')) return { as };
   if (what === 'paid') return { as, n: c.sums.added(null, w.last) };
   if (what === 'gain') return { as, n: c.sums.growth(null, w.last) };
-  const its = c.sums.earned(what === 'year' ? addMonths(w.last, -12) : null, w.last);
-  return { as, n: its?.rate, ...(its && !its.isYearly ? { isPart: true } : {}) };
+  const its = c.sums.earned(what === 'twelve' ? addMonths(w.last, -12) : null, w.last);
+  return { as, n: its?.rate, ...(its && !its.isYearly ? { since: its.since } : {}) };
 }
 
 /** What all of them together are expected to grow in a year, going by what each of them is worth now. */
