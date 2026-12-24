@@ -1,9 +1,10 @@
 /** Checks the tool against the Google sheet: every planning figure that both of them work out. */
-import { rowMonth, spent, type Book, type Txn } from './book';
+import { rowMonth, spent, type Book, type Detail, type Txn } from './book';
 import { lookedAt } from './entry';
 import { figuresOf } from './figures';
 import type { GoogleCopy } from './googleCopy';
 import { worthsOf } from './holdings';
+import { fullName } from './planColumns';
 import type { SheetFigure } from './planTab';
 import { addUp, bankTotal } from './totals';
 import { catKey } from './text';
@@ -17,6 +18,8 @@ export interface Difference {
   /** Null when the cell is empty. */
   google: number | null;
   tool: number;
+  /** How its column has its figures, when that isn't as money. */
+  detail?: Detail;
   /** Google rows counted twice, when they are the whole difference. */
   doubledRows?: number[];
   /** Set when the whole difference is money paid by card, which the sheet counts as money in. */
@@ -104,9 +107,11 @@ export function compareWithGoogle(book: Book, copy: GoogleCopy): Comparison {
     const check = months.get(f.month) ?? { month: f.month, checked: 0, differences: [] };
     months.set(f.month, check);
     check.checked++;
-    if ((columns.get(f.key)?.detail ? sameDetail : same)(tool, f.value ?? 0)) continue;
+    const c = columns.get(f.key);
+    if ((c?.detail ? sameDetail : same)(tool, f.value ?? 0)) continue;
     isOff(f.cell);
-    off.push(() => check.differences.push({ cell: f.cell, name: f.name, month: f.month, google: f.value, tool, ...why(f, tool) }));
+    const what = c?.detail ? { name: fullName(book.plan, c), detail: c.detail } : { name: f.name };
+    off.push(() => check.differences.push({ cell: f.cell, ...what, month: f.month, google: f.value, tool, ...why(f, tool) }));
   }
   // What a figure looks at can stand further to the right, so why it is off comes after everything has been compared.
   for (const add of off) add();

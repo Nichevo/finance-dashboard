@@ -150,13 +150,36 @@ describe('planning changes for the Google sheet', () => {
     const interest = colNumber(planCell('Loan interest', '2028-01').replace(/\d+/, ''));
     wb.sheet('Plan')!.set(newYear!.into, interest, { f: 'LOOKUP(A1,Loans!A1:B9)', v: 333 });
     const m = mergeGoogle(b, readGoogleCopy(wb, TODAY), 'later.xlsx', '2026-12-02T09:00:00Z');
-    expect(m.clashes).toEqual([{ when: '2029-04', name: 'Pets', mine: 55, google: 70 }]);
+    expect(m.clashes).toEqual([{ when: '2029-04', key: 'pets', name: 'Pets', mine: 55, google: 70 }]);
     expect(m.book.changed).toEqual({ '2029-02': { fuel: { was: 'average 6' } }, '2029-03': { loan: { was: 'last month' } } });
     expect(planForGoogle(m.book)).toMatchObject({ blocks: [{ cell: planCell('Fuel', '2029-02'), text: '95' }], empty: [{ cell: planCell('Loan', '2029-03') }], noRow: [] });
     expect(planForGoogle(m.book)!.newYear).toBeUndefined();
     const g = figuresOf(m.book);
     expect([g.at('2029-01', 'loan interest'), g.at('2029-02', 'fuel'), g.at('2029-05', '# one-off costs')]).toEqual([333, 95, undefined]);
     for (const key of ['power', 'groceries', '# bonus saver', 'salary']) expect(g.at('2029-12', key)).toBeCloseTo(f.at('2029-12', key)!, 6);
+  });
+
+  it('come from what is behind the figures as well, and say what that is about', () => {
+    const cells: CellEntry[] = [
+      { when: '2026-12', key: '# days', entry: 31 }, { when: '2026-12', key: '# price a unit', entry: 0.3105 }, { when: '2026-12', key: '# price a day', entry: 0.97 }, { when: '2026-12', key: '# meter', entry: 55985 },
+      { when: '2026-12', key: '# units', entry: '[# meter]-[# meter] last month' }, { when: '2026-12', key: '# read by', entry: 'Them' },
+      { when: '2027-01', key: '# raise', entry: 0.03 }, { when: '2027-01', key: 'power', entry: '[# units]*0.32' }, { when: '2027-04', key: '# raise', entry: null },
+    ];
+    const b = enter(book, cells);
+    const p = planForGoogle(b)!;
+    const [r, units] = [rows['2026-12'], planCell('Units', '2026-12').replace(/\d+/, '')];
+    const meter = planCell('Meter', '2026-12').replace(/\d+/, '');
+    expect(p.blocks.map((x) => [x.cell, x.names, x.text])).toEqual([
+      [planCell('Days', '2026-12'), ['Days (Power)', 'Price a unit (Power)', 'Price a day (Power)', 'Meter (Power)', 'Units (Power)'], `31\t0.3105\t0.97\t55985\t=${meter}${r}-${meter}${r - 1}`],
+      [planCell('Read by', '2026-12'), ['Read by (Power)'], 'Them'],
+      [planCell('Raise', '2027-01'), ['Raise (Salary)'], '0.03'],
+      [planCell('Power', '2027-01'), ['Power'], `=${units}${rows['2027-01']}*0.32`],
+    ]);
+    expect([p.empty, p.details]).toEqual([[{ cell: planCell('Raise', '2027-04'), name: 'Raise (Salary)', when: '2027-04' }], cells.length - 1]);
+    const m = pasted(b);
+    expect([m.clashes, m.book.changed]).toEqual([[], {}]);
+    expect(planForGoogle(m.book)).toBeNull();
+    expect(figuresOf(m.book).at('2026-12', '# bill')).toBeCloseTo(481 * 0.3105 + 31 * 0.97, 6);
   });
 
   it('go to the sheet’s own column when a category has another name or place here', () => {
@@ -196,11 +219,29 @@ describe('how the plan differs from the sheet’s', () => {
         { name: 'Car costs', is: 'type', group: 'All spending', rows: 0 },
       ],
       removed: [{ name: 'Loan costs', is: 'group' }, { name: 'Nice-to-haves, going out', is: 'type' }],
-      renamed: [{ name: 'Animals', was: 'Pets' }],
-      moved: expect.arrayContaining([
-        { name: 'Holidays', to: 'Big things', from: 'Fun' }, { name: 'Gifts', to: 'Home', from: 'Life' }, { name: 'Loan', to: 'Home', from: 'Loan costs' }, { name: 'Loan interest', to: 'Home', from: 'Loan costs' },
-      ]),
+      renamed: [{ name: 'Animals', was: 'Pets', inRows: true }],
+      moved: expect.arrayContaining(
+        [['Holidays', 'Big things', 'Fun'], ['Gifts', 'Home', 'Life'], ['Loan', 'Home', 'Loan costs'], ['Loan interest', 'Home', 'Loan costs']].map(([name, to, from]) => ({ name, is: 'category', to, from })),
+      ),
       counts: [{ total: 'Nice-to-haves', more: [], less: ['Holidays'] }],
+    });
+  });
+
+  it('says so of the columns behind the figures as well, by what they say more about', () => {
+    const b = shape(book, [
+      { do: 'addDetail', key: '# discount', name: 'Discount', under: 'power', after: '# units', holds: 'typed', detail: { year: 'average', sign: '%', digits: 1 } },
+      { do: 'move', key: '# bread', under: 'fuel' },
+      { do: 'move', key: '# read by', under: 'fuel', after: '# bread' },
+      { do: 'rename', key: '# price a day', name: 'Daily price' },
+      { do: 'remove', key: '# meat and fish' },
+      // Cat food goes with it.
+      { do: 'remove', key: 'pets' },
+    ]);
+    expect(planNews(b)).toMatchObject({
+      added: [{ name: 'Discount', is: 'detail', group: 'Power', rows: 0 }],
+      removed: [{ name: 'Meat and fish (Groceries)', is: 'detail' }, { name: 'Pets', is: 'category' }],
+      renamed: [{ name: 'Daily price (Power)', was: 'Price a day', inRows: false }],
+      moved: [{ name: 'Bread', is: 'detail', to: 'Fuel', from: 'Groceries' }, { name: 'Read by', is: 'detail', to: 'Fuel', from: 'Power' }],
     });
   });
 });

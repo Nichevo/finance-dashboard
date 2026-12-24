@@ -3,6 +3,7 @@ import type { Book, PlanColumn } from './book';
 import { addMonths } from './dates';
 import { looksBack, sameEntry, worth, type Entry } from './entry';
 import { figuresOf, lastOver, withForecasts, type Figures } from './figures';
+import { fullName } from './planColumns';
 import { cents } from './text';
 
 /** A year ("2027") stands for its budget. */
@@ -116,6 +117,7 @@ export function spread(f: Figures, year: string, key: string, amount: number): C
 
 export interface Clash {
   when: string;
+  key: string;
   name: string;
   mine: Entry | null;
   google: Entry | null;
@@ -150,7 +152,7 @@ export function keepChanges(fresh: Book, mine: Book): { book: Book; clashes: Cla
       if (change.added || isSame(c, entry, google)) continue;
       const isCopied = isNew && isSame(c, google, entryAt(fresh, c, addMonths(when, -12), over));
       if (isCopied || isSame(c, change.was, google)) keep({ was: google });
-      else clashes.push({ when, name: c.name, mine: entry, google });
+      else clashes.push({ when, key, name: fullName(fresh.plan, c), mine: entry, google });
     }
   }
   return { book, clashes };

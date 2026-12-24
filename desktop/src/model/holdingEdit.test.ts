@@ -155,8 +155,8 @@ describe('a fresh copy of the sheet', () => {
   it('counts where the sheet was changed as well, and says so', () => {
     const m = again(b, [['Retirement fund', '2026-12', { v: 44000 }], ['US shares', 2, { f: '9%/12', v: 0.09 / 12 }]]);
     expect(m.clashes).toEqual([
-      { when: '2026-12', name: 'Retirement fund', mine: 45000, google: 44000 },
-      { when: GROWTH, name: 'US shares', mine: 0.1, google: 0.09 },
+      { when: '2026-12', key: '$ retirement fund', name: 'Retirement fund', mine: 45000, google: 44000 },
+      { when: GROWTH, key: '$ us shares', name: 'US shares', mine: 0.1, google: 0.09 },
     ]);
     expect([worthAt(m.book, '2026-12', '$ retirement fund'), worthAt(m.book, GROWTH, '$ us shares')]).toEqual([44000, 0.09]);
   });

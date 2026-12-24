@@ -196,7 +196,7 @@ export function keepHoldings(fresh: Book, mine: Book): { book: Book; clashes: Cl
         book = { ...book, changed: put(book.changed, when, key, { was: google }) };
       } else if (listOf(when, key) === 'worth' || fresh.worth[when]?.[key] === undefined) {
         // What you expected of a month has done its work once the sheet has what it came to.
-        clashes.push({ when, name: own.get(key)!.name, mine: entry, google });
+        clashes.push({ when, key, name: own.get(key)!.name, mine: entry, google });
       }
     }
   }

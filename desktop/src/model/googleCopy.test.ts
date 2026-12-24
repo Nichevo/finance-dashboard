@@ -186,17 +186,17 @@ describe('checking against Google', () => {
     it('has to be the same to the last digit, because it can be a price or a rate', () => {
       expect(withNumbers({ [planCell('Fuel', '2026-08')]: (n) => n + 0.004 })).toEqual([]);
       const off = withNumbers({ [planCell('Price a litre', '2026-08')]: (n) => n + 0.004 });
-      expect(off).toEqual([{ cell: planCell('Price a litre', '2026-08'), name: 'Price a litre', month: '2026-08', google: expect.any(Number), tool: expect.any(Number) }]);
+      expect(off).toEqual([{ cell: planCell('Price a litre', '2026-08'), name: 'Price a litre (Fuel)', detail: { year: 'average', sign: '$', digits: 2 }, month: '2026-08', google: expect.any(Number), tool: expect.any(Number) }]);
       expect(off[0].google! - off[0].tool).toBeCloseTo(0.004, 9);
     });
 
     it('explains the figures that are worked out from it', () => {
       const off = withNumbers({ [planCell('Units', '2028-02')]: (n) => n + 100, [planCell('Bill', '2028-02')]: (n) => n + 30.12, [planCell('Power', '2028-02')]: (n) => n + 30.12, [planCell('Home', '2028-02')]: (n) => n + 30.12 });
-      expect(off.map((d) => [d.name, !!d.follows]).sort()).toEqual([['Bill', true], ['Home', true], ['Power', true], ['Units', false]]);
+      expect(off.map((d) => [d.name, !!d.follows]).sort()).toEqual([['Bill (Power)', true], ['Home', true], ['Power', true], ['Units (Power)', false]]);
       // A slip in the bill itself explains the forecast for power, and not the units that the bill looks at.
       const bill = withNumbers({ [planCell('Bill', '2028-02')]: (n) => n + 5, [planCell('Power', '2028-02')]: (n) => n + 5, [planCell('Units', '2028-02')]: (n) => n + 1 });
-      expect(bill.map((d) => [d.name, !!d.follows]).sort()).toEqual([['Bill', true], ['Power', true], ['Units', false]]);
-      expect(withNumbers({ [planCell('Bill', '2028-02')]: (n) => n + 5 }).map((d) => [d.name, d.follows])).toEqual([['Bill', undefined]]);
+      expect(bill.map((d) => [d.name, !!d.follows]).sort()).toEqual([['Bill (Power)', true], ['Power', true], ['Units (Power)', false]]);
+      expect(withNumbers({ [planCell('Bill', '2028-02')]: (n) => n + 5 }).map((d) => [d.name, d.follows])).toEqual([['Bill (Power)', undefined]]);
     });
   });
 

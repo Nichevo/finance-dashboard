@@ -83,6 +83,7 @@ export function Breakdowns({ state, session, toGoogle }: { state: State; session
           return {
             key: c.key,
             width: Math.ceil((c.words ? Math.min(150, width) : width) * view.size),
+            words: c.words,
             className: ['cell', detailColour(blocks, n), c.detail ? '' : 'total', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
             title: c.detail ? `${c.name}${c.hidden ? `. ${whyHidden(book, figures, c.key, c.hidden)}` : ''}` : `${c.name}, as it is in Planning`,
             head: (

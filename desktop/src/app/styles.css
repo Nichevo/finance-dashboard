@@ -726,8 +726,11 @@ select {
 }
 .cell-bar > input {
   flex: none;
-  width: 190px;
+  width: auto;
+  min-width: 190px;
+  max-width: 320px;
   padding: 5px 10px;
+  field-sizing: content;
 }
 .cell-bar > input.bad {
   border-color: var(--bad);
@@ -1179,7 +1182,6 @@ select {
   border-radius: 0;
   outline: none;
   box-shadow: 0 3px 12px rgb(17 24 39 / 22%);
-  text-align: right;
 }
 .sheet .editor.bad {
   border-color: var(--bad);
@@ -1744,11 +1746,8 @@ dialog::backdrop {
     align-content: flex-start;
     min-height: 86px;
   }
-  .planning:not(.holdings) .cell-bar .says {
-    flex-basis: calc(100% - 370px);
-  }
-  .planning:not(.holdings) .cell-bar .where + .says {
-    flex-basis: calc(100% - 170px);
+  .planning:not(.holdings) .cell-bar .ways {
+    flex-basis: 100%;
   }
 }
 /* Then what is in the table goes on a line of its own, and what it has rows and columns for stays beside the heading. */

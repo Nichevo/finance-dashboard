@@ -5,6 +5,7 @@
  */
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
+import { widthOfText } from './tableView';
 
 const ROW = 24;
 
@@ -28,6 +29,8 @@ export interface GridColumn {
   className: string;
   head: ReactNode;
   title?: string;
+  /** It has words in it, which start at the left. */
+  words?: boolean;
 }
 
 export interface GridBand {
@@ -164,6 +167,17 @@ interface Problem {
   before: boolean;
 }
 
+/** The text in the cell that is being edited. */
+interface Edit {
+  cell: Cell;
+  text: string;
+  /** It was started by typing: then the arrow keys move on. */
+  quick: boolean;
+  /** How much of the table is in view before the cell, and from its left side on. The box grows no further. */
+  room: { before: number; after: number };
+  problem?: Problem;
+}
+
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
 export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
@@ -173,8 +187,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
   const bottom = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ first: 0, count: 40 });
   const editor = useRef<EntryBoxHandle>(null);
-  /** The text in the cell that is being edited. `quick` when it was started by typing: then the arrow keys move on. */
-  const [edit, setEdit] = useState<{ cell: Cell; text: string; quick: boolean; problem?: Problem } | null>(null);
+  const [edit, setEdit] = useState<Edit | null>(null);
   const [fill, setFill] = useState<{ top: number; bottom: number } | null>(null);
   const drag = useRef<'select' | 'rows' | 'fill' | null>(null);
   const id = label.toLowerCase();
@@ -255,17 +268,17 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
       if (typed === undefined) onOpen(c);
       return;
     }
-    setEdit({ cell: c, text: typed ?? had, quick: typed !== undefined });
+    const before = clamp(lefts[c.col] - headWidth - box.current!.scrollLeft, room().width);
+    setEdit({ cell: c, text: typed ?? had, quick: typed !== undefined, room: { before, after: room().width - before } });
   };
   /** Takes what was typed, and moves on when it can be that. */
   const finish = (down: number, across: number) => {
     if (!edit) return;
     const why = onType(edit.cell, edit.text);
     if (why !== null) {
-      const { row, col } = edit.cell;
-      const { height, width } = room();
+      const isLow = inFoot || (edit.cell.row + 1) * high - box.current!.scrollTop > room().height * 0.7;
       // It stands on the side of the cell where there is room for it.
-      return setEdit({ ...edit, problem: { why, above: inFoot || (row + 1) * high - box.current!.scrollTop > height * 0.7, before: lefts[col] - headWidth - box.current!.scrollLeft > width / 2 } });
+      return setEdit({ ...edit, problem: { why, above: isLow, before: edit.room.before > edit.room.after } });
     }
     setEdit(null);
     if (down || across) move(edit.cell, down, across);
@@ -421,9 +434,16 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
   const place = (top: number, bottom: number, left: number, right: number): CSSProperties => ({ top: (top - (inFoot ? rows.length : 0)) * high, height: (bottom - top + 1) * high, left: lefts[left], width: lefts[right + 1] - lefts[left] });
   // The table can have shrunk under a selection that is about to be moved.
   const shown = block.bottom <= end && block.right <= last.col;
+  const typing = edit && edit.cell.row <= end && edit.cell.col <= last.col ? edit : null;
   useEffect(() => {
-    if (edit && (edit.cell.row > end || edit.cell.col > last.col)) setEdit(null);
-  }, [edit, end, last.col]);
+    if (edit && !typing) setEdit(null);
+  }, [edit, typing]);
+
+  /** The box to type in is as wide as its text. Near the right edge it grows to the left. */
+  const boxFor = ({ cell: { row, col }, text, room: { before, after } }: Edit): CSSProperties => {
+    const width = Math.min(before + after, Math.max(columns[col].width, widthOfText(text, false) * size + 20));
+    return { ...place(row, row, col, col), left: lefts[col] - Math.max(0, width - after), width, textAlign: columns[col].words || text.startsWith('=') ? 'left' : 'right' };
+  };
 
   /** Around the chosen cells, and the box to type in. */
   const marks = (
@@ -436,20 +456,20 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
           {!edit && !inFoot && <div className="fill" title="Drag down to fill the months below" style={{ top: (block.bottom + 1) * high - 4, left: lefts[block.right + 1] - 4 }} />}
         </>
       )}
-      {edit && (
+      {typing && (
         <EntryBox
           ref={editor}
           autoFocus
-          className={edit.problem ? 'editor bad' : 'editor'}
+          className={typing.problem ? 'editor bad' : 'editor'}
           aria-label="Type into the cell"
-          aria-invalid={!!edit.problem}
-          style={{ ...place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col), minWidth: Math.max(columns[edit.cell.col]?.width ?? 0, edit.text.length * 7.4 * size + 18) }}
-          text={edit.text}
-          onText={(text) => setEdit({ ...edit, text, problem: undefined })}
-          onFocus={(e) => !edit.quick && e.target.select()}
-          onBlur={() => !edit.problem && finish(0, 0)}
+          aria-invalid={!!typing.problem}
+          style={boxFor(typing)}
+          text={typing.text}
+          onText={(text) => setEdit({ ...typing, text, problem: undefined })}
+          onFocus={(e) => !typing.quick && e.target.select()}
+          onBlur={() => !typing.problem && finish(0, 0)}
           onKeyDown={(e) => {
-            const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
+            const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(typing.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
             if (e.key === 'Escape') {
               setEdit(null);
               box.current!.focus({ preventScroll: true });
@@ -459,9 +479,9 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
           }}
         />
       )}
-      {edit?.problem && (
-        <div role="alert" className={['problem', edit.problem.above && 'above', edit.problem.before && 'before'].filter(Boolean).join(' ')} style={place(edit.cell.row, edit.cell.row, edit.cell.col, edit.cell.col)}>
-          <span>{edit.problem.why}</span>
+      {typing?.problem && (
+        <div role="alert" className={['problem', typing.problem.above && 'above', typing.problem.before && 'before'].filter(Boolean).join(' ')} style={place(typing.cell.row, typing.cell.row, typing.cell.col, typing.cell.col)}>
+          <span>{typing.problem.why}</span>
         </div>
       )}
     </>

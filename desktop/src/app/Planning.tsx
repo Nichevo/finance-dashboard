@@ -101,6 +101,7 @@ export function Planning({ state, session, toGoogle }: { state: State; session: 
           return {
             key: `${b.key}|${c.key}`,
             width: Math.ceil(Math.max(alone, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.total, words: c.words, folds: c.open !== undefined && !isHead }, figs)) * view.size),
+            words: c.words,
             className: ['cell', colourOf(blocks, n), c.total ? (c.depth ? 'subtotal' : 'total') : '', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
             title: `${isHead ? `${b.name}, total` : c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
             head: (

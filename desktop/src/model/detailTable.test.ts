@@ -77,9 +77,9 @@ describe('a year', () => {
 });
 
 describe('typing in what is new', () => {
-  it('knows which ones are worked out, also in a month with nothing in it yet', () => {
+  it('knows which ones are worked out, also in a month with only a forecast or nothing in it yet', () => {
     expect([isWorkedOut(book, '# bill', '2026-11'), isWorkedOut(book, '# days', '2026-11'), isWorkedOut(book, '# meter', '2027-01')]).toEqual([true, false, false]);
-    expect([isWorkedOut(book, '# units', '2026-11'), isWorkedOut(book, '# units', '2027-01')]).toEqual([true, false]);
+    expect([isWorkedOut(book, '# units', '2026-11'), isWorkedOut(book, '# units', '2027-01'), isWorkedOut(book, '# price a unit', '2027-01')]).toEqual([true, true, false]);
     const without = enter(book, [{ when: '2026-11', key: '# bill', entry: null }]);
     expect([without.entered['2026-11']['# bill'], isWorkedOut(without, '# bill', '2026-11')]).toEqual([undefined, true]);
     expect(isWorkedOut(book, '# bill', '2025-01')).toBe(false);
@@ -97,6 +97,25 @@ describe('typing in what is new', () => {
     ]);
     expect(goingOn(without, [{ when: '2026-11', key: '# meter', entry: null }])).toEqual([]);
     expect(goingOn(without, [...cells, { when: '2026-11', key: '# units', entry: 480 }]).map((c) => c.key)).toEqual(['# bill']);
+  });
+
+  it('works out what was only a forecast, once there is something to do that with', () => {
+    const reading = { when: '2026-12', key: '# meter', entry: 55985 };
+    const units = { when: '2026-12', key: '# units', entry: book.entered['2026-11']['# units'] };
+    expect(book.entered['2026-12']['# units']).toBe('last year');
+    expect(goingOn(book, [reading])).toEqual([units]);
+    expect(figuresOf(enter(book, [reading, units])).at('2026-12', '# bill')).toBeCloseTo(481 * 0.3012 + 30 * 0.95, 6);
+    // The units don't look at the days, and a number that was typed in stays.
+    expect(goingOn(book, [{ when: '2026-12', key: '# days', entry: 31 }])).toEqual([]);
+    expect(goingOn(enter(book, [{ when: '2026-12', key: '# units', entry: 480 }]), [reading])).toEqual([]);
+    // In the next month there is no reading before it that it could be worked out from in the same way.
+    expect(goingOn(book, [{ ...reading, when: '2027-01' }])).toEqual([]);
+  });
+
+  it('goes on with one that is worked out from another, wherever that stands', () => {
+    const rules = enter(book, [{ when: '2026-12', key: '# bill', entry: 'last year' }]);
+    const turned = { ...rules, plan: [...rules.plan.filter((c) => c.key !== '# units'), ...rules.plan.filter((c) => c.key === '# units')] };
+    expect(goingOn(turned, [{ when: '2026-12', key: '# meter', entry: 55985 }]).map((c) => c.key)).toEqual(['# units', '# bill']);
   });
 
   it('goes on from one month to the next when some are typed in together', () => {

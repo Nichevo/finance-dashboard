@@ -8,6 +8,12 @@ export const columnKey = (name: string, holds?: PlanColumn['holds']) => `${holds
 /** The plan itself, without the columns that only say more about others. */
 export const mainOf = (plan: PlanColumn[]) => plan.filter((c) => !c.detail);
 
+/** Its name where the columns of several tables are together: "Units (Power)" for one that says more about Power. */
+export function fullName(plan: PlanColumn[], c: PlanColumn): string {
+  const main = c.detail && plan.find((x) => x.key === c.under);
+  return main ? `${c.name} (${main.name})` : c.name;
+}
+
 /** A total in front of its own parts, and not one over several groups, such as what is left over. */
 export function headsOf(plan: PlanColumn[]): Set<string> {
   const under = new Map(plan.map((c) => [c.key, c.under]));

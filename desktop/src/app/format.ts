@@ -30,11 +30,17 @@ export function percent(n: number): string {
   return `${n < 0 && s !== '0.0' ? '−' : ''}${s}%`;
 }
 
-const byDigits = [0, 1, 2, 3, 4].map((digits) => new Intl.NumberFormat('en-NZ', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+const byDigits = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((digits) => new Intl.NumberFormat('en-NZ', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
 /** The way a column that says more about another one has it: 1,235 units, $0.2950 a unit, or 4.5%. */
 export function inDigits(n: number, { sign, digits }: Pick<Detail, 'sign' | 'digits'>): string {
   const s = byDigits[digits].format(Math.abs(sign === '%' ? n * 100 : n));
   return `${n < 0 && /[1-9]/.test(s) ? '−' : ''}${sign === '$' ? '$' : ''}${s}${sign === '%' ? '%' : ''}`;
+}
+
+/** Two figures that aren't the same, with as many decimals as it takes to see that. */
+export function apart(a: number, b: number, how: Pick<Detail, 'sign' | 'digits'>): [string, string] {
+  const [x, y] = [inDigits(a, how), inDigits(b, how)];
+  return x === y && byDigits[how.digits + 1] ? apart(a, b, { ...how, digits: how.digits + 1 }) : [x, y];
 }
 
 /** What a row did to your pocket: $74.50 out, or +$6,200.00 in. */

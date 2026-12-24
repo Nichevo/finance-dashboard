@@ -4,7 +4,7 @@
  */
 import type { Book, Detail, PlanColumn } from './book';
 import { addMonths } from './dates';
-import { looksAround, type Entry } from './entry';
+import { lookedAt, looksAround, looksBack, type Entry } from './entry';
 import type { Figures } from './figures';
 import { mainOf, moneyIn } from './planColumns';
 import type { CellEntry } from './planEdit';
@@ -67,23 +67,18 @@ export function detailAt(f: Figures, row: TableRow, c: Pick<DetailColumn, 'key' 
   return row.is === 'year' ? detailOver(f, f.months.filter((m) => m.startsWith(row.when)), c) : undefined;
 }
 
-/** What is entered for a detail in a month, or else what was entered for it last before that. */
-function lastEntry(book: Book, key: string, month: string): Entry | undefined {
-  const own = book.entered[month]?.[key];
-  if (own !== undefined) return own;
-  const before = Object.keys(book.entered).filter((m) => m < month && m.length > 4 && book.entered[m][key] !== undefined).sort().at(-1);
-  return before && book.entered[before][key];
-}
+/** A forecast that only goes by its own column, such as "last year". */
+const isRule = (e: Entry) => looksBack(e) && !looksAround(e);
 
-/** Whether a detail is worked out from other columns in this month, or was so when it had something in it last. */
-export function isWorkedOut(book: Book, key: string, month: string): boolean {
-  const e = lastEntry(book, key, month);
-  return e !== undefined && looksAround(e);
+/** Whether a detail is worked out from other columns in this month. Where it only has a forecast or nothing, it goes by the month that had more last. */
+export function isWorkedOut({ entered }: Book, key: string, month: string): boolean {
+  const last = Object.keys(entered).filter((m) => m <= month && m.length > 4 && entered[m][key] !== undefined && !isRule(entered[m][key])).sort().at(-1);
+  return last !== undefined && looksAround(entered[last][key]);
 }
 
 /**
  * What else goes on when these are typed in: a column beside them that was worked out from others in the month before is
- * worked out the same way, when there is nothing in it yet.
+ * worked out the same way, when there is nothing in it yet. A forecast gives way too, once it can be worked out from these.
  */
 export function goingOn(book: Book, cells: CellEntry[]): CellEntry[] {
   const byKey = new Map(detailsOf(book.plan).map((c) => [c.key, c]));
@@ -92,13 +87,20 @@ export function goingOn(book: Book, cells: CellEntry[]): CellEntry[] {
   const own = new Map(cells.map((c) => [`${c.when} ${c.key}`, c.entry]));
   const at = (when: string, key: string) => own.get(`${when} ${key}`) ?? book.entered[when]?.[key] ?? null;
   const more: CellEntry[] = [];
+  const goOn = (when: string, c: PlanColumn) => {
+    if (c.holds === 'words' || !beside.get(when)!.has(c.under) || own.has(`${when} ${c.key}`)) return;
+    const [is, before] = [at(when, c.key), at(addMonths(when, -1), c.key)];
+    if (before === null || !looksAround(before)) return;
+    const isNew = (key: string | null, back: number) => key !== null && !back && (own.get(`${when} ${key}`) ?? null) !== null;
+    if (is !== null && !(isRule(is) && lookedAt(before).some((x) => isNew(x.of, x.to)))) return;
+    more.push({ when, key: c.key, entry: before });
+    own.set(`${when} ${c.key}`, before);
+  };
   for (const when of [...beside.keys()].sort()) {
-    for (const c of byKey.values()) {
-      if (c.holds === 'words' || !beside.get(when)!.has(c.under) || own.has(`${when} ${c.key}`) || at(when, c.key) !== null) continue;
-      const before = at(addMonths(when, -1), c.key);
-      if (before === null || !looksAround(before)) continue;
-      more.push({ when, key: c.key, entry: before });
-      own.set(`${when} ${c.key}`, before);
+    // One can be worked out from another that goes on as well, wherever that stands.
+    for (let n = -1; n < more.length; ) {
+      n = more.length;
+      for (const c of byKey.values()) goOn(when, c);
     }
   }
   return more;

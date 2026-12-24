@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { figuresOf } from '../model/figures';
 import { namesOf } from '../model/names';
 import { loadedBook } from '../sample/loaded';
-import { calledIn, cameFrom, whyNot } from './formulaWords';
+import { GROWTH } from '../model/holdingEdit';
+import { calledIn, cameFrom, typedAs, whyNot } from './formulaWords';
 
 const book = loadedBook();
 const f = figuresOf(book);
@@ -20,6 +21,15 @@ describe('the numbers behind a figure', () => {
   it('are nothing where there is nothing, and rules are said in words', () => {
     expect(said('2027-03', 'power', '[# price a unit]*[# meter] 90 years ago')).toBe('$0.3012 × nothing');
     expect([said('2027-03', 'power', 'last year*1.1'), said('2027-03', 'power', 12)]).toEqual(['Last year × 1.1', 'Typed in']);
+  });
+});
+
+describe('what was typed into a cell', () => {
+  it('is written the way it is typed there', () => {
+    const typed = (when: string, key: string, e: Parameters<typeof typedAs>[3]) => typedAs(book, names, { when, key }, e);
+    expect([typed('2027-01', 'fuel', 90), typed('2027-01', 'fuel', 'last year*1.03'), typed('2027-01', 'power', '[# units]*0.32')]).toEqual(['90', '=last year*1.03', '=[Units]*0.32']);
+    expect([typed('2027-01', '# raise', 0.035), typed('2027-01', '# price a unit', 0.3012), typed('2026-12', '# read by', 'Them'), typed('2027-02', '# comment', 'New fridge')]).toEqual(['3.5%', '0.3012', 'Them', 'New fridge']);
+    expect([typed(GROWTH, '$ us shares', 0.09), typed('2026-12', '$ us shares', '849/USD'), typed('2027-01', 'fuel', null), typed('2027-02', '# comment', null)]).toEqual(['9%', '=849/USD', '', '']);
   });
 });
 

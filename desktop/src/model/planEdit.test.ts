@@ -124,7 +124,7 @@ describe('a fresh copy of the sheet', () => {
     copy.planning.entered['2027'].groceries = 7500;
     const { book: b, clashes } = again(mine, copy);
     expect(Object.keys(b.changed)).toEqual(['2027-02']);
-    expect(clashes).toEqual([{ when: '2027', name: 'Groceries', mine: 7300, google: 7500 }]);
+    expect(clashes).toEqual([{ when: '2027', key: 'groceries', name: 'Groceries', mine: 7300, google: 7500 }]);
     expect(b.entered['2027'].groceries).toBe(7500);
   });
 
