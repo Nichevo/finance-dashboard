@@ -26,7 +26,7 @@ describe('the columns', () => {
       'Car | Car | Fuel | Parking | Car service',
       'Fun | Fun | Streaming | Software | Hobbies | Outings | Holidays',
       'Life | Life | House | Health | Clothes | Gifts | Gift notes | Pets | Gym',
-      'Savings | Savings | Index fund | Bonus saver',
+      'Savings | Savings | Index fund | Bonus saver | Old fund | Fund from work',
       'Other | One-off costs | Comment',
       'Not in totals | Transfers',
     ]);
@@ -69,7 +69,7 @@ describe('the columns', () => {
   });
 
   it('say which of them no total counts', () => {
-    expect(blocks().flatMap((b) => b.columns).filter((c) => c.uncounted).map((c) => c.name)).toEqual(['Transfers']);
+    expect(blocks().flatMap((b) => b.columns).filter((c) => c.uncounted).map((c) => c.name)).toEqual(['Fund from work', 'Transfers']);
   });
 });
 

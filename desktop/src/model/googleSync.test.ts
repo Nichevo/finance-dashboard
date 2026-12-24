@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { googleCopy, statementFolder } from '../sample/files';
+import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import { addStatement, emptyBook, makeTxn, type Book, type Txn } from './book';
 import { readGoogleCopy } from './googleCopy';
@@ -10,7 +11,7 @@ import { colNumber, openWorkbook, type Grid, type Workbook } from './xlsx';
 const all = fakeRows();
 const want = new Map(all.map((r) => [makeTxn(r.kind, r.raw).id, r.category]));
 const open = () => openWorkbook(googleCopy(all).bytes);
-const load = (book: Book, wb: Workbook, now = '2027-01-02T09:00:00Z') => mergeGoogle(book, readGoogleCopy(wb), 'copy.xlsx', now);
+const load = (book: Book, wb: Workbook, now = '2027-01-02T09:00:00Z') => mergeGoogle(book, readGoogleCopy(wb, now), 'copy.xlsx', now);
 const addAll = (book: Book) => statementFolder(all).flatMap((f) => readFile(f.name, f.bytes)).reduce((b, s) => addStatement(b, s, '2027-01-02T09:05:00Z').book, book);
 const settle = (book: Book): Book => ({ ...book, rows: book.rows.map((r) => (r.category === undefined ? { ...r, category: want.get(r.id)!, by: 'you' as const } : r)) });
 
@@ -105,7 +106,7 @@ describe('copy for Google', () => {
     }
     const m = load(KINDS.reduce((b, k) => markPasted(b, k), book), wb);
     expect(m).toMatchObject({ added: 0, changed: [], gone: 0 });
-    const copy = readGoogleCopy(wb);
+    const copy = readGoogleCopy(wb, TODAY);
     expect(copy.rows).toHaveLength(all.length);
     expect(copy.doubles).toEqual([]);
     const mine = new Map(book.rows.map((r) => [r.id, r]));
@@ -119,7 +120,7 @@ describe('copy for Google', () => {
   });
 
   it('knows how many rows fit when there is something else further down', () => {
-    const { card, account } = readGoogleCopy(open()).blocks;
+    const { card, account } = readGoogleCopy(open(), TODAY).blocks;
     const { nextRow } = account!;
     expect(account!.below).toBe(nextRow + 100);
     expect([nextRow, nextRow + 100, nextRow + 101].map((start) => roomAt(account!, start))).toEqual([100, 0, Infinity]);

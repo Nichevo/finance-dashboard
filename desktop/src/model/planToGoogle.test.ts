@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { googleCopy, planCell } from '../sample/files';
-import { loadedBook, sheetCopy } from '../sample/loaded';
+import { loadedBook, sheetCopy, TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import type { Book } from './book';
 import { addMonths, fromSerial, monthOf, toSerial } from './dates';
@@ -51,7 +51,7 @@ function pasted(b: Book) {
     const [, letters, row] = e.cell.match(/^([A-Z]+)(\d+)$/)!;
     wb.sheet('Plan')!.set(Number(row), colNumber(letters), {});
   }
-  return mergeGoogle(b, readGoogleCopy(wb), 'later.xlsx', '2026-12-02T09:00:00Z');
+  return mergeGoogle(b, readGoogleCopy(wb, TODAY), 'later.xlsx', '2026-12-02T09:00:00Z');
 }
 
 describe('planning changes for the Google sheet', () => {
@@ -149,7 +149,7 @@ describe('planning changes for the Google sheet', () => {
     // And this one has a way of its own there, that the tool can't read.
     const interest = colNumber(planCell('Loan interest', '2028-01').replace(/\d+/, ''));
     wb.sheet('Plan')!.set(newYear!.into, interest, { f: 'LOOKUP(A1,Loans!A1:B9)', v: 333 });
-    const m = mergeGoogle(b, readGoogleCopy(wb), 'later.xlsx', '2026-12-02T09:00:00Z');
+    const m = mergeGoogle(b, readGoogleCopy(wb, TODAY), 'later.xlsx', '2026-12-02T09:00:00Z');
     expect(m.clashes).toEqual([{ when: '2029-04', name: 'Pets', mine: 55, google: 70 }]);
     expect(m.book.changed).toEqual({ '2029-02': { fuel: { was: 'average 6' } }, '2029-03': { loan: { was: 'last month' } } });
     expect(planForGoogle(m.book)).toMatchObject({ blocks: [{ cell: planCell('Fuel', '2029-02'), text: '95' }], empty: [{ cell: planCell('Loan', '2029-03') }], noRow: [] });
@@ -168,7 +168,7 @@ describe('planning changes for the Google sheet', () => {
   it('stay here when the sheet has no column for them', () => {
     const b = enter(shape(book, [{ do: 'add', key: 'boat', name: 'Boat', is: 'category', income: false, under: '= fun' }]), [{ when: '2027-01', key: 'boat', entry: 75 }]);
     expect(planForGoogle(b)).toBeNull();
-    const m = mergeGoogle(b, readGoogleCopy(openWorkbook(googleCopy(fakeRows()).bytes)), 'later.xlsx', '');
+    const m = mergeGoogle(b, readGoogleCopy(openWorkbook(googleCopy(fakeRows()).bytes), TODAY), 'later.xlsx', '');
     expect(m.book.entered['2027-01'].boat).toBe(75);
   });
 });

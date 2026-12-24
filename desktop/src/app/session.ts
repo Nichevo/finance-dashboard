@@ -73,7 +73,7 @@ const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString(
 
 /** Reads a copy of the sheet into the book and checks every total against it. */
 function readSheet(book: Book, bytes: Uint8Array, file: string, now: string): { book: Book; check: SheetCheck } {
-  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(openWorkbook(bytes)), file, now);
+  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(openWorkbook(bytes), now), file, now);
   // The first time every row is new, which is nothing to report.
   const added = book.rows.length ? merged.added : 0;
   return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy) } };

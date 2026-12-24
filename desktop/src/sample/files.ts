@@ -6,6 +6,7 @@ import { COLUMNS, facts, type Kind } from '../model/statements';
 import { cents } from '../model/text';
 import { nextNzd, rateKey, type WiseRates } from '../model/wise';
 import { colLetters } from '../model/xlsx';
+import { putHoldings, type FakePlaces } from './holdings';
 import type { FakeRow } from './world';
 
 export interface FakeFile {
@@ -114,9 +115,13 @@ export const PLAN_COLUMNS: FakeColumn[] = [
   { name: 'Gift notes', is: 'words', typed: some({ '06': 'Birthday' }), ahead: some({ '06': 'Birthday', '12': 'Christmas' }), level: 1 },
   { name: 'Pets', is: 'bank', ahead: every(40), level: 1 },
   { name: 'Gym', is: 'bank', level: 1 },
-  { name: 'Savings', is: 'total', of: ['Index fund', 'Bonus saver'] },
+  { name: 'Savings', is: 'total', of: ['Index fund', 'Bonus saver', 'Old fund'] },
   { name: 'Index fund', is: 'bank', ahead: every(500), level: 1 },
   { name: 'Bonus saver', is: 'typed', typed: every(150) as () => number, ahead: every(150), level: 1 },
+  // It was closed, and what was in it came back.
+  { name: 'Old fund', is: 'typed', typed: (m) => (m === '2025-12' ? -3230 : undefined), level: 1 },
+  // The employer pays this into the index fund, so no total counts it.
+  { name: 'Fund from work', is: 'typed', typed: every(120) as () => number, ahead: every(125), level: 1 },
   { name: 'One-off costs', is: 'typed', ahead: (m) => ({ '2027-02': 1800, '2027-09': 4200, '2028-05': 2500 })[m] },
   { name: 'Comment', is: 'words', ahead: (m) => ({ '2027-02': 'New fridge', '2027-09': 'Paint the house', '2028-05': 'New heat pump' })[m] },
   { name: 'Left over', is: 'total', of: ['Salary'], less: ['Home', 'Food', 'Car', 'Fun', 'Life', 'Savings', 'One-off costs'] },
@@ -154,11 +159,13 @@ export interface FakeSheetOptions {
   /** Rows below the last forecast that only have their month, and empty rows below those. */
   spare?: number;
   room?: number;
+  /** The last month with what everything is worth. */
+  valued?: string;
 }
 
-/** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. */
-export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile {
-  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2 } = options;
+/** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. `places` tells where it has what everything is worth. */
+export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile & { places: FakePlaces } {
+  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2, valued = '2026-12' } = options;
   const inSheet = rows.filter((r) => r.date <= `${to}-31`);
   const tables: Record<Kind, FakeRow[]> = {
     card: inSheet.filter((r) => r.kind === 'card'),
@@ -241,6 +248,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     });
   };
 
+  let places: FakePlaces;
   const plan = (put: Put) => {
     const months = monthRange(from, ahead);
     const colOf = (name: string) => PLAN_COLUMNS.findIndex((c) => c.name === name) + 2;
@@ -313,6 +321,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
         fill(row, all.name, sumOf(all, row) - (held.get(at('One-off costs', row)) ?? 0) + (typeof next === 'number' ? next : 0), totalFormula(all, row).replace(at('One-off costs', row), at('One-off costs', row + 1)));
       }
     });
+    places = putHoldings({ put, months, top: 4, first: CAT_FOOD_COLUMN + 3, to, valued, colOf, held });
     // Further down: a total for each year, the budgets, and how the two compare.
     const last = months.length + 3;
     for (let n = 1; n <= spare; n++) put(last + n, 1, toSerial(`${monthRange(from, '2099-12')[months.length + n - 1]}-01`));
@@ -346,7 +355,8 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
       }
     }
   };
-  return { name: 'Sample finances.xlsx', bytes: makeXlsx([makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...PLAN_COLUMNS.map((c) => c.level ?? 0)] }]) };
+  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...PLAN_COLUMNS.map((c) => c.level ?? 0)] }];
+  return { name: 'Sample finances.xlsx', bytes: makeXlsx(tabs), places: places! };
 }
 
 /** Everything a folder of statement files would hold at the start of January 2027. */

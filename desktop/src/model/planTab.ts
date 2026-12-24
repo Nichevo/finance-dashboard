@@ -8,6 +8,7 @@
 import type { ByMonth, PlanColumn, PlanPlace } from './book';
 import { fromSerial, monthOf } from './dates';
 import { entryFrom, type Entry } from './entry';
+import { besidesPlan, readHoldings, type HoldingsTab } from './holdingsTab';
 import { constant, isConstant, plus, readLinear, thing, type Linear } from './linear';
 import { columnKey, withOverallTotals } from './planColumns';
 import { bankTerms, besidesBank } from './planFormula';
@@ -22,6 +23,8 @@ export interface PlanTab {
   typed: ByMonth;
   entered: ByMonth<Entry>;
   words: ByMonth<string>;
+  /** What everything is worth. Missing when the tab has nothing of the kind. */
+  holdings?: HoldingsTab;
   /** Every figure that the tool works out as well, as Google shows it. */
   figures: SheetFigure[];
   /** Cells that do more with bank rows than the tool can follow, so it leaves out what they add. */
@@ -110,7 +113,7 @@ function bankColumnsOf(tab: string, grid: Grid, cells: PlanCell[], kindOf: (col:
 }
 
 /** What a formula adds up, if that is only cells of its own row: { AB: 1, AD: -1 }. */
-function rowSum(formula: string, row: number): Record<string, number> | null {
+export function rowSum(formula: string, row: number): Record<string, number> | null {
   const one = (text: string): Linear | null => {
     const m = text.match(/^\$?([A-Z]{1,3})\$?(\d+)(?::\$?([A-Z]{1,3})\$?(\d+))?$/i);
     if (!m || Number(m[2]) !== row || (m[4] && Number(m[4]) !== row)) return null;
@@ -157,7 +160,8 @@ function totalOf(grid: Grid, col: number, months: number[], newest: number): Tot
   return { parts: new Map(Object.entries(best.parts).map(([c, n]) => [colNumber(c), n as 1 | -1])), rows: new Set(best.rows), first: best.rows[0] };
 }
 
-export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => Kind | undefined, hasRows: (key: string, month: string) => boolean): PlanTab {
+/** `today` tells which values can be what something was worth. Later ones are what is expected. */
+export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => Kind | undefined, hasRows: (key: string, month: string) => boolean, today: string): PlanTab {
   const out: PlanTab = { plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, figures: [], unread: [] };
   const found = findPlanTab(wb, tab);
   if (!found) return out;
@@ -207,6 +211,11 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
   for (const c of [...totals.keys()]) if (!check(c) || !reachesBank.get(c)) totals.delete(c);
   const typed = new Set([...totals.values()].flatMap((t) => [...t.parts.keys()]).filter((c) => !bank.has(c) && !totals.has(c)));
   const figures = new Set([...bank.keys(), ...totals.keys(), ...typed]);
+  for (const c of besidesPlan(grid, rows, over, figures)) {
+    if (!isTyped(c)) continue;
+    typed.add(c);
+    figures.add(c);
+  }
   /** Notes stand right next to the figures they are about. */
   const words = new Set<number>();
   for (const c of figures) {
@@ -250,8 +259,12 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
   };
   for (const [c, b] of bank) keys.set(c, catKey(b.name));
   for (const c of all) if (!bank.has(c)) name(c);
-  /** Money in: a typed column that is added to a total together with income from the bank. */
-  const isIncome = (c: number) => bank.get(c)?.income ?? [...totals.values()].some((t) => t.parts.get(c) === 1 && [...t.parts].some(([p, n]) => n > 0 && bank.get(p)?.income));
+  /** Money in: a typed column that is added to a total together with income from the bank, or that no total has and stands among income. */
+  const isIncome = (c: number) =>
+    bank.get(c)?.income ??
+    (typed.has(c) && ![...totals.values()].some((t) => t.parts.has(c))
+      ? !!bank.get(all.findLast((x) => x < c && bank.has(x)) ?? 0)?.income
+      : [...totals.values()].some((t) => t.parts.get(c) === 1 && [...t.parts].some(([p, n]) => n > 0 && bank.get(p)?.income)));
   const columns = all.map((c): PlanColumn => {
     const column: PlanColumn = { key: keys.get(c)!, name: nameOf(c), income: isIncome(c) };
     const t = totals.get(c);
@@ -329,14 +342,20 @@ export function readPlanTab(wb: Workbook, tab: string, kindOf: (col: number) => 
       put(out.entered, year, c, (f && isOwn(c) && entryFrom(f, row, c, numberAt)) || value);
     }
   }
+  const holdings = readHoldings({ grid, nameRow, monthCol, months, over, keys }, today);
+  if (holdings.holdings.length) {
+    out.holdings = holdings;
+    out.figures.push(...holdings.figures);
+  }
   let below = Infinity;
   for (const [row, , cell] of grid.cells()) if (row > rows[rows.length - 1] && (cell.f || (cell.v ?? '') !== '')) below = Math.min(below, row);
   out.place = {
     tab: found.name,
     over: months.get(over)!,
-    columns: Object.fromEntries(all.map((c) => [keys.get(c)!, c])),
+    columns: { ...Object.fromEntries(all.map((c) => [keys.get(c)!, c])), ...holdings.columns },
     rows: Object.fromEntries([...months, ...budgets].map(([row, m]) => [m, row])),
     below: below < Infinity ? below : 0,
+    ...(out.holdings ? { growth: holdings.growth, ...(holdings.dates ? { dates: holdings.dates } : {}) } : {}),
   };
   return out;
 }

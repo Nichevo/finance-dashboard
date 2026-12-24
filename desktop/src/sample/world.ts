@@ -15,7 +15,7 @@ export interface FakeRow {
   category: string;
 }
 
-function seeded(seed: number) {
+export function seeded(seed: number) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;

@@ -117,7 +117,8 @@ function findBankTab(wb: Workbook): { tab: string; grid: Grid; blocks: FoundBloc
   return null;
 }
 
-export function readGoogleCopy(wb: Workbook): GoogleCopy {
+/** `today` is an ISO date, or a time on that day. */
+export function readGoogleCopy(wb: Workbook, today: string): GoogleCopy {
   const found = findBankTab(wb);
   if (!found) throw new Error('No bank tables were found in this file. The tool looks for a tab with the banks’ own column names in its header row.');
   const { tab, grid, blocks } = found;
@@ -125,7 +126,7 @@ export function readGoogleCopy(wb: Workbook): GoogleCopy {
   for (const b of blocks) readBlock(grid, b, out);
   const kindOf = (col: number) => KINDS.find((k) => out.blocks[k] && col >= out.blocks[k].first && col < out.blocks[k].first + out.blocks[k].roles.length);
   const used = new Set(out.rows.map((r) => `${catKey(r.category ?? '')}|${rowMonth(r)}`));
-  return { ...out, planning: readPlanTab(wb, tab, kindOf, (key, month) => used.has(`${key}|${month}`)) };
+  return { ...out, planning: readPlanTab(wb, tab, kindOf, (key, month) => used.has(`${key}|${month}`), today) };
 }
 
 /** The first row from here down with anything in these columns, or 0. */
