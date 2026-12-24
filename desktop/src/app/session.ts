@@ -333,7 +333,9 @@ export class Session {
   // ---- changing, going back and saving ----
 
   private change(book: Book, label: string, toast?: string) {
-    this.set({ book, past: [...this.state.past.slice(1 - STEPS_BACK), { label, book: this.state.book }] });
+    const { book: was, past, toast: said } = this.state;
+    // The Undo button of an earlier message would now take back this change, not the one it tells about.
+    this.set({ book, past: [...past.slice(1 - STEPS_BACK), { label, book: was }], toast: said?.undo ? null : said });
     if (toast) this.tell(toast, { undo: true });
     this.saveSoon();
   }

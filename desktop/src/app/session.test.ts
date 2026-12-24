@@ -193,6 +193,17 @@ describe('the planning table', () => {
     expect(s.get().book).toBe(before);
   });
 
+  it('closes an earlier message with Undo, because that button would now take back something else', async () => {
+    const { s } = await begun();
+    const type = (entry: number) => s.enter([{ when: '2027-01', key: 'groceries', entry }], 'typing');
+    s.plan(addYear, 'adding 2029', 'Added 2029.');
+    type(650);
+    expect(s.get().toast).toBeNull();
+    s.tell('That didn’t work.', { bad: true });
+    type(660);
+    expect(s.get().toast).toMatchObject({ text: 'That didn’t work.', bad: true });
+  });
+
   it('puts a block for the sheet on the clipboard, or says why it can’t', async () => {
     const { pc, s } = await begun();
     expect([await s.copyText('=J16*1.03'), pc.copied]).toEqual([true, ['=J16*1.03']]);
