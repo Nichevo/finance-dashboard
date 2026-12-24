@@ -1,0 +1,359 @@
+/**
+ * A tab of the workbook the way that a sheet shows it: letters above the columns, numbers beside the rows, the sheet's
+ * own colours and widths, and the rows and columns that stay in view. It draws only the rows in view.
+ */
+import { memo, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { colLetters } from '../model/xlsx';
+import { EntryBox, type EntryBoxHandle } from './EntryBox';
+import { blockOf, type Cell, type Selection } from './Grid';
+import { fillDown, onTableKey } from './tableKeys';
+import { widthIn } from './tableView';
+
+const [ROW, HEAD] = [22, 46];
+/** The font that sheets have. Others are wider, and then a number doesn't fit in its column any more. */
+const FONT = "Arial, 'Liberation Sans', sans-serif";
+export const widthInTab = (text: string, bold = false) => widthIn(FONT, bold ? 700 : 400, text);
+/** The most of the window that rows and columns which stay in view can take, so that there is room for the others. */
+const MOST = 0.6;
+
+export interface TabCellView {
+  text: string;
+  style?: CSSProperties;
+  className?: string;
+  title?: string;
+  /** How wide the text can be, over the empty cells beside it. Only when it needs more than its own cell. */
+  over?: number;
+}
+
+export interface TabGridHandle {
+  focus(): void;
+  /** Scrolls no further than it takes to have this cell in view. */
+  reveal(c: Cell): void;
+}
+
+/** Rows and columns are counted by what is shown, from 0. `rows` and `columns` have their numbers in the sheet. */
+interface Props {
+  ref?: Ref<TabGridHandle>;
+  label: string;
+  size: number;
+  rows: number[];
+  columns: { col: number; width: number }[];
+  frozen: Cell;
+  cell: (row: number, col: number) => TabCellView;
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+  /** What the box starts with when the cell is edited. */
+  entry: (c: Cell) => string;
+  /** Says why when the cell can't be that. */
+  onType: (c: Cell, text: string) => string | null;
+  /** What these cells are called in a formula. */
+  refer: (s: Selection) => string;
+  /** Cells are pointed at while nothing is typed in the table itself. True when a box somewhere else took them. */
+  onPoint: (s: Selection) => boolean;
+  onClear: (s: Selection) => void;
+  copy: (s: Selection, isCut: boolean) => string;
+  onPaste: (s: Selection, text: string) => void;
+  /** Fills these cells with what is in the selection. */
+  onFill: (from: Selection, to: Selection) => void;
+}
+
+interface Edit {
+  cell: Cell;
+  text: string;
+  /** It was started by typing: then the arrow keys move on. */
+  quick: boolean;
+  why?: string;
+}
+
+interface LineProps {
+  index: number;
+  number: number;
+  columns: Props['columns'];
+  lefts: number[];
+  frozen: number;
+  cell: Props['cell'];
+  /** The part of the selection in this row, and of what is about to be filled. */
+  from?: number;
+  to?: number;
+  at?: number;
+  corner?: number;
+  fillFrom?: number;
+  fillTo?: number;
+  /** Where it goes. The rows that stay in view go under each other by themselves. */
+  top?: number;
+  /** The box to type in, in the cell with this number. */
+  editor?: ReactNode;
+  editing?: number;
+}
+
+const Line = memo(function Line({ index, number, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
+  return (
+    <div role="row" aria-rowindex={index + 1} className="tab-row" style={top === undefined ? undefined : { top }}>
+      <div role="rowheader" data-row={index} className={from >= 0 ? 'tab-number on' : 'tab-number'}>
+        {number}
+      </div>
+      {columns.map(({ col }, i) => {
+        const c = cell(index, i);
+        const classes = ['tab-cell', c.className, i < frozen && 'stays', i === frozen - 1 && 'edge', i >= from && i <= to && 'picked', i === at && 'active', i >= fillFrom && i <= fillTo && 'filling', c.over && 'long'];
+        return (
+          <div role="gridcell" key={col} id={`tab-${index}-${i}`} data-row={index} data-col={i} className={classes.filter(Boolean).join(' ')} title={c.title} style={i < frozen ? { ...c.style, left: lefts[i] } : c.style}>
+            {c.over ? <span style={{ width: c.over }}>{c.text}</span> : c.text}
+            {i === corner && <i className="fill" title="Drag to fill the cells below, or to the right" />}
+            {i === editing && editor}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
+const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
+
+export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const editor = useRef<EntryBoxHandle>(null);
+  const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [fill, setFill] = useState<Selection | null>(null);
+  const drag = useRef<'select' | 'rows' | 'columns' | 'fill' | null>(null);
+  /** The cell that was pressed last, when its name went into a formula. The box that it is typed in keeps the focus then. */
+  const pointed = useRef<Cell | null>(null);
+  const high = Math.round(ROW * size);
+  const headWidth = Math.round(HEAD * size);
+  const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
+  // In a small window nothing would be left to scroll.
+  const frozen = { row: (wanted.row + 1) * high <= view.height * MOST ? wanted.row : 0, col: (lefts[wanted.col] ?? Infinity) <= view.width * MOST ? wanted.col : 0 };
+  const last = { row: rows.length - 1, col: columns.length - 1 };
+  const block = blockOf(selection);
+  const { at } = selection;
+
+  const look = () => {
+    const el = box.current!;
+    // In steps of a few rows, so that most scrolling draws nothing new.
+    const next = { first: Math.max(0, Math.floor(el.scrollTop / high / 8) * 8 - 8), count: Math.ceil(el.clientHeight / high) + 24, height: el.clientHeight, width: el.clientWidth };
+    setView((v) => (Object.keys(next).every((k) => v[k as keyof typeof v] === next[k as keyof typeof v]) ? v : next));
+  };
+  useLayoutEffect(() => {
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, [high, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reveal = (c: Cell) => {
+    const el = box.current!;
+    const height = el.clientHeight - (frozen.row + 1) * high;
+    const top = (c.row - frozen.row) * high;
+    if (c.row >= frozen.row) {
+      if (top < el.scrollTop) el.scrollTop = top;
+      else if (top + high > el.scrollTop + height) el.scrollTop = top + high - height;
+    }
+    if (c.col < frozen.col) return;
+    const [left, right] = [lefts[c.col] - lefts[frozen.col], lefts[c.col + 1] - el.clientWidth];
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (right > el.scrollLeft) el.scrollLeft = Math.min(left, right);
+  };
+  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal }));
+
+  const select = (to: Cell, extend = false) => {
+    const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };
+    onSelect(extend ? { at, to: next } : { at: next, to: next });
+    reveal(next);
+  };
+  const start = (c: Cell, typed?: string) => {
+    reveal(c);
+    setEdit({ cell: c, text: typed ?? entry(c), quick: typed !== undefined });
+  };
+  /** Takes what was typed, and moves on when it can be that. */
+  const finish = (down: number, across: number) => {
+    if (!edit) return;
+    const why = onType(edit.cell, edit.text);
+    if (why !== null) return setEdit({ ...edit, why });
+    setEdit(null);
+    if (down || across) select({ row: edit.cell.row + down, col: edit.cell.col + across });
+    box.current?.focus({ preventScroll: true });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.target !== box.current) return;
+    onTableKey(e, {
+      selection, last, start, onSelect, onClear,
+      page: Math.max(1, Math.floor(box.current!.clientHeight / high) - frozen.row - 2),
+      move: (from, down, across, extend) => select({ row: from.row + down, col: from.col + across }, extend),
+      onFill: (across) => {
+        if (!across) {
+          const down = fillDown(selection);
+          if (down) onFill(down.from, { at: { row: down.top, col: block.left }, to: { row: down.bottom, col: block.right } });
+          return;
+        }
+        const from = block.right > block.left ? block.left : block.left - 1;
+        if (from >= 0) onFill({ at: { row: block.top, col: from }, to: { row: block.bottom, col: from } }, { at: { row: block.top, col: from + 1 }, to: { row: block.bottom, col: block.right } });
+      },
+    });
+  };
+
+  /** The cell under the pointer. On a letter or a number it is the first one of that column or row. */
+  const under = (x: number, y: number): Cell | null => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-row], [data-col]');
+    return el && box.current!.contains(el) ? { row: Number(el.dataset.row ?? 0), col: Number(el.dataset.col ?? 0) } : null;
+  };
+  /** Puts the name of these cells in the formula that is being typed, when there is one. */
+  const point = (s: Selection) => (edit ? !!editor.current?.take(refer(s)) : onPoint(s));
+  const onDown = (e: PointerEvent) => {
+    pointed.current = null;
+    const el = e.target as HTMLElement;
+    const c = under(e.clientX, e.clientY);
+    if (e.button || !c || el.closest('input')) return;
+    const what = el.closest('.fill') ? 'fill' : el.closest('.tab-letter') ? 'columns' : el.closest('.tab-number') ? 'rows' : 'select';
+    if (what === 'select' && point({ at: c, to: c })) {
+      pointed.current = c;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (edit) finish(0, 0);
+    drag.current = what;
+    if (what === 'rows') onSelect({ at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } });
+    else if (what === 'columns') onSelect({ at: { row: 0, col: c.col }, to: { row: last.row, col: c.col } });
+    else if (what === 'select') select(c, e.shiftKey);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    box.current!.focus({ preventScroll: true });
+    e.preventDefault();
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!drag.current && !(pointed.current && e.buttons)) return;
+    const r = box.current!.getBoundingClientRect();
+    // Past an edge, the table scrolls along.
+    const c = under(clampIn(e.clientX, r.left + headWidth + 2, r.left + view.width - 2), clampIn(e.clientY, r.top + high + 2, r.top + view.height - 2));
+    if (!c) return;
+    // Over more cells, it is their range that goes into the formula.
+    if (pointed.current) return void point({ at: pointed.current, to: c });
+    if (drag.current === 'fill') {
+      const [down, across] = [Math.max(c.row - block.bottom, block.top - c.row), Math.max(c.col - block.right, block.left - c.col)];
+      if (down <= 0 && across <= 0) setFill(null);
+      else if (down >= across) setFill({ at: { row: c.row > block.bottom ? block.bottom + 1 : c.row, col: block.left }, to: { row: c.row > block.bottom ? c.row : block.top - 1, col: block.right } });
+      else setFill({ at: { row: block.top, col: c.col > block.right ? block.right + 1 : c.col }, to: { row: block.bottom, col: c.col > block.right ? c.col : block.left - 1 } });
+      reveal(c);
+    } else if (drag.current === 'rows') onSelect({ at, to: { row: c.row, col: last.col } });
+    else if (drag.current === 'columns') onSelect({ at, to: { row: last.row, col: c.col } });
+    else if (c.row !== selection.to.row || c.col !== selection.to.col) select(c, true);
+  };
+  const onUp = () => {
+    if (drag.current === 'fill' && fill) onFill(selection, fill);
+    drag.current = null;
+    setFill(null);
+  };
+
+  const filling = fill && blockOf(fill);
+  /** A box that says more than its cell can hold goes on over the ones beside it. */
+  const typing = edit && (
+    <>
+      <EntryBox
+        ref={editor}
+        autoFocus
+        className={edit.why ? 'editor bad' : 'editor'}
+        aria-label="Type into the cell"
+        aria-invalid={!!edit.why}
+        style={{ width: Math.min(view.width - headWidth - 20, Math.max(columns[edit.cell.col].width, widthInTab(edit.text) * size + 22)) }}
+        text={edit.text}
+        onText={(text) => setEdit({ ...edit, text, why: undefined })}
+        onFocus={(e) => !edit.quick && e.target.select()}
+        onBlur={() => !edit.why && finish(0, 0)}
+        onKeyDown={(e) => {
+          const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
+          e.stopPropagation();
+          if (e.key === 'Escape') {
+            setEdit(null);
+            box.current!.focus({ preventScroll: true });
+          } else if (moves[e.key]) finish(...moves[e.key]);
+          else return;
+          e.preventDefault();
+        }}
+      />
+      {edit.why && (
+        <span role="alert" className="tab-problem">
+          {edit.why}
+        </span>
+      )}
+    </>
+  );
+  const line = (index: number, top?: number) => {
+    const isIn = index >= block.top && index <= block.bottom;
+    const isFilling = filling && index >= filling.top && index <= filling.bottom;
+    const isEdited = edit?.cell.row === index;
+    return (
+      <Line
+        key={rows[index]}
+        index={index}
+        number={rows[index]}
+        columns={columns}
+        lefts={lefts}
+        frozen={frozen.col}
+        cell={cell}
+        top={top}
+        {...(isIn ? { from: block.left, to: block.right } : {})}
+        {...(isFilling ? { fillFrom: filling.left, fillTo: filling.right } : {})}
+        {...(at.row === index ? { at: at.col } : {})}
+        {...(index === block.bottom && !edit ? { corner: block.right } : {})}
+        {...(isEdited ? { editing: edit.cell.col, editor: typing } : {})}
+      />
+    );
+  };
+  const clip = (e: ClipboardEvent, isCut: boolean) => {
+    if (e.target !== box.current) return;
+    e.clipboardData.setData('text/plain', copy(selection, isCut));
+    e.preventDefault();
+    if (isCut) onClear(selection);
+  };
+  const from = view.first + frozen.row;
+  const inView = rows.slice(from, from + view.count).map((_, i) => from + i);
+  // The row that something is typed in stays, so that one can scroll to the cells that a formula needs.
+  if (edit && edit.cell.row >= frozen.row && !inView.includes(edit.cell.row)) inView.push(edit.cell.row);
+  return (
+    <div
+      ref={box}
+      className="tab-grid"
+      role="grid"
+      aria-label={label}
+      aria-rowcount={rows.length}
+      aria-colcount={columns.length}
+      aria-activedescendant={`tab-${at.row}-${at.col}`}
+      tabIndex={0}
+      style={{ '--columns': [headWidth, ...columns.map((c) => c.width)].map((w) => `${w}px`).join(' '), '--size': size, '--font': FONT, '--row': `${high}px` } as CSSProperties}
+      onScroll={look}
+      onKeyDown={onKey}
+      onCopy={(e) => clip(e, false)}
+      onCut={(e) => clip(e, true)}
+      onPaste={(e) => {
+        if (e.target !== box.current) return;
+        onPaste(selection, e.clipboardData.getData('text/plain'));
+        e.preventDefault();
+      }}
+      onPointerDown={onDown}
+      onMouseDown={(e: MouseEvent) => pointed.current && e.preventDefault()}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onDoubleClick={(e) => {
+        const c = under(e.clientX, e.clientY);
+        if (c && !pointed.current && !(e.target as HTMLElement).closest('input, .tab-letter, .tab-number')) start(c);
+      }}
+    >
+      <div className="tab-head">
+        <div role="row" className="tab-row">
+          <div className="tab-number" />
+          {columns.map(({ col }, i) => (
+            <div role="columnheader" key={col} data-col={i} className={['tab-letter', i >= block.left && i <= block.right && 'on', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={i < frozen.col ? { left: lefts[i] } : undefined}>
+              {colLetters(col)}
+            </div>
+          ))}
+        </div>
+        {rows.slice(0, frozen.row).map((_, i) => line(i))}
+      </div>
+      <div className="tab-body" style={{ height: (rows.length - frozen.row) * high, width: lefts[lefts.length - 1] }}>
+        {inView.map((i) => line(i, (i - frozen.row) * high))}
+      </div>
+    </div>
+  );
+}
+
+const clampIn = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));

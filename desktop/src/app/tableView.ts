@@ -95,9 +95,12 @@ export const breakable = (name: string) => name.replace(/([+/.&-])(?=\w)/g, '$1\
 
 let pen: CanvasRenderingContext2D | null = null;
 /** How wide a text is in the table's own font, at its usual size. */
-export function widthOfText(text: string, bold: boolean): number {
+export const widthOfText = (text: string, bold: boolean) => widthIn(getComputedStyle(document.body).fontFamily, bold ? 650 : 500, text);
+
+/** How wide a text is in this font, at the usual size of a table. */
+export function widthIn(family: string, weight: number, text: string): number {
   pen ??= document.createElement('canvas').getContext('2d')!;
-  pen.font = `${bold ? 650 : 500} 12.5px ${getComputedStyle(document.body).fontFamily}`;
+  pen.font = `${weight} 12.5px ${family}`;
   return pen.measureText(text).width;
 }
 

@@ -11,6 +11,8 @@ import type { Priced } from './priced';
 import type { Shape } from './shape';
 import type { Share } from './shares';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
+import { readTabs, writeTabs } from './tabFile';
+import type { Tab } from './tabs';
 import { catKey, cents, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
 
@@ -132,8 +134,8 @@ export interface Detail {
 /** By month ("2026-12"), then by the plan column's key. */
 export type ByMonth<T = number> = Record<string, Record<string, T>>;
 
-/** Version 2 has columns that say more about others, and formulas that look at other columns. */
-const VERSION = 2;
+/** Version 2 has columns that say more about others, and formulas that look at other columns. Version 3 has the other tabs of the workbook. */
+const VERSION = 3;
 
 export interface Book {
   version: typeof VERSION;
@@ -174,6 +176,10 @@ export interface Book {
   shares?: Share[];
   /** The values that were filled in from prices. */
   priced?: ByMonth<Priced>;
+  /** The workbook's other tabs, in its order. */
+  tabs: Tab[];
+  /** What the planning and the bank tab have besides the figures that the tool has itself, because other tabs can look at it. */
+  behind: Tab[];
   /**
    * Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. `added`
    * means that adding a year filled the cell, and nobody typed in it since. "growth" stands for the row with how much
@@ -182,7 +188,7 @@ export interface Book {
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {} });
+export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [] });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -321,17 +327,18 @@ export function checkWise(book: Book): BalanceCheck[] {
 
 /** The master file as text, with one line for each row and each month, so that it can be read and compared. */
 export function writeBook(book: Book): string {
-  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, ...rest } = book;
+  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, behind, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets].',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind).',
     columns: COLUMNS,
   };
   const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
     const each = Object.keys(months).sort().map((m) => `\n  "${m}": ${JSON.stringify(months[m])}`);
     return ` "${name}": {${each.join(',')}\n },\n`;
   });
-  return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n${byMonth.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
+  const sheets = Object.entries({ tabs, behind }).map(([name, some]) => ` "${name}": ${writeTabs(some)},\n`);
+  return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n${byMonth.join('')}${sheets.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
 }
 
 export function readBook(text: string): Book {
@@ -355,8 +362,8 @@ export function readBook(text: string): Book {
     if (sheetRow) t.sheetRow = sheetRow;
     return t;
   });
-  const { about: _a, columns: _c, ...rest } = j;
-  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows };
+  const { about: _a, columns: _c, tabs, behind, ...rest } = j;
+  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows, tabs: readTabs(tabs), behind: readTabs(behind) };
   // The first version only had columns of bank rows, by name.
   return { ...book, plan: withOverallTotals(book.plan.map((c) => ({ ...c, key: c.key ?? catKey(c.name) }))) };
 }

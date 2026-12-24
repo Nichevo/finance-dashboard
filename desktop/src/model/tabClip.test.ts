@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { cellName } from './sheetFormula';
+import { copyArea, fillArea, pasteArea, type TabArea } from './tabClip';
+import { enterTab, placeOf, readTyped } from './tabEdit';
+import { cellIn, type Tab } from './tabs';
+
+const EMPTY: Tab = { name: 'What if', cells: [], looks: [{}, { format: '0.0%' }, { fill: 'FFF7CC', bold: true }], widths: {}, hidden: { rows: [], cols: [] }, frozen: { rows: 0, cols: 0 } };
+/** A tab with these typed in. */
+const typed = (cells: Record<string, string>, tab = EMPTY) => enterTab(tab, Object.entries(cells).map(([cell, text]) => ({ ...placeOf(cell), to: readTyped(text) })));
+/** "B2:C4" as its rows and columns. */
+const area = (range: string): TabArea => {
+  const [a, b] = range.split(':').map(placeOf);
+  const count = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  return { rows: count(a.row, b.row), cols: count(a.col, b.col) };
+};
+const all = (tab: Tab) => Object.fromEntries(tab.cells.flatMap((line, r) => line.flatMap((c, i) => (c?.f !== undefined || c?.v !== undefined ? [[cellName(r + 1, i + 1), c.f !== undefined ? `=${c.f}` : c.v]] : []))));
+const text = (tab: Tab) => (row: number, col: number) => String(cellIn(tab, row, col)?.v ?? '');
+/** Everything from this cell on. */
+const from = (cell: string) => ({ rows: Array.from({ length: 30 }, (_, i) => placeOf(cell).row + i), cols: Array.from({ length: 30 }, (_, i) => placeOf(cell).col + i) });
+const paste = (tab: Tab, cell: string, what: string, clip: Parameters<typeof pasteArea>[4], picked = { rows: 1, cols: 1 }) => pasteArea(tab, from(cell), picked, what, clip);
+
+describe('copying cells of a tab', () => {
+  const tab = typed({ A1: '100', A2: '=A1*(1+$B$1)', B1: '5%', B2: 'on\ntwo lines' });
+
+  it('gives their text, on one line each', () => {
+    expect(copyArea(tab, area('A1:B2'), text(tab)).text).toBe('100\t0.05\n\ton two lines');
+  });
+
+  it('moves the formulas along when they are pasted here', () => {
+    const clip = copyArea(tab, area('A2:A2'), () => '105');
+    expect(all(enterTab(tab, paste(tab, 'A3', '105', clip).entries))).toMatchObject({ A3: '=A2*(1+$B$1)' });
+    // Another program can put a new line behind it.
+    expect(all(enterTab(tab, paste(tab, 'C5', '105\r\n', clip).entries))).toMatchObject({ C5: '=C4*(1+$B$1)' });
+    // Once something else was copied, it is that.
+    expect(all(enterTab(tab, paste(tab, 'C5', '106', clip).entries))).toMatchObject({ C5: 106 });
+  });
+
+  it('leaves the formulas as they are when they were cut out', () => {
+    const clip = copyArea(tab, area('A2:A2'), () => '105', true);
+    expect(all(enterTab(tab, paste(tab, 'C5', '105', clip).entries))).toMatchObject({ C5: '=A1*(1+$B$1)' });
+  });
+
+  it('takes along what the cells look like', () => {
+    const [row, col] = [1, 1];
+    const like = enterTab(tab, [{ row, col, to: { v: 100 }, look: { fill: 'FFF7CC', bold: true } }]);
+    const next = enterTab(like, paste(like, 'D4', '100', copyArea(like, area('A1:A1'), text(like))).entries);
+    expect(next.looks[cellIn(next, 4, 4)!.s!]).toEqual({ fill: 'FFF7CC', bold: true });
+  });
+});
+
+describe('pasting text from elsewhere', () => {
+  it('reads it the way that it would be typed', () => {
+    const { entries, bad } = paste(EMPTY, 'B2', '$1,234.50\t5%\n=B2*2\tNote', null);
+    expect(bad).toBe(0);
+    expect(all(enterTab(EMPTY, entries))).toEqual({ B2: 1234.5, C2: 0.05, B3: '=B2*2', C3: 'Note' });
+  });
+
+  it('fills the selection when it fits a whole number of times', () => {
+    expect(paste(EMPTY, 'A1', '1\t2', null, { rows: 3, cols: 4 }).entries).toHaveLength(12);
+    expect(paste(EMPTY, 'A1', '1\t2', null, { rows: 1, cols: 3 }).entries).toHaveLength(2);
+  });
+
+  it('goes on past the end of the tab, and says how many formulas it couldn’t read', () => {
+    const { entries, bad } = pasteArea(EMPTY, { rows: [1, 2], cols: [1] }, { rows: 1, cols: 1 }, '1\t2\n3\t4\n5\t=NOPE(1)', null);
+    expect(entries.map((e) => cellName(e.row, e.col))).toEqual(['A1', 'B1', 'A2', 'B2', 'A3']);
+    expect(bad).toBe(1);
+  });
+
+  it('empties the cells that it has nothing for', () => {
+    expect(paste(EMPTY, 'A1', 'x\t\ty', null).entries.map((e) => e.to)).toEqual([{ v: 'x' }, null, { v: 'y' }]);
+    expect(paste(EMPTY, 'A1', '', null)).toEqual({ entries: [], bad: 0 });
+  });
+});
+
+describe('filling cells', () => {
+  it('repeats what is there, with the formulas moved', () => {
+    const tab = typed({ A1: '7', B1: '=A1*2' });
+    expect(all(enterTab(tab, fillArea(tab, area('A1:B1'), area('A2:B3'))))).toEqual({ A1: 7, B1: '=A1*2', A2: 7, B2: '=A2*2', A3: 7, B3: '=A3*2' });
+    expect(all(enterTab(tab, fillArea(tab, area('B1:B1'), area('C1:D1'))))).toMatchObject({ C1: '=B1*2', D1: '=C1*2' });
+  });
+
+  it('goes on with numbers that go up by the same step', () => {
+    const tab = typed({ C5: '2027', C6: '2028', D5: '1', D6: '1', E5: '1', E6: '2', E7: '4' });
+    expect(all(enterTab(tab, fillArea(tab, area('C5:D6'), area('C7:D8'))))).toMatchObject({ C7: 2029, C8: 2030, D7: 1, D8: 1 });
+    expect(all(enterTab(tab, fillArea(tab, area('C5:C6'), area('C3:C4'))))).toMatchObject({ C3: 2025, C4: 2026 });
+    // These have no step, so they are repeated.
+    expect(all(enterTab(tab, fillArea(tab, area('E5:E7'), area('E8:E10'))))).toMatchObject({ E8: 1, E9: 2, E10: 4 });
+    expect(all(enterTab(tab, fillArea(tab, area('E5:E7'), area('E2:E4'))))).toMatchObject({ E2: 1, E3: 2, E4: 4 });
+  });
+
+  it('passes over rows that are out of sight', () => {
+    const tab = typed({ A1: '=B1' });
+    expect(all(enterTab(tab, fillArea(tab, area('A1:A1'), { rows: [4, 5], cols: [1] })))).toEqual({ A1: '=B1', A4: '=B4', A5: '=B5' });
+  });
+});

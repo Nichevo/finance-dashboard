@@ -1,6 +1,6 @@
 /**
  * Reads the values and formulas out of an .xlsx file, as Google Sheets writes it (File > Download > Microsoft Excel),
- * and how the numbers in it are written. Colours, charts and the rest are ignored.
+ * and what the cells look like: how numbers are written, and the colours. Charts and the rest are ignored.
  */
 import { strFromU8, unzipSync, type Unzipped } from 'fflate';
 
@@ -13,6 +13,18 @@ export interface Cell {
   f?: string;
   /** The number of its style. */
   s?: number;
+}
+
+/** What the cells with the same style look like. Only what isn't usual is there. */
+export interface Look {
+  /** How numbers are written, such as "0.00%". */
+  format?: string;
+  /** The colours behind it and of the text, such as "FFF7CC". */
+  fill?: string;
+  ink?: string;
+  bold?: true;
+  italic?: true;
+  side?: 'left' | 'center' | 'right';
 }
 
 /** "AB" -> 28 */
@@ -35,11 +47,17 @@ export class Grid {
   /** How deep each column that folds away is under another one, and which columns are out of sight. */
   folds = new Map<number, number>();
   hidden = new Set<number>();
+  hiddenRows = new Set<number>();
+  /** How wide columns are, in pixels, and how many rows and columns stay in view. */
+  widths = new Map<number, number>();
+  frozen = { rows: 0, cols: 0 };
+  /** Empty cells with a colour behind them, with the number of their style. */
+  filled: [row: number, col: number, s: number][] = [];
   lastRow = 0;
   lastCol = 0;
 
-  /** `formats` has how numbers are written, by the number of the style. */
-  constructor(private formats: string[] = []) {}
+  /** `looks` has what a cell looks like, by the number of its style. */
+  constructor(readonly looks: Look[] = []) {}
 
   set(row: number, col: number, cell: Cell) {
     let r = this.rows.get(row);
@@ -74,7 +92,7 @@ export class Grid {
 
   /** Such as "0.00%". */
   format(row: number, col: number): string {
-    return this.formats[this.get(row, col)?.s ?? 0] ?? 'General';
+    return this.looks[this.get(row, col)?.s ?? 0]?.format ?? 'General';
   }
 
   *cells(): Generator<[number, number, Cell]> {
@@ -94,15 +112,20 @@ const attr = (tag: string, name: string) => {
 /** All the <t> pieces of a text, without the reading aids some languages add. */
 const joinText = (xml: string) => [...xml.replace(/<rPh[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => unescape(m[1])).join('');
 
-/** Moves the relative parts of a formula, as filling it down or across does. */
+/**
+ * Moves the relative parts of a formula, as filling it down or across does. What is moved off the sheet becomes #REF!,
+ * the way that Google does it.
+ */
 export function shiftFormula(f: string, down: number, across: number): string {
   if (!down && !across) return f;
-  // Leaves quoted text and tab names in quotes alone.
-  return f.replace(/"[^"]*"|'[^']*'|(\$?)\b([A-Z]{1,3})(\$?)(\d+)\b(?!\()/g, (all, a: string, col: string, b: string, row: string) => {
-    if (!col) return all;
-    const c = a ? col : colLetters(colNumber(col) + across);
-    const r = b ? row : String(Number(row) + down);
-    return `${a}${c}${b}${r}`;
+  const column = (fixed: string, letters: string) => (fixed ? letters : colLetters(colNumber(letters) + across));
+  const line = (fixed: string, row: string) => (fixed ? row : Number(row) + down > 0 ? String(Number(row) + down) : '');
+  // Leaves quoted text and the names of tabs alone.
+  return f.replace(/"[^"]*"|'[^']*'|(\$?)\b([A-Z]{1,3})(\$?)(\d+)\b(?![(!])|(\$?)\b(?:([A-Z]{1,3}):(\$?)([A-Z]{1,3})|(\d+):(\$?)(\d+))\b(?![(!\d])/g, (all, a: string, col: string, b: string, row: string, c: string, from: string, d: string, to: string, top: string, e: string, bottom: string) => {
+    if (col) return column(a, col) && line(b, row) ? `${a}${column(a, col)}${b}${line(b, row)}` : '#REF!';
+    if (from) return column(c, from) && column(d, to) ? `${c}${column(c, from)}:${d}${column(d, to)}` : '#REF!';
+    if (top) return line(c, top) && line(e, bottom) ? `${c}${line(c, top)}:${e}${line(e, bottom)}` : '#REF!';
+    return all;
   });
 }
 
@@ -112,36 +135,60 @@ const USUAL_FORMATS: Record<string, string> = {
   14: 'd/mm/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: 'd/mm/yyyy h:mm',
 };
 
-/** How each style writes its numbers. */
-function readFormats(xml: string): string[] {
+/** "FF9FC5E8" -> "9FC5E8". Colours that go by a theme are left as usual. */
+const colourIn = (xml: string | undefined) => xml?.match(/rgb="[0-9A-F]{2}([0-9A-F]{6})"/i)?.[1].toUpperCase();
+
+/** What each style looks like. */
+function readLooks(xml: string): Look[] {
   const own = new Map<string, string>();
   for (const m of xml.matchAll(/<numFmt\s([^>]*?)\/?>/g)) own.set(attr(m[1], 'numFmtId') ?? '', attr(m[1], 'formatCode') ?? '');
+  const list = (name: string, one: string) => [...(xml.match(new RegExp(`<${name}[ >][\\s\\S]*?</${name}>`))?.[0] ?? '').matchAll(new RegExp(`<${one}(?:\\s[^>]*?)?(?:/>|>([\\s\\S]*?)</${one}>)`, 'g'))].map((m) => m[1] ?? '');
+  const fonts = list('fonts', 'font').map((f): Look => {
+    const ink = colourIn(f.match(/<color\s[^>]*>/)?.[0]);
+    return { ...(ink && ink !== '000000' ? { ink } : {}), ...(/<b(?:\s*\/>|\s+val="1")/.test(f) ? { bold: true } : {}), ...(/<i(?:\s*\/>|\s+val="1")/.test(f) ? { italic: true } : {}) };
+  });
+  const fills = list('fills', 'fill').map((f) => (/patternType="solid"/.test(f) ? colourIn(f.match(/<fgColor\s[^>]*>/)?.[0]) : undefined));
   const cells = xml.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? '';
-  return [...cells.matchAll(/<xf\s([^>]*?)\/?>/g)].map((m) => {
+  return [...cells.matchAll(/<xf\s([^>]*?)(?:\/>|>([\s\S]*?)<\/xf>)/g)].map((m) => {
     const id = attr(m[1], 'numFmtId') ?? '0';
-    return own.get(id) ?? USUAL_FORMATS[id] ?? 'General';
+    const format = own.get(id) ?? USUAL_FORMATS[id];
+    const fill = fills[Number(attr(m[1], 'fillId') ?? 0)];
+    const side = m[2]?.match(/horizontal="(left|center|right)"/)?.[1] as Look['side'];
+    return { ...(format ? { format } : {}), ...(fill && fill !== 'FFFFFF' ? { fill } : {}), ...fonts[Number(attr(m[1], 'fontId') ?? 0)], ...(side ? { side } : {}) };
   });
 }
 
-function readSheet(xml: string, strings: string[], formats: string[]): Grid {
-  const grid = new Grid(formats);
+/** Google writes a column of 100 pixels as 12.63. */
+const pixels = (width: number) => Math.round((width - 0.13) * 8);
+
+function readSheet(xml: string, strings: string[], looks: Look[]): Grid {
+  const grid = new Grid(looks);
+  const pane = xml.match(/<pane\s([^>]*?)\/?>/)?.[1];
+  if (pane && attr(pane, 'state') === 'frozen') grid.frozen = { rows: Number(attr(pane, 'ySplit') ?? 0), cols: Number(attr(pane, 'xSplit') ?? 0) };
+  for (const m of xml.matchAll(/<row\s([^>]*?)\/?>/g)) if (attr(m[1], 'hidden') === '1') grid.hiddenRows.add(Number(attr(m[1], 'r')));
   for (const m of xml.match(/<cols>([\s\S]*?)<\/cols>/)?.[1].matchAll(/<col\s([^>]*?)\/?>/g) ?? []) {
-    const [level, isHidden] = [Number(attr(m[1], 'outlineLevel') ?? 0), attr(m[1], 'hidden') === '1'];
-    for (let c = Number(attr(m[1], 'min')); (level || isHidden) && c <= Number(attr(m[1], 'max')); c++) {
+    const [level, isHidden, width] = [Number(attr(m[1], 'outlineLevel') ?? 0), attr(m[1], 'hidden') === '1', Number(attr(m[1], 'width') ?? 0)];
+    // The last one can go on for thousands of columns that have nothing in them.
+    for (let c = Number(attr(m[1], 'min')); c <= Math.min(Number(attr(m[1], 'max')), 1000); c++) {
       if (level) grid.folds.set(c, level);
       if (isHidden) grid.hidden.add(c);
+      if (width) grid.widths.set(c, pixels(width));
     }
   }
   const shared = new Map<string, { f: string; row: number; col: number }>();
   for (const m of xml.matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const body = m[2];
-    if (!body) continue;
+    const style = Number(attr(m[1], 's') ?? 0);
+    if (!body && !looks[style]?.fill) continue;
     const ref = attr(m[1], 'r')?.match(/^([A-Z]+)(\d+)$/);
     if (!ref) continue;
     const row = Number(ref[2]);
     const col = colNumber(ref[1]);
+    if (!body) {
+      grid.filled.push([row, col, style]);
+      continue;
+    }
     const type = attr(m[1], 't');
-    const style = Number(attr(m[1], 's') ?? 0);
     const cell: Cell = style ? { s: style } : {};
     const raw = body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)?.[1];
     if (type === 'inlineStr') cell.v = joinText(body);
@@ -161,6 +208,7 @@ function readSheet(xml: string, strings: string[], formats: string[]): Grid {
       if (text) cell.f = text;
     }
     if (cell.v !== undefined || cell.f) grid.set(row, col, cell);
+    else if (looks[style]?.fill) grid.filled.push([row, col, style]);
   }
   return grid;
 }
@@ -194,7 +242,7 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
     if (name && path) sheets.set(name, path);
   }
   let strings: string[] | undefined;
-  const formats = files['xl/styles.xml'] ? readFormats(strFromU8(files['xl/styles.xml'])) : [];
+  const looks = files['xl/styles.xml'] ? readLooks(strFromU8(files['xl/styles.xml'])) : [];
   const done = new Map<string, Grid>();
   return {
     names: [...sheets.keys()],
@@ -204,7 +252,7 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
       const file = files[sheets.get(name) ?? ''];
       if (!file) return null;
       strings ??= files['xl/sharedStrings.xml'] ? [...strFromU8(files['xl/sharedStrings.xml']).matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => joinText(m[1] ?? '')) : [];
-      const grid = readSheet(strFromU8(file), strings, formats);
+      const grid = readSheet(strFromU8(file), strings, looks);
       done.set(name, grid);
       return grid;
     },

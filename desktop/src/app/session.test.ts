@@ -12,6 +12,8 @@ import { tick, typeTicks, typeChanges } from '../model/planTypes';
 import { addYear } from '../model/planYears';
 import { placeShares } from '../model/sharesTab';
 import { madeFrom } from '../model/spreadsheet';
+import { enterCells } from '../model/tabEdit';
+import { cellIn } from '../model/tabs';
 import { openWorkbook } from '../model/xlsx';
 import { fakePrices } from '../sample/shares';
 import { fakeRows } from '../sample/world';
@@ -191,6 +193,24 @@ describe('the planning table', () => {
     expect(s.get().book).toMatchObject({ plan, changed });
     expect(s.get().check).toMatchObject({ added: 0, changed: [], gone: 0, clashes: [] });
     expect(s.get().check!.comparison.months.every((m) => !m.differences.length)).toBe(true);
+  });
+
+  it('compares the other tabs with a fresh copy, and keeps what was typed into them', async () => {
+    const { pc, s } = await begun();
+    const [sheet] = await pc.downloads();
+    expect(s.get().check!.tabs).toMatchObject({ kept: 1, differences: [] });
+    expect(s.get().check!.tabs.checked).toBeGreaterThan(400);
+    const cell = (row: number, col: number) => cellIn(s.get().book.tabs.find((t) => t.name === 'Stop early'), row, col);
+    s.plan((b) => enterCells(b, 'Stop early', [{ row: 8, col: 2, to: { v: 55 } }, { row: 1, col: 9, to: { f: 'B8*2' } }]), 'typing');
+    await s.loadSheet(sheet);
+    expect([cell(8, 2)!.v, cell(1, 9)!.f]).toEqual([55, 'B8*2']);
+    // The copy is compared as it is, without what was typed here.
+    expect(s.get().check).toMatchObject({ tabClashes: [], tabs: { differences: [] } });
+    // As if the sheet had 58 when this was typed, and has something else now.
+    s.plan((b) => ({ ...b, tabs: b.tabs.map((t) => (t.changed ? { ...t, changed: { ...t.changed, B8: { v: 58 } } } : t)) }), 'typing');
+    await s.loadSheet(sheet);
+    expect(s.get().check!.tabClashes).toEqual([{ tab: 'Stop early', cell: 'B8', mine: { v: 55 }, google: { v: 60 } }]);
+    expect(cell(8, 2)!.v).toBe(60);
   });
 
   it('adds a year, hides a column and changes the expense types, each as one step', async () => {

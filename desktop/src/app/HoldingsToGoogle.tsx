@@ -1,6 +1,6 @@
 import type { HoldingsPaste } from '../model/holdingsToGoogle';
 import { list } from './format';
-import { NotThereYet, PasteTable, span, ToEmpty, UntilThere } from './Paste';
+import { NotThereYet, PasteTable, planBlocks, span, ToEmpty, UntilThere } from './Paste';
 import type { Session } from './session';
 
 /** What was changed in the holdings table and isn't in the sheet yet, in blocks to copy and paste. */
@@ -10,7 +10,7 @@ export function HoldingChanges({ paste, session }: { paste: HoldingsPaste; sessi
   return (
     <section className="card plan-changes">
       {cells > 0 && <NotThereYet cells={cells} screen="Holdings" />}
-      <PasteTable tab={tab} blocks={blocks} session={session} />
+      <PasteTable blocks={planBlocks(tab, blocks)} session={session} />
       <ToEmpty cells={empty} />
       {noRow.length > 0 && <p>Your sheet has no row for {list(noRow.map((m) => span(m)))}, so what you typed there only stays here until it has one.</p>}
       {noColumn.length > 0 && <p>Your sheet has no column for {list(noColumn)}, so what you typed there only stays here.</p>}

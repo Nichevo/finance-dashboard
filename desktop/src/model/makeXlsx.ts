@@ -3,7 +3,7 @@
  * formulas with their results, and just enough style to read them by.
  */
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { colLetters } from './xlsx';
+import { colLetters, type Look as SheetLook } from './xlsx';
 
 /** What each kind of cell looks like: its number format, and its font. */
 const LOOKS = {
@@ -28,19 +28,26 @@ const LOOKS = {
 } as const;
 export type Look = keyof typeof LOOKS;
 
+const CALIBRI = '<name val="Calibri"/><family val="2"/>';
 const FONTS = {
-  plain: '<sz val="11"/>',
-  bold: '<b/><sz val="11"/>',
-  white: '<b/><sz val="11"/><color rgb="FFFFFFFF"/>',
-  blue: '<sz val="11"/><color rgb="FF0000FF"/>',
+  plain: `<sz val="11"/>${CALIBRI}`,
+  bold: `<b/><sz val="11"/>${CALIBRI}`,
+  white: `<b/><sz val="11"/><color rgb="FFFFFFFF"/>${CALIBRI}`,
+  blue: `<sz val="11"/><color rgb="FF0000FF"/>${CALIBRI}`,
 };
+/** The font that sheets of Google have. */
+const fontLike = ({ bold, italic, ink }: SheetLook) => `${bold ? '<b/>' : ''}${italic ? '<i/>' : ''}<sz val="10"/>${ink ? `<color rgb="FF${ink}"/>` : ''}<name val="Arial"/><family val="2"/>`;
 
 export interface OutCell {
   /** The value, or the formula's result, so that there is something to see before anything is worked out again. */
-  v?: string | number;
+  v?: string | number | boolean;
+  /** Why the formula has no result, such as "#DIV/0!". */
+  fault?: string;
   /** A formula, without its "=". */
   f?: string;
   look?: Look;
+  /** What it looks like in the sheet that it comes from. Then the other looks don't count. */
+  like?: SheetLook;
   /** A number format to use instead of the usual one for that. */
   format?: string;
   /** The colour behind it, such as "E6F2F6". */
@@ -61,6 +68,8 @@ export interface OutTab {
   freeze?: { rows: number; columns: number; start?: number };
   /** Filter buttons on the first row. */
   filter?: boolean;
+  /** The numbers of the rows that are out of sight. */
+  hiddenRows?: number[];
 }
 
 /** Who made the file and from what, kept in the file's own details. Another program that saves it puts its own name there. */
@@ -85,6 +94,7 @@ class Styles {
   private readonly fills = new Map([['none', 0], ['gray125', 1]]);
   private readonly styles = new Map([['0,0,0,', 0]]);
   /** The first number that a file can use for a format of its own is 164. */
+  private readonly fonts = Object.values(FONTS);
   private readonly formats = ['d mmm yyyy', 'mmm yyyy', '#,##0;\\-#,##0;', '0.0%', '0.0000'];
 
   private formatOf(format: string): number {
@@ -92,12 +102,17 @@ class Styles {
     return 164 + this.formats.indexOf(format);
   }
 
-  of({ look = 'plain', format: own, fill }: OutCell): number {
+  of({ look = 'plain', format: own, fill, like }: OutCell): number {
+    if (like) return this.numberOf(like.format ? this.formatOf(like.format) : 0, fontLike(like), like.fill, like.side);
     const [usual, font] = LOOKS[look];
-    const format = own ? this.formatOf(own) : usual;
-    if (fill && !this.fills.has(fill)) this.fills.set(fill, this.fills.size);
     // Names can take more than one line.
-    const style = `${format},${Object.keys(FONTS).indexOf(font)},${fill ? this.fills.get(fill) : 0},${look === 'head' ? 'wrap' : ''}`;
+    return this.numberOf(own ? this.formatOf(own) : usual, FONTS[font], fill, look === 'head' ? 'wrap' : '');
+  }
+
+  private numberOf(format: number, font: string, fill?: string, place = ''): number {
+    if (fill && !this.fills.has(fill)) this.fills.set(fill, this.fills.size);
+    if (!this.fonts.includes(font)) this.fonts.push(font);
+    const style = `${format},${this.fonts.indexOf(font)},${fill ? this.fills.get(fill) : 0},${place}`;
     if (!this.styles.has(style)) this.styles.set(style, this.styles.size);
     return this.styles.get(style)!;
   }
@@ -106,14 +121,14 @@ class Styles {
     const list = (name: string, items: string[]) => `<${name} count="${items.length}">${items.join('')}</${name}>`;
     const fill = (f: string) => `<fill>${/^[\dA-F]{6}$/.test(f) ? `<patternFill patternType="solid"><fgColor rgb="FF${f}"/><bgColor indexed="64"/></patternFill>` : `<patternFill patternType="${f}"/>`}</fill>`;
     const style = (s: string) => {
-      const [format, font, back, wrap] = s.split(',');
+      const [format, font, back, place] = s.split(',');
       const start = `<xf numFmtId="${format}" fontId="${font}" fillId="${back}" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"`;
-      return wrap ? `${start} applyAlignment="1"><alignment vertical="bottom" wrapText="1"/></xf>` : `${start}/>`;
+      return place ? `${start} applyAlignment="1"><alignment ${place === 'wrap' ? 'vertical="bottom" wrapText="1"' : `horizontal="${place}"`}/></xf>` : `${start}/>`;
     };
     return (
       `<styleSheet xmlns="${MAIN}">` +
       list('numFmts', this.formats.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${esc(f)}"/>`)) +
-      list('fonts', Object.values(FONTS).map((f) => `<font>${f}<name val="Calibri"/><family val="2"/></font>`)) +
+      list('fonts', this.fonts.map((f) => `<font>${f}</font>`)) +
       list('fills', [...this.fills.keys()].map(fill)) +
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
@@ -148,29 +163,31 @@ export function makeXlsx(tabs: OutTab[], maker?: Maker): Uint8Array {
     const n = styles.of(c);
     const style = n ? ` s="${n}"` : '';
     const f = c.f ? `<f>${esc(c.f)}</f>` : '';
+    if (c.fault) return `<c r="${ref}"${style} t="e">${f}<v>${esc(c.fault)}</v></c>`;
     if (typeof c.v === 'number') return `<c r="${ref}"${style}>${f}<v>${c.v}</v></c>`;
+    if (typeof c.v === 'boolean') return `<c r="${ref}"${style} t="b">${f}<v>${Number(c.v)}</v></c>`;
     if (f) return `<c r="${ref}"${style} t="str">${f}<v>${esc(c.v ?? '')}</v></c>`;
     if (c.v) return `<c r="${ref}"${style} t="s"><v>${shared(c.v)}</v></c>`;
-    return c.fill ? `<c r="${ref}"${style}/>` : '';
+    return c.fill || c.like?.fill ? `<c r="${ref}"${style}/>` : '';
   };
   const files: Zippable = {};
   const put = (path: string, xml: string) => (files[path] = strToU8(HEADER + xml));
   tabs.forEach((tab, t) => {
     const letters: string[] = [];
     const rows: string[] = [];
+    const out = new Set(tab.hiddenRows);
     for (let r = 0; r < tab.rows.length; r++) {
-      const row = tab.rows[r];
-      if (!row) continue;
+      const row = tab.rows[r] ?? [];
       let cells = '';
       for (let c = 0; c < row.length; c++) {
         const one = row[c];
         if (one) cells += cell(one, `${(letters[c] ??= colLetters(c + 1))}${r + 1}`);
       }
-      if (cells) rows.push(`<row r="${r + 1}">${cells}</row>`);
+      if (cells || out.has(r + 1)) rows.push(`<row r="${r + 1}"${out.has(r + 1) ? ' hidden="1"' : ''}>${cells}</row>`);
     }
     const { widths = [], folds = [], hidden = [] } = tab;
     const cols = Array.from({ length: Math.max(widths.length, folds.length) }, (_, i) => {
-      const fold = `${folds[i] ? ` outlineLevel="${folds[i]}"` : ''}${hidden[i] ? ' hidden="1"' : ''}${hidden[i + 1] && !hidden[i] ? ' collapsed="1"' : ''}`;
+      const fold = `${folds[i] ? ` outlineLevel="${folds[i]}"` : ''}${hidden[i] ? ' hidden="1"' : ''}${folds[i + 1] && hidden[i + 1] && !hidden[i] ? ' collapsed="1"' : ''}`;
       return `<col min="${i + 1}" max="${i + 1}" width="${widths[i] ?? 10}" customWidth="1"${fold}/>`;
     }).join('');
     const filter = tab.filter ? `<autoFilter ref="A1:${colLetters(tab.rows[0].length)}${tab.rows.length}"/>` : '';

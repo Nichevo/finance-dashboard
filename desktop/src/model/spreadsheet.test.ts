@@ -78,7 +78,7 @@ function check(file: Workbook): number {
 
 describe('the spreadsheet copy', () => {
   it('has tabs for the planning table, the years, what is behind the figures, the holdings and the rows', () => {
-    expect(wb.names).toEqual(['Planning', 'Years', 'Breakdowns', 'Holdings', 'Returns', 'Bank rows', 'About this copy']);
+    expect(wb.names).toEqual(['Planning', 'Years', 'Breakdowns', 'Holdings', 'Returns', 'Bank rows', 'Notes', 'About this copy']);
     expect(wb.sheet('About this copy')!.text(1, 1)).toBe('A copy of everything in your Finance Tool, made on 1 December 2026.');
   });
 

@@ -12,6 +12,8 @@ import { COLUMNS, KINDS, type Kind } from './statements';
 import { catKey, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
 import { makeTxn, rowMonth, type Double, type Role, type SheetBlock, type Txn } from './book';
+import { bankTables, isPlanned, planPlaces } from './ownCells';
+import { readBehind, readTab, type Tab } from './tabs';
 import { colNumber, type Grid, type Workbook } from './xlsx';
 
 export interface GoogleCopy {
@@ -23,7 +25,13 @@ export interface GoogleCopy {
   memoRules: { memo: string; category: string }[];
   rates: WiseRates;
   planning: PlanTab;
+  /** The other tabs, and what this one and the planning tab have besides what the tool has figures for. */
+  tabs: Tab[];
+  behind: Tab[];
 }
+
+/** What is read before the other tabs. */
+type Banks = Omit<GoogleCopy, 'planning' | 'tabs' | 'behind'>;
 
 /** Columns whose cells are dates in the sheet and text in the statement files. */
 const DATE_COLUMNS: Record<Kind, number[]> = { card: [0, 1], account: [0], wise: [1, 2] };
@@ -122,11 +130,23 @@ export function readGoogleCopy(wb: Workbook, today: string): GoogleCopy {
   const found = findBankTab(wb);
   if (!found) throw new Error('No bank tables were found in this file. The tool looks for a tab with the banks’ own column names in its header row.');
   const { tab, grid, blocks } = found;
-  const out: Omit<GoogleCopy, 'planning'> = { tab, blocks: {}, rows: [], doubles: [], memoRules: [], rates: emptyRates() };
+  const out: Banks = { tab, blocks: {}, rows: [], doubles: [], memoRules: [], rates: emptyRates() };
   for (const b of blocks) readBlock(grid, b, out);
   const kindOf = (col: number) => KINDS.find((k) => out.blocks[k] && col >= out.blocks[k].first && col < out.blocks[k].first + out.blocks[k].roles.length);
   const used = new Set(out.rows.map((r) => `${catKey(r.category ?? '')}|${rowMonth(r)}`));
-  return { ...out, planning: readPlanTab(wb, tab, kindOf, (key, month) => used.has(`${key}|${month}`), today) };
+  const planning = readPlanTab(wb, tab, kindOf, (key, month) => used.has(`${key}|${month}`), today);
+  const { place } = planning;
+  const places = planPlaces(place);
+  const isBank = bankTables(out.blocks, out.rows);
+  return {
+    ...out,
+    planning,
+    tabs: wb.names.filter((n) => n !== tab && n !== place?.tab).flatMap((n) => {
+      const other = wb.sheet(n);
+      return other ? [readTab(n, other, tab)] : [];
+    }),
+    behind: [...(place ? [readBehind(place.tab, wb.sheet(place.tab)!, (r, c) => isPlanned(places, r, c), tab)] : []), readBehind(tab, grid, isBank, tab)],
+  };
 }
 
 /** The first row from here down with anything in these columns, or 0. */
@@ -137,7 +157,7 @@ function nextFilled(grid: Grid, from: number, first: number, last: number): numb
   return 0;
 }
 
-function readBlock(grid: Grid, b: FoundBlock, out: Omit<GoogleCopy, 'planning'>) {
+function readBlock(grid: Grid, b: FoundBlock, out: Banks) {
   const { kind, file, first, last, lastRow, headerRow } = b;
   const width = COLUMNS[kind].length;
   const roles: Role[] = [];

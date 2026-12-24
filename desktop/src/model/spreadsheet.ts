@@ -9,6 +9,7 @@ import { addMonths, dateLabel, toSerial } from './dates';
 import { breakdownsTab, detailColumns } from './detailsCopy';
 import { formulaFor } from './entry';
 import { figuresOf, type Figures } from './figures';
+import { worthsOf } from './holdings';
 import { HOLDINGS, holdingTabs, RETURNS } from './holdingsCopy';
 import { makeXlsx, type OutCell, type OutTab } from './makeXlsx';
 import { monthsFor, type Measure } from './measures';
@@ -18,10 +19,13 @@ import { blocksOf, cellAt, colourOf, lastTwelve, nextTwelve, sumAt, yearsOf, typ
 import type { Prices } from './prices';
 import { SHARES, sharesTab } from './sharesCopy';
 import { COLUMNS, TABLE_NAMES } from './statements';
+import { sheetTime } from './tabCalc';
+import { tabsCopy, type TabsCopy } from './tabsCopy';
 import { catKey } from './text';
 import { besides } from './totals';
 
 const PROGRAM = 'Finance Tool';
+const ABOUT = 'About this copy';
 /** What the category column says for a row that still needs one. Rows that don't count have nothing there. */
 const UNDECIDED = 'To decide';
 
@@ -156,7 +160,7 @@ function yearsTab(book: Book, figures: Figures, columns: Column[]): OutTab {
   return { name: 'Years', ...layout(columns, TOP), rows };
 }
 
-function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean, hasShares: boolean): OutTab {
+function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean, hasShares: boolean, others: TabsCopy): OutTab {
   const steps = [
     `Type or paste new rows at the bottom of ${ROWS}, and copy the Month formula down.`,
     `When a month is over, copy its row in ${PLANNING} from the month above it, except for the date. Then the bank rows count instead of the forecasts.`,
@@ -179,13 +183,19 @@ function aboutTab(now: string, hasDetails: boolean, hasHoldings: boolean, hasSha
     ...(hasShares ? [`${SHARES} has how many shares you have, and what they are worth with the last prices.`] : []),
     'Columns that are hidden in the tool are folded away here. Click a + above the letters of the columns to see them.',
     `${ROWS} has every row from your statements. A row without a category isn’t counted, and “${UNDECIDED}” still needs one.`,
+    ...(others.tabs.length
+      ? [
+          `The tabs after that are the other tabs of your Google sheet, with their formulas.${others.plan ? ` These look for the figures of ${PLANNING} where Google has them, so ${others.plan} has them there. It takes them from the tabs of this copy.` : ''}`,
+          `What only Google can work out, such as live prices, stays as it was.${others.noRows ? ` So do the ${others.noRows.toLocaleString('en-NZ')} formulas that look at the bank tab of your Google sheet.` : ''}`,
+        ]
+      : []),
     '',
     'To carry on without the tool:',
     ...steps.map((s, i) => `${i + 1}. ${s}`),
     '',
     'If you change this file, the tool leaves it alone and makes its next copy under another name.',
   ];
-  return { name: 'About this copy', widths: [120], rows: lines.map((v, i) => [{ v, look: i ? 'plain' : 'head' }]) };
+  return { name: ABOUT, widths: [120], rows: lines.map((v, i) => [{ v, look: i ? 'plain' : 'head' }]) };
 }
 
 /** The whole book as an .xlsx file. `from` says which version of the master file it was made from. */
@@ -208,16 +218,16 @@ export function spreadsheetOf(book: Book, from: string, now: string, prices: Pri
       return isText(k, m) && !isText(key, month) ? undefined : (at(k, m) ?? holdings.cellOf(k, m))?.replace(`${tab}!`, '');
     })?.replace(/^=/, '');
   const shares = sharesTab(book, prices);
-  const tabs = [
+  const mine = [
     planningTab(book, figures, columns, formulaOf),
     yearsTab(book, figures, columns),
     ...(details.length ? [breakdownsTab(book, figures, details, formulaOf, at)] : []),
     ...holdings.tabs,
     ...(shares ? [shares] : []),
     rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c),
-    aboutTab(now, details.length > 0, holdings.tabs.length > 0, !!shares),
   ];
-  return makeXlsx(tabs, { program: PROGRAM, from });
+  const others = tabsCopy(book, sheetTime(new Date(now)), figures, worthsOf(book, figures), (key, month) => at(key, month) ?? holdings.cellOf(key, month), [...mine.map((t) => t.name), ABOUT]);
+  return makeXlsx([...mine, ...others.tabs, aboutTab(now, details.length > 0, holdings.tabs.length > 0, !!shares, others)], { program: PROGRAM, from });
 }
 
 /** Which version of the master file this copy was made from. Null when something other than the tool saved it last. */

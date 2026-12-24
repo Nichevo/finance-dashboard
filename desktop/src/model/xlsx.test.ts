@@ -24,6 +24,15 @@ describe('filled-down formulas', () => {
     expect(shiftFormula('SUM($A$1:B2)*C$3+$D4', 2, 1)).toBe('SUM($A$1:C4)*D$3+$D6');
     expect(shiftFormula('IF(A1="B2",\'Tab C3\'!A1,LOG10(A1))', 1, 0)).toBe('IF(A2="B2",\'Tab C3\'!A2,LOG10(A2))');
   });
+
+  it('moves whole columns and rows as well', () => {
+    expect(shiftFormula('SUM(A:A)+SUM($B:C)+SUM(3:$4)', 1, 1)).toBe('SUM(B:B)+SUM($B:D)+SUM(4:$4)');
+  });
+
+  it('says so when that is off the sheet', () => {
+    expect(shiftFormula('A1+B2+$A2', -1, 0)).toBe('#REF!+B1+$A1');
+    expect(shiftFormula('SUM(A:B)*C$1', 0, -1)).toBe('SUM(#REF!)*B$1');
+  });
 });
 
 describe('reading a workbook', () => {

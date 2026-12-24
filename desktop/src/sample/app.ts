@@ -1,6 +1,7 @@
 /** What the finance app reads: the made-up sheet with the tab that tells the app where everything is, and a second workbook. */
 import { makeXlsx } from '../model/makeXlsx';
 import { googleCopy, makeTab, PLAN_COLUMNS, type FakeFile, type FakeSheetOptions } from './files';
+import { whatIfs } from './whatIfs';
 import type { FakeRow } from './world';
 
 const HEAD = ['Type', 'Key', 'Label', 'Tab', 'Header', 'Occurrence', 'Parent', 'Group', 'Formula', 'Value', 'Notes'];
@@ -49,7 +50,7 @@ export function appSheet(rows: FakeRow[], options: FakeSheetOptions = {}): FakeF
     ['Age', 'Savings', 'Growth'].forEach((v, c) => put(1, c + 1, v));
     for (let n = 0; n < 12; n++) [[50 + n], [52000 * 1.05 ** n, undefined, '"$"#,##0'], [0.05, undefined, '0.0%']].forEach(([v, f, format], c) => put(n + 2, c + 1, v as number, f as undefined, format as string));
   });
-  return { ...googleCopy(rows, { ...options, tabs: [config, later] }), name: 'Sample finances.xlsx' };
+  return { ...googleCopy(rows, { ...options, tabs: (plan) => [config, later, ...whatIfs(plan)] }), name: 'Sample finances.xlsx' };
 }
 
 /** The second workbook. It has no tab with fees, although the app asks for one. */

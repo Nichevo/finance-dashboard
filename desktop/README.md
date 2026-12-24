@@ -5,7 +5,8 @@ your bank and Wise, adds only the rows that are new, suggests a category for eac
 every category by month. The planning table has those totals and the forecasts after them in one place, to
 type into like a sheet. The breakdowns table has what is behind those figures, such as the readings and prices of
 a power bill. The holdings table has what you own and owe, and says what it returned. Shares and exchange rates get their
-values from prices.
+values from prices. The other tabs of the sheet, such as plans for later and what-ifs, are here as well, and the tool works
+out their formulas itself.
 
 Google Sheets is still the master. The tool copies new rows, changed forecasts and new values in the sheet's own
 order for you to paste, then compares every figure with a fresh copy of the sheet.
@@ -17,7 +18,7 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
 | Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copy, and the app data below. The same number of days is kept. |
-| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
+| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, what you own and owe with its returns, and the other tabs of the sheet with their formulas. It is made again when you leave or close the tool after a change. |
 | Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
 | App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
@@ -106,6 +107,22 @@ online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`
 
 Without that program, everything works as before, and you type the values yourself.
 
+## The other tabs
+
+Every other tab of the Google sheet looks here the way that it does there, with the same columns, rows, colours and widths,
+and its first rows and columns stay in view. Its formulas are the sheet's own. They look at the figures of this tool, so a
+forecast that you change in the planning table goes on into them straight away.
+
+- Click a cell and type a number, a percentage, a date, words or a formula. While you type a formula, click a cell to put its
+  name in, or drag over more of them. To look at another tab, type its name as in the sheet: `='Stop early'!B4`.
+- Copy, paste, cut, fill down (Ctrl+D), fill to the right (Ctrl+R), the small square and undo work as in a sheet, and
+  formulas move along to where they go. Two numbers or more that go up by the same step go on that way.
+- An orange corner is a change that isn't in Google yet. The Google screen has those to copy, and the line above the table
+  says what Google still has.
+- What only Google can fetch, such as `GOOGLEFINANCE`, is purple and keeps the figure of the last copy. A formula that looks
+  at a part of the bank tab that the tool doesn't have does so too.
+- Rows, columns and tabs are added in the Google sheet for now. A fresh copy brings them along.
+
 ## The copy for the app
 
 The finance app in this repository can show the figures of this tool instead of the Google sheet's. Under **Files and
@@ -114,8 +131,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 
 - What the app shows is in the sheet's `AppConfig` tab (see `docs/appconfig.md`), so the tool goes by that too. It reads it
   whenever a copy of the sheet is loaded. The other workbooks that the app reads are recognised by their tabs.
-- Bank rows, the planning table with its years and budgets, breakdowns and holdings come from the tool. Everything else is as
-  it was in the last copy of the workbook that has it. So is a figure in another tab that the sheet works out from the plan.
+- Bank rows, the planning table with its years and budgets, breakdowns, holdings and the other tabs of the sheet come from the
+  tool. What is in another workbook is as it was in the last copy of that.
 - The file is `FINLOCK1`, 4 bytes that tell which key, 12 random bytes, and the rest: JSON, gzipped, under AES-256-GCM.
   `src/data/locked.ts` and `src/data/toolCopy.ts`, in the app's own part of the repository, are what both of them use.
 
@@ -137,12 +154,16 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`,
     `detailsTab.ts`, `holdingsTab.ts`), the way there and back (`googleSync.ts`, `planToGoogle.ts`, `holdingsToGoogle.ts`) and
     comparing (`compare.ts`)
+  - the other tabs: reading a formula (`sheetFormula.ts`), what values do (`sheetValues.ts`), the functions
+    (`sheetFunctions.ts`), working out cells that look at each other (`sheetCalc.ts`), the tabs themselves (`tabs.ts`) with the
+    tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), and
+    how the master file has them (`tabFile.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
-  - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `copyParts.ts`,
-    `makeXlsx.ts`)
+  - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
+    `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
-  nothing about money. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.
@@ -161,6 +182,11 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   can't follow, such as from another tab, keeps the number that the sheet had.
 - What is typed into the planning table stays until a fresh copy of the sheet has it. When the same cell was
   changed in the sheet as well, the sheet's version stays, and the tool says so.
+- The same goes for the cells of the other tabs. What a formula there comes to is compared with every fresh copy.
+- A formula in another tab gives what Google gives, down to its habits: an empty cell is 0 in a sum, texts are the same
+  whatever their capitals, and `-2^2` is 4.
+- In the spreadsheet copy, the other tabs look for the plan's figures where Google has them. A tab of its own has them there,
+  taken from the copy's planning table, so a change in that comes through.
 - How the plan is arranged here stays too. A fresh copy of the sheet doesn't undo a new category, another
   name or another group, and what goes to the sheet has the names that it uses.
 - However a plan is rearranged, what is left over never changes, and no total counts anything twice. Totals

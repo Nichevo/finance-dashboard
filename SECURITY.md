@@ -21,11 +21,11 @@ anyone. **It holds code and made-up sample data only.**
 | Custom domain, Access policy | Cloudflare dashboard. |
 | Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). The app only sends those stores to Dropbox, never sheet data, the sheet ID or the Google token. |
 | Dropbox app key | Cloudflare Pages environment variable `VITE_DROPBOX_APP_KEY` (optional). No app secret is used (PKCE). |
-| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it. `Finance app data.json` next to it has what the app reads in the sheet and the other workbooks. The tool never goes online: Dropbox does the syncing. |
+| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it, and the other tabs of the sheet. `Finance app data.json` next to it has what the app reads in the sheet and the other workbooks. The tool never goes online: Dropbox does the syncing. |
 | Finance Tool's copy for the app | `Finance for the app.locked`, in the app's own Dropbox folder: figures and bank rows under AES-256-GCM, so Dropbox can't read them. Optional. |
 | Key of that copy | `settings.json` of the Finance Tool on the PC, and each device that was given it, in IndexedDB as a key that the browser can use but not show. Never in Dropbox and never in this repo. Best also in your password manager. |
 | Finance Tool's spare backup | Copies of the master file, the spreadsheet and the app data, in another folder you choose, such as one on a NAS at home. They aren't encrypted, so keep that folder to yourself. |
-| Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows in it. |
+| Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows and tabs in it. |
 | Finance Tool's folders and key | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
 | Which prices the Finance Tool needs | `%LOCALAPPDATA%\MarketMonitor prices` on each PC: only symbols of shares and exchange rates, for MarketMonitor, which looks them up. Never how many there are or what they are worth. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |

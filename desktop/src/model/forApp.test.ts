@@ -12,6 +12,7 @@ import { mergeGoogle } from './googleSync';
 import { sharesCopy } from '../sample/shares';
 import { enter } from './planEdit';
 import { addYear } from './planYears';
+import { enterCells } from './tabEdit';
 import { openWorkbook } from './xlsx';
 
 const LOADED = '2026-12-24T09:00:00.000Z';
@@ -115,6 +116,16 @@ describe('the copy for the app', () => {
     const last = more.data.columns.card_text.indexOf('CORNER SHOP');
     expect(last).toBe(more.data.columns.card_text.length - 1);
     expect(['card_month', 'card_text', 'card_amount', 'card_category'].map((k) => more.text(k, last))).toEqual(['Dec/2026', 'CORNER SHOP', '12.30', 'Groceries']);
+  });
+
+  it('has the other tabs of the sheet, worked out again after a change', () => {
+    const datasets = (b: Book) => copyForApp(b, part, LOADED).sheet.datasets;
+    expect(datasets(book)).toEqual(part.sheet.datasets);
+    const changed = enterCells(book, 'Later', [{ row: 2, col: 2, to: { v: 60000 } }, { row: 3, col: 2, to: { f: 'B2*(1+C2)+Plan!B1' } }, { row: 4, col: 3, to: { f: '1/0' } }]);
+    expect(datasets(changed).later.slice(1, 4)).toEqual([['50', '$60,000', '5.0%'], ['51', '$63,000', '5.0%'], ['52', part.sheet.datasets.later[3][1]]]);
+    // Those of another workbook are as they were.
+    expect(datasets(changed).funds).toEqual(part.sheet.datasets.funds);
+    expect(copyForApp(changed, part, LOADED).sheet.signature).not.toBe(copyForApp(book, part, LOADED).sheet.signature);
   });
 
   it('keeps what only the sheet knows', () => {
