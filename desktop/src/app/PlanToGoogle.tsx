@@ -3,7 +3,7 @@ import { monthLabel } from '../model/dates';
 import { lastOver } from '../model/figures';
 import type { NewYear, PlanNews, PlanPaste } from '../model/planToGoogle';
 import { list, plural } from './format';
-import { NotThereYet, PasteTable, span, ToEmpty, UntilThere } from './Paste';
+import { NotThereYet, PasteTable, planBlocks, span, ToEmpty, UntilThere } from './Paste';
 import type { Session } from './session';
 
 /** How a year that was added here gets into the sheet. */
@@ -65,7 +65,7 @@ export function PlanChanges({ book, paste, session }: { book: Book; paste: PlanP
           Your sheet still has forecasts for {monthLabel(over)}, in row {rows[over]}. Fill in that month there the way you always do.
         </p>
       )}
-      <PasteTable tab={paste.tab} blocks={paste.blocks} session={session} />
+      <PasteTable blocks={planBlocks(paste.tab, paste.blocks)} session={session} />
       <ToEmpty cells={paste.empty} />
       {paste.noRow.length > 0 && <p>Your sheet has no row for {list(paste.noRow.map((w) => `the ${span(w)}`))}, so that only stays here until it has one.</p>}
       {cells > 0 && <UntilThere />}

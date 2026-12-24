@@ -5,6 +5,7 @@
  */
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
+import { fillDown, onTableKey } from './tableKeys';
 import { widthOfText } from './tableView';
 
 const ROW = 24;
@@ -287,39 +288,15 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
 
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== box.current) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    const from = e.shiftKey ? selection.to : at;
-    const page = Math.max(1, Math.floor(room().height / high) - 1);
-    const go = (down: number, across: number) => move(from, down, across, e.shiftKey);
-    const far = rows.length + columns.length;
-    const line = (row: number): Selection => ({ at: { row, col: block.left }, to: { row, col: block.right } });
-    const keys: Record<string, () => void> = {
-      ArrowUp: () => go(ctrl ? -far : -1, 0),
-      ArrowDown: () => go(ctrl ? far : 1, 0),
-      ArrowLeft: () => go(0, ctrl ? -far : -1),
-      ArrowRight: () => go(0, ctrl ? far : 1),
-      PageUp: () => go(-page, 0),
-      PageDown: () => go(page, 0),
-      Home: () => go(ctrl ? -far : 0, -far),
-      End: () => go(ctrl ? far : 0, far),
-      Tab: () => move(at, 0, e.shiftKey ? -1 : 1),
-      Enter: () => (e.shiftKey ? move(at, -1, 0) : start(at)),
-      F2: () => start(at),
-      Delete: () => onClear(selection),
-      Backspace: () => onClear(selection),
-      Escape: () => onSelect({ at, to: at }),
-    };
-    // At the edge, Tab leaves the table as it does anywhere else.
-    if (e.key === 'Tab' && (e.shiftKey ? at.col === 0 : at.col === last.col)) return;
-    if (keys[e.key]) keys[e.key]();
-    else if (ctrl && e.key.toLowerCase() === 'd') {
-      // One row is filled from the one above it, and more rows from the first of them.
-      if (inFoot) return e.preventDefault();
-      if (block.bottom > block.top) onFill(line(block.top), block.top + 1, block.bottom);
-      else if (block.top) onFill(line(block.top - 1), block.top, block.top);
-    } else if (e.key.length === 1 && !ctrl && !e.altKey) start(at, e.key);
-    else return;
-    e.preventDefault();
+    onTableKey(e, {
+      selection, move, start, onSelect, onClear,
+      last,
+      page: Math.max(1, Math.floor(room().height / high) - 1),
+      onFill: (across) => {
+        const fill = across || inFoot ? null : fillDown(selection);
+        if (fill) onFill(fill.from, fill.top, fill.bottom);
+      },
+    });
   };
 
   /** The column under the pointer, and whether that is over its right half. */

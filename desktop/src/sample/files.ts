@@ -7,6 +7,7 @@ import { cents } from '../model/text';
 import { nextNzd, rateKey, type WiseRates } from '../model/wise';
 import { colLetters } from '../model/xlsx';
 import { putHoldings, type FakePlaces } from './holdings';
+import type { FakePlanned } from './whatIfs';
 import type { FakeRow } from './world';
 
 export interface FakeFile {
@@ -215,13 +216,13 @@ export interface FakeSheetOptions {
   room?: number;
   /** The last month with what everything is worth. */
   valued?: string;
-  /** Tabs that come after these. */
-  tabs?: OutTab[];
+  /** Tabs that come after these. They can look at the plan. */
+  tabs?: (plan: FakePlanned) => OutTab[];
 }
 
 /** A copy of a made-up Google sheet: a bank tab with three tables side by side, and a planning tab. `places` tells where it has what everything is worth. */
 export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): FakeFile & { places: FakePlaces } {
-  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2, valued = '2026-12', tabs: more = [] } = options;
+  const { doubled = [], from = '2025-10', to = '2026-11', ahead = '2028-12', typed: instead = {}, slip, spare = 0, room = 2, valued = '2026-12', tabs: more } = options;
   const inSheet = rows.filter((r) => r.date <= `${to}-31`);
   const tables: Record<Kind, FakeRow[]> = {
     card: inSheet.filter((r) => r.kind === 'card'),
@@ -305,7 +306,14 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
   };
 
   let places: FakePlaces;
-  const plan = (put: Put) => {
+  /** What other tabs can look at: the row of each month and year, and every number by its cell. */
+  const rowOf = new Map<string, number>();
+  const numbers = new Map<string, number>();
+  const plan = (fillIn: Put) => {
+    const put: Put = (row, col, v, f, format) => {
+      if (typeof v === 'number') numbers.set(`${colLetters(col)}${row}`, v);
+      fillIn(row, col, v, f, format);
+    };
     const months = monthRange(from, ahead);
     const colOf = (name: string) => THERE.findIndex((c) => c.name === name) + 2;
     const at = (name: string, row: number) => `${colLetters(colOf(name))}${row}`;
@@ -346,6 +354,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     put(3, CAT_FOOD_COLUMN, 'Cat food');
     months.forEach((m, n) => {
       const row = n + 4;
+      rowOf.set(m, row);
       put(row, 1, toSerial(`${m}-01`), undefined, 'mmm"/"yyyy');
       if (m <= to) put(row, CAT_FOOD_COLUMN, CAT_FOOD);
       const detailsOf = ({ name }: FakeColumn) => {
@@ -398,6 +407,7 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
     const yearRow = new Map<string, number>();
     for (const y of years) {
       yearRow.set(y, row);
+      rowOf.set(y, row);
       put(row, 1, toSerial(`${y}-01-01`), undefined, 'yyyy');
       for (const { name, is } of PLAN_COLUMNS) {
         const L = colLetters(colOf(name));
@@ -422,7 +432,14 @@ export function googleCopy(rows: FakeRow[], options: FakeSheetOptions = {}): Fak
       }
     }
   };
-  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...THERE.map((c) => c.level)] }, ...more];
+  const tabs = [makeTab('Notes', (put) => put(1, 1, 'Made up')), makeTab('Bank', bank), { ...makeTab('Plan', plan), folds: [0, ...THERE.map((c) => c.level)] }];
+  const cellOf = (name: string, when: string) => `${colLetters(name === 'Wealth' ? places.wealth : THERE.findIndex((c) => c.name === name) + 2)}${rowOf.get(when)}`;
+  const planned: FakePlanned = {
+    cell: (name, when) => `Plan!${cellOf(name, when)}`,
+    value: (name, when) => numbers.get(cellOf(name, when)) ?? 0,
+    paid: (category, month) => -(sums.get(`${category}|${month}|account`) ?? 0),
+  };
+  tabs.push(...(more?.(planned) ?? []));
   return { name: 'Sample finances.xlsx', bytes: makeXlsx(tabs), places: places! };
 }
 

@@ -11,6 +11,7 @@ import { keepHoldings } from './holdingEdit';
 import { keepChanges, type Clash } from './planEdit';
 import { googleNames, reshape, withOurNames } from './shape';
 import type { Kind } from './statements';
+import { keepTabs, type TabClash } from './tabEdit';
 import { catKey } from './text';
 import { nextNzd, rateKey, type WiseRates } from './wise';
 import { colLetters } from './xlsx';
@@ -25,6 +26,8 @@ export interface Merged {
   gone: number;
   /** Planning cells that were changed here and in the sheet. The sheet's version is kept. */
   clashes: Clash[];
+  /** The same for the cells of other tabs. */
+  tabClashes: TabClash[];
   /** The copy with the names that are used here, and the book with only what is in it, to compare the two. */
   copy: GoogleCopy;
   asGoogle: Book;
@@ -74,7 +77,7 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
   });
   const { planning } = copy;
   const google = { tab: copy.tab, blocks: copy.blocks, doubles: copy.doubles, rates: copy.rates, loaded: now, file, plan: planning.place ?? book.google?.plan };
-  const read: Book = { ...book, rows, statements: [], memoRules: copy.memoRules.length ? copy.memoRules : book.memoRules, rates, google };
+  const read: Book = { ...book, rows, statements: [], memoRules: copy.memoRules.length ? copy.memoRules : book.memoRules, rates, google, tabs: copy.tabs, behind: copy.behind };
   if (planning.plan.length) {
     const { plan, extra, typed, entered, words } = planning;
     Object.assign(read, { plan, extra, typed, entered, words, changed: {}, forecast: withOldForecasts(book, planning) });
@@ -86,9 +89,10 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
   // Without a planning tab in the copy, the plan is still the one from before, with everything done to it.
   const planned = keepChanges(planning.plan.length ? reshape(read, shape) : read, book);
   const held = keepHoldings(planned.book, book);
+  const { tabs, clashes: tabClashes } = keepTabs(copy.tabs, book.tabs);
   return {
-    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements }),
-    added, changed, gone, clashes: [...planned.clashes, ...held.clashes], copy, asGoogle: withForecasts(read),
+    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements, tabs }),
+    added, changed, gone, clashes: [...planned.clashes, ...held.clashes], tabClashes, copy, asGoogle: withForecasts(read),
   };
 }
 
@@ -98,8 +102,8 @@ export const readyForGoogle = (book: Book, kind: Kind) => book.rows.filter((r) =
 /** Rows that can't go to Google yet because they have no category. */
 export const waiting = (book: Book, kind?: Kind) => book.rows.filter((r) => r.category === undefined && (!kind || r.kind === kind));
 
-const DATES: Record<Kind, number[]> = { card: [0, 1], account: [0], wise: [1, 2] };
-const NUMBERS: Record<Kind, number[]> = { card: [2, 4, 6], account: [1, 3, 6], wise: [3, 7, 10, 19, 20] };
+export const DATES: Record<Kind, number[]> = { card: [0, 1], account: [0], wise: [1, 2] };
+export const NUMBERS: Record<Kind, number[]> = { card: [2, 4, 6], account: [1, 3, 6], wise: [3, 7, 10, 19, 20] };
 
 /** Text to paste. What Google would take for a formula gets an apostrophe in front, which Google hides. */
 export const asText = (s: string) => s.replace(/[\t\r\n]+/g, ' ').replace(/^(?=[=+\-@"'])/, "'");

@@ -23,6 +23,7 @@ import { findShares, type FoundShare } from '../model/sharesTab';
 import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
+import { compareTabs, sheetTime, type TabComparison } from '../model/tabCalc';
 import { openWorkbook, type Workbook } from '../model/xlsx';
 import { AppCopy, noAppCopy, type AppCopyState } from './appCopy';
 
@@ -40,8 +41,11 @@ export interface SheetCheck {
   changed: Merged['changed'];
   gone: number;
   clashes: Merged['clashes'];
+  tabClashes: Merged['tabClashes'];
   doubles: Double[];
   comparison: Comparison;
+  /** The formulas in the other tabs. */
+  tabs: TabComparison;
 }
 
 export interface Toast {
@@ -99,11 +103,13 @@ const valuesOf = (cells: WorthCell[]) => `${count(cells.length, 'value')}${new S
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 
 /** Reads a copy of the sheet into the book and checks every total against it. */
-function readSheet(book: Book, wb: Workbook, file: string, now: Date): { book: Book; check: SheetCheck } {
-  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(wb, dayOf(now)), file, now.toISOString());
+function readSheet(book: Book, wb: Workbook, file: FileInfo, now: Date): { book: Book; check: SheetCheck } {
+  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(wb, dayOf(now)), file.name, now.toISOString());
   // The first time every row is new, which is nothing to report.
   const added = book.rows.length ? merged.added : 0;
-  return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy) } };
+  // Google worked out what depends on the day when the copy was made.
+  const tabs = compareTabs(asGoogle, wb, sheetTime(new Date(file.modified)));
+  return { book: next, check: { file: file.name, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy), tabs } };
 }
 
 export class Session {
@@ -134,6 +140,8 @@ export class Session {
   readonly get = () => this.state;
   /** The day on this PC's own calendar. */
   readonly today = () => dayOf(this.now());
+  /** The day and time as a sheet has them. */
+  readonly time = () => sheetTime(this.now());
   readonly subscribe = (f: () => void) => {
     this.listeners.add(f);
     return () => this.listeners.delete(f);
@@ -189,7 +197,7 @@ export class Session {
         if (!sheet) throw new Error('Choose a copy of your Google sheet first.');
         this.set({ busy: `Reading ${sheet.name}…` });
         const wb = openWorkbook(await this.computer.read(sheet.path));
-        const { book, check } = readSheet(emptyBook(), wb, sheet.name, this.now());
+        const { book, check } = readSheet(emptyBook(), wb, sheet, this.now());
         this.stamp = await this.computer.writeBook(settings.folder, writeBook(book), '');
         await this.appCopy.open(settings.folder);
         await this.appCopy.look(wb, sheet);
@@ -404,7 +412,7 @@ export class Session {
     this.set({ busy: `Reading ${file.name}…` });
     try {
       const wb = openWorkbook(await this.computer.read(file.path));
-      const { book, check } = readSheet(this.state.book, wb, file.name, this.now());
+      const { book, check } = readSheet(this.state.book, wb, file, this.now());
       await this.appCopy.look(wb, file);
       this.change(book, `loading ${file.name}`);
       this.set({ check });

@@ -16,16 +16,26 @@ export function span(from: string, to = from): string {
   return `${short(from)}${from.slice(0, 4) === to.slice(0, 4) ? '' : ` ${from.slice(0, 4)}`} to ${short(to)} ${to.slice(0, 4)}`;
 }
 
-interface Props {
+/** Some cells to copy, and where they go. */
+export interface ToPaste {
   tab: string;
-  /** `same` is how many cells of a block are as they were. They only go along because they are in between. */
-  blocks: (PlanBlock & { same?: number })[];
-  session: Session;
+  /** The first of the cells that it goes in. */
+  cell: string;
+  text: string;
+  /** What it is, such as "Groceries, January 2027". */
+  what: string;
+  cells: number;
+  /** How many of the cells in it are as they were. They only go along because they are in between. */
+  same?: number;
 }
 
-export function PasteTable({ tab, blocks, session }: Props) {
+/** Blocks of the planning tab, with what they are. */
+export const planBlocks = (tab: string, blocks: (PlanBlock & { same?: number })[]): ToPaste[] =>
+  blocks.map((b) => ({ ...b, tab, what: `${b.names.length > 3 ? `${b.names[0]} to ${b.names[b.names.length - 1]}` : list(b.names)}, ${span(b.from, b.to)}` }));
+
+export function PasteTable({ blocks, session }: { blocks: ToPaste[]; session: Session }) {
   const [copied, setCopied] = useState<string[]>([]);
-  const idOf = (b: PlanBlock) => `${b.cell}|${b.text}`;
+  const idOf = (b: ToPaste) => `${b.tab}!${b.cell}|${b.text}`;
   const last = copied[copied.length - 1];
   if (!blocks.length) return null;
   return (
@@ -36,7 +46,7 @@ export function PasteTable({ tab, blocks, session }: Props) {
           return (
             <tr key={idOf(b)}>
               <td>
-                {b.names.length > 3 ? `${b.names[0]} to ${b.names[b.names.length - 1]}` : list(b.names)}, {span(b.from, b.to)}
+                {b.what}
                 {(b.cells > 1 || !!b.same) && (
                   <small className="muted">
                     {' '}
@@ -56,7 +66,7 @@ export function PasteTable({ tab, blocks, session }: Props) {
                 {last === idOf(b) && (
                   <>
                     {' '}
-                    in the <strong>{tab}</strong> tab and press <kbd>Ctrl</kbd> <kbd>V</kbd>
+                    in the <strong>{b.tab}</strong> tab and press <kbd>Ctrl</kbd> <kbd>V</kbd>
                   </>
                 )}
               </td>

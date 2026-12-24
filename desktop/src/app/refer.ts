@@ -9,7 +9,7 @@ export interface Typing {
 }
 
 /** Whether a formula goes on with a name here: at its start, or behind a sign, a bracket or "of". */
-const WAITS = /(?:^=|[=(,+\-*/<>]|\bof)\s*$/i;
+const WAITS = /(?:^=|[=(,+\-*/<>&^]|\bof)\s*$/i;
 
 /** The text with this name in it. Null when a name can't go where the caret is, so that a click means something else. */
 export function withName({ text, caret, put }: Typing, name: string): Typing | null {

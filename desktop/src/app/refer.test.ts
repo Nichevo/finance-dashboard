@@ -11,6 +11,7 @@ describe('clicking on a cell while a formula is typed', () => {
     expect(said(withName(at('=max(| , 3)'), '[Units]'))).toBe('=max([Units]| , 3)');
     expect(said(withName(at('=12 months of |'), '[Units]'))).toBe('=12 months of [Units]|');
     expect(said(withName(at('=if([Units] > |'), '[Days]'))).toBe('=if([Units] > [Days]|');
+    expect(said(withName(at('=B4&|'), 'C4'))).toBe('=B4&C4|');
   });
 
   it('is an ordinary click when it doesn’t', () => {

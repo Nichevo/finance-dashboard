@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * breakdowns, holdings, prices, copying for Google, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
+ * breakdowns, holdings, prices, the other tabs, copying for Google, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -257,6 +257,29 @@ try {
   await page.getByRole('button', { name: /^Use the prices: \$/ }).click();
   await until('a value from its price is saved', () => !!bookInFile().priced?.['2026-11']?.['$ us shares'] && typeof bookInFile().worth['2026-11']['$ us shares'] === 'number');
 
+  // Another tab: a figure that others follow, a formula that is pointed together, and one that moves along when it is pasted.
+  await screens.getByRole('button', { name: 'Other tabs' }).click();
+  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Stop early' }).click();
+  const inTab = (row: number, col: number) => page.locator(`#tab-${row - 1}-${col - 1}`);
+  const stopEarly = () => bookInFile().tabs.find((t) => t.name === 'Stop early')!;
+  const spentAt55 = await inTab(21, 5).textContent();
+  await inTab(8, 2).click();
+  await page.keyboard.type('55');
+  await page.keyboard.press('Enter');
+  await until('a figure that was typed into another tab is saved', () => stopEarly().cells[7][1]?.v === 55);
+  if (spentAt55 !== '$0' || (await inTab(21, 5).textContent()) === '$0') throw new Error('Stopping earlier doesn’t change what is spent at 55.');
+  await inTab(11, 9).click();
+  await page.keyboard.type('=');
+  await inTab(11, 7).click();
+  await page.keyboard.type('/12');
+  await page.keyboard.press('Enter');
+  await inTab(11, 9).click();
+  await page.keyboard.press('Control+C');
+  await inTab(12, 9).click();
+  await page.keyboard.press('Control+V');
+  await until('a formula that was copied down looks one row further down', () => stopEarly().cells[10][8]?.f === 'G11/12' && stopEarly().cells[11][8]?.f === 'G12/12');
+  await picture(page, '12 other tabs');
+
   await screens.getByRole('button', { name: /^Google/ }).click();
   await page.getByText('2029 is new here').waitFor();
   for (const [what, name, right] of [
@@ -265,6 +288,7 @@ try {
     ['the value', 'Index fund, December 2026', /^=29000\+500$/],
     ['the value from a price', 'US shares, November 2026', /^\d+(\.\d+)?$/],
     ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
+    ['the change in another tab', 'Stop early, I11 to I12', /^=G11\/12\r?\n=G12\/12$/],
   ] as const) {
     const row = page.getByRole('row', { name });
     await row.getByRole('button', { name: 'Copy' }).click();
@@ -282,7 +306,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '12 google');
+    if (table === 'Main bank') await picture(page, '13 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -294,8 +318,8 @@ try {
   const made = openWorkbook(readFileSync(spreadsheet));
   const rows = made.sheet('Bank rows')!.lastRow - 1;
   if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
-  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
-  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings, the returns and the shares`);
+  for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares', 'Stop early', 'Plan in Google']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
+  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings, the returns, the shares and the other tabs`);
 
   // Choosing the folder for spare backups takes a window of Windows itself, so this chooses it.
   const spare = join(root, 'NAS');
@@ -322,7 +346,7 @@ try {
   renameSync(spare, `${spare} is off`);
   await make.click();
   await page.getByText('isn’t there right now').waitFor();
-  await picture(page, '13 files and folders');
+  await picture(page, '14 files and folders');
   renameSync(`${spare} is off`, spare);
   await make.click();
   await page.getByText('1 day so far').waitFor();
@@ -337,7 +361,7 @@ try {
   await forApp.getByRole('button', { name: 'Use the app’s folder in Dropbox' }).click();
   await forApp.getByText('Up to date, checked').waitFor();
   await forApp.scrollIntoViewIfNeeded();
-  await picture(page, '14 the copy for the app');
+  await picture(page, '15 the copy for the app');
   const { key } = JSON.parse(readFileSync(settings, 'utf8')).app;
   const inApp = buildLedger(sheetDataOf(readToolCopy(await unlock(new Uint8Array(readFileSync(join(appFolder, LOCKED_NAME))), await openKey(key)))));
   const cards = inApp.data.columns.card_category.filter(Boolean).length - 1;

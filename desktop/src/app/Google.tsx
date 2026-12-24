@@ -9,6 +9,7 @@ import { namesOf } from '../model/names';
 import type { Clash } from '../model/planEdit';
 import { planForGoogle, planNews } from '../model/planToGoogle';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
+import { tabsForGoogle } from '../model/tabEdit';
 import { colLetters } from '../model/xlsx';
 import { categoryLabel } from './categories';
 import { apart, inDigits, plural, when } from './format';
@@ -18,6 +19,7 @@ import { Mark } from './parts';
 import { span } from './Paste';
 import { PlanChanges, PlanDifferences } from './PlanToGoogle';
 import type { Session, SheetCheck, State } from './session';
+import { TabChanges, TabResult } from './TabsToGoogle';
 
 /** One bank table's new rows, and the three steps that take them to the sheet. */
 function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kind; session: Session; toStatements: () => void }) {
@@ -188,6 +190,7 @@ function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
           </Mark>
         </p>
       )}
+      <TabResult tabs={check.tabs} clashes={check.tabClashes} />
       {check.doubles.length > 0 && !off.length && <p className="muted">{plural(check.doubles.length, 'row')} in the sheet {check.doubles.length === 1 ? 'is' : 'are'} there twice, but no total counts them twice: {check.doubles.map((d) => d.row).join(', ')}.</p>}
       {check.gone > 0 && (
         <p>
@@ -241,7 +244,9 @@ export function Google({ state, session, toStatements }: { state: State; session
   const isNew = newest && newest.modified > loaded;
   const paste = useMemo(() => planForGoogle(book), [book]);
   const worth = useMemo(() => holdingsForGoogle(book), [book]);
+  const tabs = useMemo(() => tabsForGoogle(book), [book]);
   const news = useMemo(() => planNews(book), [book]);
+  const numberOf = (is: 'worth' | 'tabs' | 'fresh') => 2 + (paste ? 1 : 0) + (is !== 'worth' && worth ? 1 : 0) + (is === 'fresh' && tabs ? 1 : 0);
 
   return (
     <div className="screen google">
@@ -270,12 +275,19 @@ export function Google({ state, session, toStatements }: { state: State; session
       {news && <PlanDifferences news={news} />}
       {worth && (
         <>
-          <h2 className="section">{paste ? 3 : 2}. Copy your holdings</h2>
+          <h2 className="section">{numberOf('worth')}. Copy your holdings</h2>
           <HoldingChanges paste={worth} session={session} />
         </>
       )}
 
-      <h2 className="section">{2 + (paste ? 1 : 0) + (worth ? 1 : 0)}. Load a fresh copy and compare</h2>
+      {tabs && (
+        <>
+          <h2 className="section">{numberOf('tabs')}. Copy your changes in other tabs</h2>
+          <TabChanges paste={tabs} session={session} />
+        </>
+      )}
+
+      <h2 className="section">{numberOf('fresh')}. Load a fresh copy and compare</h2>
       <section className="card">
         <p>
           In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.

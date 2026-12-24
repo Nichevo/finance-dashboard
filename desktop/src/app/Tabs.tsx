@@ -1,0 +1,301 @@
+/** The other tabs of the workbook: plans for later and what-ifs, with the formulas that they have in the sheet. */
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { asShown } from '../model/asShown';
+import { calcOf } from '../model/tabCalc';
+import { copyArea, fillArea, pasteArea, type TabArea, type TabClip } from '../model/tabClip';
+import { enterCells, formatOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
+import type { Calc } from '../model/sheetCalc';
+import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
+import { cellIn, sizeOf, unknownIn, USUAL_WIDTH, valueOf, type Tab } from '../model/tabs';
+import { Bar, sumText } from './Bar';
+import { DONE, type Did } from './blockEdit';
+import type { EntryBoxHandle } from './EntryBox';
+import { plural } from './format';
+import { blockOf, type Cell, type Selection } from './Grid';
+import type { Session, State } from './session';
+import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
+import { SizeButtons } from './TableTools';
+import { readOver, useSaved } from './tableView';
+
+/** Empty rows and columns behind the last ones, to go on in. A small tab has as many as it takes to look like a sheet. */
+const [MORE_ROWS, MORE_COLS, LEAST_ROWS, LEAST_COLS] = [20, 3, 40, 16];
+const FIRST: Selection = { at: { row: 0, col: 0 }, to: { row: 0, col: 0 } };
+/** How small the letters of a number can get to fit in its column. */
+const SMALLEST = 0.64;
+const FAULTS: Record<string, string> = {
+  '#DIV/0!': 'It divides by nothing.',
+  '#N/A': 'What it looks for isn’t there.',
+  '#NAME?': 'It has a name in it that isn’t one.',
+  '#NUM!': 'No number can be the answer.',
+  '#REF!': 'It looks at a cell or a tab that isn’t there, or at itself.',
+  '#VALUE!': 'It needs a number, and gets a text.',
+};
+
+interface View {
+  tab: string;
+  size: number;
+}
+
+interface Props {
+  state: State;
+  session: Session;
+  toGoogle: () => void;
+}
+
+export function Tabs({ state, session, toGoogle }: Props) {
+  const { book } = state;
+  const [view, setView] = useSaved<View>('other-tabs', readOver({ tab: '', size: 1 }));
+  const tab = book.tabs.find((t) => t.name === view.tab) ?? book.tabs[0];
+  const calc = useMemo(() => calcOf(book, session.time()), [book, session]);
+  if (!tab) {
+    return (
+      <div className="screen">
+        <header className="screen-head">
+          <h1>Other tabs</h1>
+        </header>
+        <div className="card empty">
+          <p>The other tabs of your sheet go here, such as your plans for later, your loans and your what-ifs, with the formulas that they have there.</p>
+          <p>Load a fresh copy of your Google sheet to bring them in.</p>
+          <div className="actions">
+            <button className="primary" onClick={toGoogle}>
+              Load a copy
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="screen planning other-tabs">
+      <header className="screen-head">
+        <h1>Other tabs</h1>
+        <nav className="tab-names" aria-label="Tabs">
+          {book.tabs.map((t) => (
+            <button key={t.name} aria-current={t === tab ? 'page' : undefined} onClick={() => setView({ tab: t.name })}>
+              {t.name}
+              {t.changed && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <OneTab key={tab.name} tab={tab} tabs={book.tabs} calc={calc} session={session} size={view.size} onSize={(size) => setView({ size })} />
+    </div>
+  );
+}
+
+/** Where someone was in each tab, for as long as the tool is open. */
+const places = new Map<string, Selection>();
+
+function OneTab({ tab, tabs, calc, session, size, onSize }: { tab: Tab; tabs: Tab[]; calc: Calc; session: Session; size: number; onSize: (size: number) => void }) {
+  const grid = useRef<TabGridHandle>(null);
+  const bar = useRef<EntryBoxHandle>(null);
+  const copied = useRef<TabClip>(null);
+  const { rows, columns } = useMemo(() => shownIn(tab, size), [tab, size]);
+  const [selection, setSelection] = useSelection(tab.name, { row: rows.length - 1, col: columns.length - 1 });
+  useLayoutEffect(() => {
+    grid.current!.focus();
+    grid.current!.reveal(selection.to);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const lookOf = (row: number, col: number) => tab.looks[cellIn(tab, row, col)?.s ?? 0];
+  const valueAt = useCallback((row: number, col: number) => (cellIn(tab, row, col)?.f === undefined ? (cellIn(tab, row, col)?.v ?? null) : calc.value(tab.name, row, col)), [tab, calc]);
+  const cell = useMemo(() => {
+    const done = new Map<number, TabCellView>();
+    const draw = (r: number, c: number): TabCellView => {
+      const [row, { col, width }] = [rows[r], columns[c]];
+      const has = cellIn(tab, row, col);
+      const isChanged = !!tab.changed && cellName(row, col) in tab.changed;
+      if (!has) return isChanged ? { text: '', className: 'changed' } : NOTHING;
+      const look = tab.looks[has.s ?? 0];
+      const v = valueAt(row, col);
+      const text = asShown(valueOf(v), look?.format);
+      const side = look?.side ?? (v instanceof Fault || typeof v === 'boolean' ? 'center' : typeof v === 'number' ? 'right' : undefined);
+      const style: CSSProperties = {
+        ...(look?.fill ? { background: `#${look.fill}` } : {}),
+        ...(look?.ink ? { color: `#${look.ink}` } : {}),
+        ...(look?.bold ? { fontWeight: 700 } : {}),
+        ...(look?.italic ? { fontStyle: 'italic' } : {}),
+        ...(side ? { textAlign: side } : {}),
+      };
+      const isKept = has.f !== undefined && calc.kept(tab.name, row, col) !== undefined;
+      const classes = [isChanged && 'changed', isKept && 'kept', v instanceof Fault && 'fault'].filter(Boolean).join(' ');
+      const needs = text ? Math.ceil(widthInTab(text, look?.bold) * size) + 9 : 0;
+      if (needs > width && typeof v === 'number') {
+        // A number without its last digits would be another number, so it gets smaller letters, or none.
+        const fits = (width - 9) / (needs - 9);
+        return { ...(fits < SMALLEST ? { text: '###', style } : { text, style: { ...style, fontSize: `${fits * 100}%` } }), className: classes, title: text };
+      }
+      let over = width;
+      if (needs > width && side !== 'right' && side !== 'center') {
+        // A long text goes on over the cells beside it, for as long as there is nothing in them.
+        for (let next = c + 1; next < columns.length && over < needs; next++) {
+          const beside = cellIn(tab, row, columns[next].col);
+          if (beside && (beside.f !== undefined || beside.v !== undefined)) break;
+          over += columns[next].width;
+        }
+      }
+      return {
+        text,
+        ...(Object.keys(style).length ? { style } : {}),
+        ...(classes ? { className: classes } : {}),
+        ...(needs > over ? { title: text } : {}),
+        ...(over > width ? { over: Math.min(over, needs) } : {}),
+      };
+    };
+    return (r: number, c: number) => {
+      const id = r * 1000 + c;
+      if (!done.has(id)) done.set(id, draw(r, c));
+      return done.get(id)!;
+    };
+  }, [tab, calc, rows, columns, size, valueAt]);
+  const hasKept = useMemo(() => tab.cells.some((line) => line.some((c) => c?.f !== undefined && c.v !== undefined && unknownIn(c.f)?.length !== 0)), [tab]);
+
+  // ---- typing, copying, filling ----
+  const placeAt = (c: Cell) => ({ row: rows[c.row], col: columns[c.col].col });
+  const areaOf = (s: Selection): TabArea => {
+    const b = blockOf(s);
+    return { rows: rows.slice(b.top, b.bottom + 1), cols: columns.slice(b.left, b.right + 1).map((c) => c.col) };
+  };
+  const put = (entries: TabEntry[], did: Did) => {
+    const what = entries.length === 1 ? cellName(entries[0].row, entries[0].col) : plural(entries.length, 'cell');
+    session.plan((b) => enterCells(b, tab.name, entries), `${did} ${what} in ${tab.name}`, entries.length > 1 ? `${DONE[did]} ${what}.` : undefined);
+  };
+  const entry = (c: Cell) => {
+    const { row, col } = placeAt(c);
+    return typedText(cellIn(tab, row, col), lookOf(row, col));
+  };
+  const onType = (c: Cell, text: string): string | null => {
+    if (text === entry(c)) return null;
+    const { row, col } = placeAt(c);
+    try {
+      const had = lookOf(row, col);
+      const { look, ...to } = readTyped(text, had);
+      const format = to.f === undefined || had?.format ? undefined : formatOf(to.f, tabs, tab.name);
+      const next = format ? { ...had, format } : look;
+      put([{ row, col, to: Object.keys(to).length ? to : null, ...(next ? { look: next } : {}) }], 'typing');
+      return null;
+    } catch (e) {
+      if (e instanceof NotAFormula) return e.message;
+      throw e;
+    }
+  };
+  /** One cell, or all from the first one to the last. */
+  const refer = ({ at, to }: Selection) => {
+    const [a, b] = [placeAt(at), placeAt(to)];
+    const [top, left, bottom, right] = [Math.min(a.row, b.row), Math.min(a.col, b.col), Math.max(a.row, b.row), Math.max(a.col, b.col)];
+    return top === bottom && left === right ? cellName(top, left) : `${cellName(top, left)}:${cellName(bottom, right)}`;
+  };
+  const onPaste = (s: Selection, text: string) => {
+    const b = blockOf(s);
+    const from: TabArea = { rows: rows.slice(b.top), cols: columns.slice(b.left).map((c) => c.col) };
+    const { entries, bad } = pasteArea(tab, from, { rows: b.bottom - b.top + 1, cols: b.right - b.left + 1 }, text, copied.current);
+    // What was cut out has moved now. Pasting it again makes a copy of it.
+    if (copied.current?.isCut) copied.current = { ...copied.current, isCut: false };
+    put(entries, 'pasting');
+    if (bad) session.tell(`${plural(bad, 'cell')} had a formula that the tool can’t read, so ${bad === 1 ? 'it' : 'they'} stayed as before.`, { bad: true });
+  };
+  const onClear = (s: Selection) => {
+    const { rows: down, cols } = areaOf(s);
+    const entries = down.flatMap((row) => cols.flatMap((col): TabEntry[] => {
+      const c = cellIn(tab, row, col);
+      return c?.f !== undefined || c?.v !== undefined ? [{ row, col, to: null }] : [];
+    }));
+    if (entries.length) put(entries, 'clearing');
+  };
+
+  // ---- the line above the table ----
+  const { row, col } = placeAt(selection.at);
+  const has = cellIn(tab, row, col);
+  const v = valueAt(row, col);
+  const kept = has?.f !== undefined ? calc.kept(tab.name, row, col) : undefined;
+  const was = tab.changed?.[cellName(row, col)];
+  const picked = useMemo(() => {
+    const b = blockOf(selection);
+    if (b.top === b.bottom && b.left === b.right) return [];
+    const { rows: end, cols } = sizeOf(tab.cells);
+    return rows.slice(b.top, b.bottom + 1).flatMap((r) => (r > end ? [] : columns.slice(b.left, b.right + 1).flatMap((c) => {
+      const n = c.col > cols ? null : valueAt(r, c.col);
+      return typeof n === 'number' ? [{ n, format: tab.looks[cellIn(tab, r, c.col)?.s ?? 0]?.format }] : [];
+    })));
+  }, [selection, rows, columns, tab, valueAt]);
+  const format = lookOf(row, col)?.format;
+  const says = kept !== undefined
+    ? unknownIn(has!.f!)?.length ? 'Only Google can fetch this, so it is what your last copy had.' : `The tool doesn’t have ${kept}, so this is what your last copy had.`
+    : v instanceof Fault ? (FAULTS[v.name] ?? 'It can’t be worked out.')
+    : has?.f !== undefined ? 'Worked out by this formula'
+    : v === null ? 'Empty' : 'Typed in';
+  const more = picked.length > 1 ? sumText(picked.map((p) => p.n), (n) => asShown(Number(n.toPrecision(12)), picked[0].format))
+    : was !== undefined ? `Google still has ${was ? typedText(was, lookOf(row, col)) : 'nothing'} here.` : undefined;
+  return (
+    <>
+      <Bar
+        ref={bar}
+        key={`${row} ${col}`}
+        name={cellName(row, col)}
+        where={tab.name}
+        text={entry(selection.at)}
+        onType={(text) => onType(selection.at, text)}
+        onDone={() => grid.current?.focus()}
+        figure={v === null ? undefined : asShown(valueOf(v), format)}
+        says={says}
+        more={more}
+      />
+      <TabGrid
+        ref={grid}
+        label={tab.name}
+        size={size}
+        rows={rows}
+        columns={columns}
+        frozen={{ row: rows.filter((r) => r <= tab.frozen.rows).length, col: columns.filter((c) => c.col <= tab.frozen.cols).length }}
+        cell={cell}
+        selection={selection}
+        onSelect={setSelection}
+        entry={entry}
+        onType={onType}
+        refer={refer}
+        onPoint={(s) => !!bar.current?.take(refer(s))}
+        onClear={onClear}
+        copy={(s, isCut) => {
+          copied.current = copyArea(tab, areaOf(s), (r, c) => asShown(valueOf(valueAt(r, c)), lookOf(r, c)?.format), isCut);
+          return copied.current.text;
+        }}
+        onPaste={onPaste}
+        onFill={(from, to) => put(fillArea(tab, areaOf(from), areaOf(to)), 'filling')}
+      />
+      <footer className="key small muted">
+        {tab.changed && (
+          <>
+            <span className="swatch changed" /> not in Google yet
+          </>
+        )}
+        {hasKept && (
+          <>
+            <span className="kept">123</span> only Google can fetch it, so it is from your last copy
+          </>
+        )}
+        <SizeButtons size={size} onSize={onSize} />
+      </footer>
+    </>
+  );
+}
+
+const NOTHING: TabCellView = { text: '' };
+
+function useSelection(tab: string, last: Cell): [Selection, (s: Selection) => void] {
+  const [selection, set] = useState<Selection>(() => places.get(tab) ?? FIRST);
+  // A fresh copy can have fewer rows than the one before.
+  const isThere = [selection.at, selection.to].every((c) => c.row <= last.row && c.col <= last.col);
+  return [isThere ? selection : FIRST, (s) => (places.set(tab, s), set(s))];
+}
+
+/** The rows and columns that aren't hidden, with a few more to go on in. */
+function shownIn(tab: Tab, size: number) {
+  const { rows, cols } = sizeOf(tab.cells);
+  const [noRows, noCols] = [new Set(tab.hidden.rows), new Set(tab.hidden.cols)];
+  const count = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  return {
+    rows: count(Math.max(rows + MORE_ROWS, LEAST_ROWS)).filter((r) => !noRows.has(r)),
+    columns: count(Math.max(cols + MORE_COLS, LEAST_COLS)).filter((c) => !noCols.has(c)).map((col) => ({ col, width: Math.round((tab.widths[col] ?? USUAL_WIDTH) * size) })),
+  };
+}

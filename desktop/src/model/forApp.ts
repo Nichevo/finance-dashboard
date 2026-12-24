@@ -12,12 +12,13 @@ import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
 import { asShown } from './asShown';
 import { rowMonth, type Book, type Role, type Txn } from './book';
 import { MONTH_NAMES } from './dates';
-import { detailOver } from './detailTable';
-import { budgetAt, figuresOf } from './figures';
+import { figuresOf } from './figures';
 import { worthsOf } from './holdings';
-import { isHolding } from './holdingValues';
+import { planCells, planPlaces } from './ownCells';
 import { googleNames } from './shape';
+import { Fault } from './sheetFormula';
 import { KINDS } from './statements';
+import { calcOf, sheetTime } from './tabCalc';
 import type { Workbook } from './xlsx';
 
 /** What the app reads, as it was in the last copies of the workbooks. */
@@ -169,29 +170,13 @@ function planning(book: Book, config: AppConfig, sheet: SheetCopy): SheetCopy['c
   const rows = rowsOf(config, sheet, f.months, Object.keys(book.entered).filter((k) => k.length === 4));
   if (!rows) return {};
   const plan = new Map(book.plan.map((c) => [c.key, c]));
-  const keyIn = new Map(Object.entries(place.columns).map(([key, c]) => [c, key]));
-  const aheadIn = new Map(Object.entries(place.ahead ?? {}).map(([key, c]) => [c, key]));
-  const known = new Set(f.months);
+  const { keyIn } = planPlaces(place);
+  const figure = planCells(book, f, w);
 
   /** What the tool has for a cell. Undefined when it is something that only the sheet knows. */
   const own = (col: number, { is, when }: Row): string | undefined => {
-    const ahead = aheadIn.get(col);
-    if (ahead) return is === 'month' && when > w.last ? written(w.at(when, ahead)) : undefined;
-    const key = keyIn.get(col);
-    if (key === undefined || is === 'other') return undefined;
-    if (isHolding(key)) return is !== 'month' || (when > w.last && place.ahead?.[key]) ? undefined : written(w.at(when, key));
-    const c = plan.get(key);
-    // A column that was taken out here has nothing any more.
-    if (!c) return '';
-    if (c.holds === 'words') return is === 'month' ? (book.words[when]?.[key] ?? '') : undefined;
-    if (is === 'budget') {
-      const budget = budgetAt(book, when, key);
-      // The tool has no budgets for details, so those stay as they were.
-      return budget === undefined && c.detail ? undefined : written(budget);
-    }
-    if (is === 'month') return known.has(when) ? written(f.at(when, key)) : undefined;
-    const months = f.months.filter((m) => m.startsWith(when));
-    return months.length ? written(c.detail ? detailOver(f, months, c) : f.sum(months, key)) : undefined;
+    const v = is === 'other' ? undefined : figure(col, is, when);
+    return typeof v === 'number' ? written(v) : v === null ? '' : v;
   };
   const label = ({ is, when }: Row) => (is === 'month' ? monthText(when) : when);
   const columns = columnsIn(place.tab, sheet);
@@ -244,6 +229,23 @@ function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
   return out;
 }
 
+/** What the app reads in the other tabs, worked out again with the figures that there are now. */
+function otherTabs(book: Book, config: AppConfig, now: number): SheetCopy['datasets'] {
+  const calc = calcOf(book, now);
+  return Object.fromEntries(config.datasets.flatMap((d) => {
+    const tab = d.workbook === '' && book.tabs.find((t) => t.name === d.tab);
+    if (!tab) return [];
+    const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(`${quoteTab(d.tab)}!${d.range}`);
+    const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
+      if (!cell || c < c0 || c > c1) return '';
+      const v = cell.f === undefined ? cell.v : calc.value(tab.name, r + 1, c + 1);
+      return v === null || v instanceof Fault ? '' : asShown(v, tab.looks[cell.s ?? 0]?.format);
+    })));
+    const cells = sliceGrid(rows, `${quoteTab(d.tab)}!${d.range}`, 'ROWS');
+    return cells.length ? [[d.key, cells]] : [];
+  }));
+}
+
 /** Google leaves out the empty cells at the end of a column. */
 const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.entries(columns).map(([field, cells]) => [field, cells.slice(0, cells.findLastIndex((c) => c !== '') + 1)]));
 
@@ -251,5 +253,6 @@ const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.ent
 export function copyForApp(book: Book, { from, sheet }: AppPart, made: string): ToolCopy {
   const config = parseConfig(sheet.configGrid);
   const columns = trimmed({ ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) });
-  return { app: 'Finance Tool', version: 1, made, from, sheet: sealed({ ...sheet, columns }) };
+  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(new Date(made))) };
+  return { app: 'Finance Tool', version: 1, made, from, sheet: sealed({ ...sheet, columns, datasets }) };
 }

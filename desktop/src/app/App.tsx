@@ -10,9 +10,10 @@ import { Planning } from './Planning';
 import { Settings } from './Settings';
 import type { Session, State, Toast } from './session';
 import { Statements } from './Statements';
+import { Tabs } from './Tabs';
 import { Welcome } from './Welcome';
 
-type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'google' | 'settings';
+type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings';
 
 function SaveStatus({ state, session }: { state: State; session: Session }) {
   const { save, past } = state;
@@ -133,6 +134,7 @@ export function App({ session }: { session: Session }) {
     ['planning', 'Planning', 0, false],
     ['breakdowns', 'Breakdowns', 0, false],
     ['holdings', 'Holdings', 0, false],
+    ['tabs', 'Other tabs', 0, false],
     ['google', 'Google', ready, false],
   ];
   return (
@@ -164,6 +166,7 @@ export function App({ session }: { session: Session }) {
         {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
         {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
         {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} />}
+        {screen === 'tabs' && <Tabs state={state} session={session} toGoogle={() => go('google')} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
         {screen === 'settings' && <Settings state={state} session={session} />}
       </main>
