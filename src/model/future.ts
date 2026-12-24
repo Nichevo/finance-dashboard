@@ -58,7 +58,8 @@ export interface Plan {
 
 const z = (n: number) => (Number.isFinite(n) ? n : 0);
 
-function columns(cfg: AppConfig): Record<string, string> {
+/** The headers that `plan_columns` names, in small letters: { age: 'age', investments: 'balance#2' }. */
+export function planHeaders(cfg: AppConfig): Record<string, string> {
   return Object.fromEntries(
     (cfg.settings.plan_columns ?? '')
       .split(';')
@@ -71,7 +72,7 @@ function columns(cfg: AppConfig): Record<string, string> {
 /** Reads the plan tab and works out its own settings (ages, part-time share) from the income column. */
 export function readPlan(grid: Grid | undefined, cfg: AppConfig, today = new Date()): Plan | null {
   if (!grid?.length) return null;
-  const map = columns(cfg);
+  const map = planHeaders(cfg);
   const head = grid[0].map((h) => (h ?? '').trim().toLowerCase());
   const at = (k: string) => {
     const [name, nth] = (map[k] ?? k).split('#');

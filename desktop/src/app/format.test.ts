@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { apart, inDigits } from './format';
+import { apart, inDigits, short } from './format';
 
 describe('figures in the way that their column has them', () => {
   it('have its sign and its decimals, and a minus only when something is left of them', () => {
@@ -13,5 +13,10 @@ describe('figures in the way that their column has them', () => {
     expect(apart(0.30124, 0.3012, { sign: '$', digits: 4 })).toEqual(['$0.30124', '$0.30120']);
     expect(apart(0.0451, 0.045, { sign: '%', digits: 1 })).toEqual(['4.51%', '4.50%']);
     expect(apart(2, 2, { digits: 0 })).toEqual(['2.00000000', '2.00000000']);
+  });
+
+  it('are short beside a graph', () => {
+    expect([0, 950.4, 999.6, 1234, 9960, 34_449, 999_499, 999_500, 1_249_000, 12_000_000].map(short)).toEqual(['$0', '$950', '$1k', '$1.2k', '$10k', '$34k', '$999k', '$1m', '$1.2m', '$12m']);
+    expect([-0.3, -45, -1100].map(short)).toEqual(['$0', '−$45', '−$1.1k']);
   });
 });

@@ -23,6 +23,8 @@ export interface Tick {
   hint?: string;
   isOn: boolean;
   isFixed?: boolean;
+  /** Only there when the window is wide enough for what it shows. */
+  isWide?: boolean;
   onTurn: (isOn: boolean) => void;
 }
 
@@ -67,14 +69,7 @@ export function TableTools({ view, onView, years, onNow, children, ticks, hidden
         ))}
       </select>
       <button onClick={onNow}>This month</button>
-      <span className="ticks">
-        {all.map((t) => (
-          <label key={t.name} title={t.hint}>
-            <input type="checkbox" checked={t.isOn} disabled={t.isFixed} onChange={(e) => t.onTurn(e.target.checked)} />
-            {t.name}
-          </label>
-        ))}
-      </span>
+      <Ticks all={all} />
       {more}
       <button className="adds" popoverTarget="table-adds">
         + Add <span aria-hidden="true">▾</span>
@@ -90,6 +85,17 @@ export function TableTools({ view, onView, years, onNow, children, ticks, hidden
     </div>
   );
 }
+
+export const Ticks = ({ all }: { all: Tick[] }) => (
+  <span className="ticks">
+    {all.map((t) => (
+      <label key={t.name} className={t.isWide ? 'wide' : undefined} title={t.hint}>
+        <input type="checkbox" checked={t.isOn} disabled={t.isFixed} onChange={(e) => t.onTurn(e.target.checked)} />
+        {t.name}
+      </label>
+    ))}
+  </span>
+);
 
 /** The tick for the rows of the years, which stay when years are all there is a row for. */
 export const yearTick = (name: string, view: TableView, onView: Props['onView']): Tick => {

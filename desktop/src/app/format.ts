@@ -18,6 +18,16 @@ export function dollars(n: number): string {
   return `${n < 0 && s !== '0' ? '−' : ''}$${s}`;
 }
 
+/** $950, $1.2k, $34k or $1.2m, for the side of a graph. */
+export function short(n: number): string {
+  const a = Math.abs(n);
+  // What rounds up to the next word gets that word: $1m, never $1000k.
+  const [by, word] = a >= 999_500 ? [1e6, 'm'] : a >= 999.5 ? [1e3, 'k'] : [1, ''];
+  if (!word) return dollars(n);
+  const digits = a / by >= 9.95 ? 0 : 1;
+  return `${n < 0 ? '−' : ''}$${(a / by).toFixed(digits).replace('.0', '')}${word}`;
+}
+
 /** 1,235 */
 export function whole(n: number): string {
   const s = none.format(Math.abs(n));

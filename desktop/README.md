@@ -123,6 +123,20 @@ forecast that you change in the planning table goes on into them straight away.
   at a part of the bank tab that the tool doesn't have does so too.
 - Rows, columns and tabs are added in the Google sheet for now. A fresh copy brings them along.
 
+## The graphs beside the tables
+
+A few graphs that the finance app has as well stand to the right of the tables. They go by the figures of this tool, so they
+change along with what you type. There is nothing to set about them. **Graphs** above a table hides them on every screen, and in a
+window narrower than about 1,160 pixels they hide by themselves.
+
+- **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
+  chosen cell is in. Below it is what is left over in each month of this year and the next two.
+- **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
+  one that the sheet's `AppConfig` tab names, so the figures are the same as in the app.
+- **Other tabs** has what everything is worth at each age, on tabs with a plan by age. After a change in the tool, a
+  second line has the plan without the changes that Google doesn't have yet. The headings of the columns are those
+  of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
+
 ## The copy for the app
 
 The finance app in this repository can show the figures of this tool instead of the Google sheet's. Under **Files and
@@ -159,11 +173,13 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), and
     how the master file has them (`tabFile.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
+  - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
     `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
-  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it.
+  `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.

@@ -32,6 +32,12 @@ export function overallTotals(plan: PlanColumn[]): PlanColumn[] {
 /** Expense types: totals that split up another one in their own way, such as needs and wants. */
 export const typesOf = (plan: PlanColumn[]) => overallTotals(plan).filter((c) => c.under);
 
+/** What is left of the income after everything that is taken off it. */
+export function leftOverOf(plan: PlanColumn[]): PlanColumn | undefined {
+  const incomes = new Set(plan.filter((c) => c.income).map((c) => c.key));
+  return plan.find((c) => c.holds === 'total' && c.takes && c.adds?.some((k) => incomes.has(k)));
+}
+
 /** Columns where more is better: income, and totals of only that, such as all income or what is left over. */
 export function moneyIn(plan: PlanColumn[]): Set<string> {
   const byKey = new Map(plan.map((c) => [c.key, c]));

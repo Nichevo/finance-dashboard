@@ -14,20 +14,20 @@ export interface FakePlanned {
 
 export const FAKE_AGE = 45;
 export const FAKE_STOP = 60;
-const [RETURN, PUT_IN, INFLATION, OWED] = [0.05, 12000, 0.02, 250000];
+const [RETURN, PUT_IN, INFLATION, OWED] = [0.05, 12000, 0.02, 138000];
 const [HEAD, NOTE, INPUT] = ['33547F', 'FFF7CC', 'E6F2F6'];
 
-/** A plan by year, from now to the age of 90. */
+/** A plan by year, from this one to the age of 90. */
 function stopWorking({ cell, value }: FakePlanned): OutTab {
   // What the loan takes off everything that there is, it doesn't take off the savings.
-  const [spending, saved] = [value('All spending', '2027'), value('Wealth', '2026-12') + OWED];
+  const [spending, saved] = [value('All spending', '2027'), value('Wealth', '2025-12') + OWED];
   const tab = makeTab('Stop early', (put) => {
     put(1, 1, 'What if I stop working early?');
     const inputs: [string, number, string | undefined, string | undefined][] = [
       ['Age now', FAKE_AGE, undefined, undefined],
       ['Return a year', RETURN, undefined, '0.0%'],
       ['Spending a year', spending, cell('All spending', '2027'), '"$"#,##0'],
-      ['Saved now', saved, `${cell('Wealth', '2026-12')}+'Loan faster'!B1`, '"$"#,##0'],
+      ['Saved now', saved, `${cell('Wealth', '2025-12')}+'Loan faster'!B1`, '"$"#,##0'],
       ['Put in a year', PUT_IN, undefined, '"$"#,##0'],
       ['Stop at age', FAKE_STOP, undefined, undefined],
     ];
@@ -44,7 +44,7 @@ function stopWorking({ cell, value }: FakePlanned): OutTab {
       end = start + added - spent + grown;
       const money = '"$"#,##0';
       put(row, 1, age, n ? `A${row - 1}+1` : 'B3');
-      put(row, 2, 2027 + n, n ? `B${row - 1}+1` : undefined);
+      put(row, 2, 2026 + n, n ? `B${row - 1}+1` : undefined);
       put(row, 3, start, n ? `G${row - 1}` : '$B$6', money);
       put(row, 4, added, `IF(A${row}<$B$8,$B$7,0)`, money);
       put(row, 5, spent, `IF(A${row}<$B$8,0,$B$5*(1+${INFLATION})^(B${row}-$B$11))`, money);

@@ -1,6 +1,8 @@
 /** The other tabs of the workbook: plans for later and what-ifs, with the formulas that they have in the sheet. */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { asShown } from '../model/asShown';
+import { planHeadersIn } from '../model/forApp';
+import { planIn } from '../model/graphs';
 import { calcOf } from '../model/tabCalc';
 import { copyArea, fillArea, pasteArea, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
@@ -11,10 +13,11 @@ import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
 import type { EntryBoxHandle } from './EntryBox';
 import { plural } from './format';
+import { AgeGraph, Beside, useGraphs } from './Graphs';
 import { blockOf, type Cell, type Selection } from './Grid';
 import type { Session, State } from './session';
 import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
-import { SizeButtons } from './TableTools';
+import { SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
 
 /** Empty rows and columns behind the last ones, to go on in. A small tab has as many as it takes to look like a sheet. */
@@ -47,6 +50,9 @@ export function Tabs({ state, session, toGoogle }: Props) {
   const [view, setView] = useSaved<View>('other-tabs', readOver({ tab: '', size: 1 }));
   const tab = book.tabs.find((t) => t.name === view.tab) ?? book.tabs[0];
   const calc = useMemo(() => calcOf(book, session.time()), [book, session]);
+  const graphs = useGraphs();
+  const headers = useMemo(() => planHeadersIn(state.app.part), [state.app.part]);
+  const place = useMemo(() => tab && planIn(tab, headers), [tab, headers]);
   if (!tab) {
     return (
       <div className="screen">
@@ -77,8 +83,18 @@ export function Tabs({ state, session, toGoogle }: Props) {
             </button>
           ))}
         </nav>
+        {place && <Ticks all={[graphs.tick]} />}
       </header>
-      <OneTab key={tab.name} tab={tab} tabs={book.tabs} calc={calc} session={session} size={view.size} onSize={(size) => setView({ size })} />
+      <OneTab
+        key={tab.name}
+        tab={tab}
+        tabs={book.tabs}
+        calc={calc}
+        session={session}
+        size={view.size}
+        onSize={(size) => setView({ size })}
+        graphs={(at) => graphs.isOn && place && <AgeGraph book={book} tab={tab} place={place} calc={calc} at={at} clock={session.clock} />}
+      />
     </div>
   );
 }
@@ -86,7 +102,18 @@ export function Tabs({ state, session, toGoogle }: Props) {
 /** Where someone was in each tab, for as long as the tool is open. */
 const places = new Map<string, Selection>();
 
-function OneTab({ tab, tabs, calc, session, size, onSize }: { tab: Tab; tabs: Tab[]; calc: Calc; session: Session; size: number; onSize: (size: number) => void }) {
+interface TabProps {
+  tab: Tab;
+  tabs: Tab[];
+  calc: Calc;
+  session: Session;
+  size: number;
+  onSize: (size: number) => void;
+  /** What goes beside the table, for someone in this cell. */
+  graphs: (at: { row: number; col: number }) => ReactNode;
+}
+
+function OneTab({ tab, tabs, calc, session, size, onSize, graphs }: TabProps) {
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<TabClip>(null);
@@ -241,28 +268,30 @@ function OneTab({ tab, tabs, calc, session, size, onSize }: { tab: Tab; tabs: Ta
         says={says}
         more={more}
       />
-      <TabGrid
-        ref={grid}
-        label={tab.name}
-        size={size}
-        rows={rows}
-        columns={columns}
-        frozen={{ row: rows.filter((r) => r <= tab.frozen.rows).length, col: columns.filter((c) => c.col <= tab.frozen.cols).length }}
-        cell={cell}
-        selection={selection}
-        onSelect={setSelection}
-        entry={entry}
-        onType={onType}
-        refer={refer}
-        onPoint={(s) => !!bar.current?.take(refer(s))}
-        onClear={onClear}
-        copy={(s, isCut) => {
-          copied.current = copyArea(tab, areaOf(s), (r, c) => asShown(valueOf(valueAt(r, c)), lookOf(r, c)?.format), isCut);
-          return copied.current.text;
-        }}
-        onPaste={onPaste}
-        onFill={(from, to) => put(fillArea(tab, areaOf(from), areaOf(to)), 'filling')}
-      />
+      <Beside graphs={graphs({ row, col })}>
+        <TabGrid
+          ref={grid}
+          label={tab.name}
+          size={size}
+          rows={rows}
+          columns={columns}
+          frozen={{ row: rows.filter((r) => r <= tab.frozen.rows).length, col: columns.filter((c) => c.col <= tab.frozen.cols).length }}
+          cell={cell}
+          selection={selection}
+          onSelect={setSelection}
+          entry={entry}
+          onType={onType}
+          refer={refer}
+          onPoint={(s) => !!bar.current?.take(refer(s))}
+          onClear={onClear}
+          copy={(s, isCut) => {
+            copied.current = copyArea(tab, areaOf(s), (r, c) => asShown(valueOf(valueAt(r, c)), lookOf(r, c)?.format), isCut);
+            return copied.current.text;
+          }}
+          onPaste={onPaste}
+          onFill={(from, to) => put(fillArea(tab, areaOf(from), areaOf(to)), 'filling')}
+        />
+      </Beside>
       <footer className="key small muted">
         {tab.changed && (
           <>

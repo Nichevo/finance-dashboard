@@ -2,17 +2,20 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { buildLedger, type Ledger } from '../../../src/data/ledger';
 import { lock, newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
+import { readPlan } from '../../../src/model/future';
+import { onTrack } from '../../../src/model/onTrack';
 import { appSheet, fieldOf, fundsCopy } from '../sample/app';
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import { emptyBook, makeTxn, type Book } from './book';
-import { copyForApp, readForApp, workbooksOf, type AppPart } from './forApp';
+import { copyForApp, onTrackIn, planHeadersIn, readForApp, workbooksOf, type AppPart } from './forApp';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { sharesCopy } from '../sample/shares';
 import { enter } from './planEdit';
 import { addYear } from './planYears';
 import { enterCells } from './tabEdit';
+import { enterWorth } from './holdingEdit';
 import { openWorkbook } from './xlsx';
 
 const LOADED = '2026-12-24T09:00:00.000Z';
@@ -179,5 +182,40 @@ describe('the copy for the app', () => {
     expect(data.config.settings.years_marker).toBe('By year:');
     expect(() => readToolCopy('{"app":"Something else"}')).toThrow('isn’t a copy');
     expect(() => readToolCopy(text.replace('"version":1', '"version":2'))).toThrow('newer');
+  });
+});
+
+describe('“On track?” in the tool', () => {
+  const NOW = new Date(LOADED);
+  /** What the app itself makes of its copy. */
+  const inApp = (b: Book) => {
+    const { data } = ledgerOf(b, part);
+    return onTrack(ledgerOf(b, part), readPlan(data.datasets.plan, data.config, NOW)!);
+  };
+
+  it('is the same as in the app', () => {
+    const track = onTrackIn(book, part, NOW)!;
+    expect(track).toEqual(inApp(book));
+    expect([track.year, track.month, track.points.length]).toEqual([2026, 11, 13]);
+    expect(track.expected).toBeGreaterThan(track.points[0].plan);
+  });
+
+  it('goes by what is typed here', () => {
+    const [was, h] = [onTrackIn(book, part, NOW)!, book.holdings.find((x) => x.name === 'US shares')!];
+    const more = enterWorth(book, [{ when: '2026-11', key: h.key, entry: 50_000 }], LOADED);
+    expect(onTrackIn(more, part, NOW)!.actual).toBeGreaterThan(was.actual + 30_000);
+    expect(onTrackIn(more, part, NOW)).toEqual(inApp(more));
+    // A return of 9% in the plan by age, in place of 5%.
+    const faster = enterCells(book, 'Stop early', [{ row: 4, col: 2, to: { v: 0.09 } }]);
+    expect(onTrackIn(faster, part, NOW)!.gap).toBeLessThan(was.gap);
+  });
+
+  it('is nothing without a plan by age', () => {
+    const { plan, ...datasets } = part.sheet.datasets;
+    expect(plan.length).toBeGreaterThan(40);
+    const without = { ...part, sheet: { ...part.sheet, datasets } };
+    expect(onTrackIn({ ...book, tabs: [] }, without, NOW)).toBeNull();
+    expect(planHeadersIn(part)).toEqual({ age: 'age', year: 'year', investments: 'at the start', added: 'put in', expenses: 'spent' });
+    expect(planHeadersIn(null)).toEqual({});
   });
 });

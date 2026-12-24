@@ -13,6 +13,7 @@
   --bad: #b42318;
   --warn: #b45309;
   --warn-soft: #fdf3e4;
+  --want: #c27c0e;
   font: 14px/1.45 Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -65,6 +66,85 @@ small,
   font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+/* ---- graphs beside a table ---- */
+.with-graphs {
+  display: flex;
+  flex: 1;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+.with-graphs > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.graphs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 14px;
+  width: 348px;
+  overflow-y: auto;
+}
+.graphs:empty {
+  display: none;
+}
+.graph {
+  flex: none;
+  min-height: 262px;
+  padding: 14px 16px 12px;
+}
+.graph p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.graph .good {
+  color: var(--good);
+}
+.linechart {
+  width: 100%;
+  margin-top: 8px;
+}
+.linechart svg {
+  display: block;
+}
+.linechart .axis {
+  font-size: 11px;
+  fill: var(--muted);
+}
+.linechart .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.linechart .legend > .muted {
+  flex-basis: 100%;
+}
+.linechart .legend span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.linechart .legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.linechart .legend strong {
+  color: var(--text);
+}
+/* In a narrow window the table needs all of it. */
+@media (max-width: 1160px) {
+  .graphs,
+  .ticks .wide {
+    display: none;
+  }
 }
 
 /* ---- buttons and boxes ---- */

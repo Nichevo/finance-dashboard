@@ -142,6 +142,7 @@ export class Session {
   readonly today = () => dayOf(this.now());
   /** The day and time as a sheet has them. */
   readonly time = () => sheetTime(this.now());
+  readonly clock = () => this.now();
   readonly subscribe = (f: () => void) => {
     this.listeners.add(f);
     return () => this.listeners.delete(f);

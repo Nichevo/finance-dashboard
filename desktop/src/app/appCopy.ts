@@ -11,13 +11,15 @@ import type { Workbook } from '../model/xlsx';
 export interface AppCopyState {
   /** The workbooks that the app reads. None until a copy of the Google sheet was loaded that says which. */
   workbooks: AppWorkbook[];
+  /** What the app reads in them. */
+  part: AppPart | null;
   busy: boolean;
   /** When it was last made, or found to be up to date, and why it isn't when that failed. */
   at: number | null;
   why: string | null;
 }
 
-export const noAppCopy = (): AppCopyState => ({ workbooks: [], busy: false, at: null, why: null });
+export const noAppCopy = (): AppCopyState => ({ workbooks: [], part: null, busy: false, at: null, why: null });
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -25,7 +27,6 @@ export class AppCopy {
   private state = noAppCopy();
   /** Where the master file is. */
   private folder = '';
-  private part: AppPart | null = null;
   /** What the file that is there now was made from. */
   private madeFrom = '';
   private queue: Promise<void> = Promise.resolve();
@@ -42,8 +43,7 @@ export class AppCopy {
   }
 
   private use(part: AppPart | null) {
-    this.part = part;
-    this.set({ workbooks: part ? workbooksOf(part) : [] });
+    this.set({ part, workbooks: part ? workbooksOf(part) : [] });
   }
 
   /** Reads what was kept next to the master file. */
@@ -61,7 +61,7 @@ export class AppCopy {
 
   /** Takes what the app needs out of this workbook. False when the app reads nothing in it. */
   async take(wb: Workbook, file: FileInfo): Promise<boolean> {
-    const part = await readForApp(this.part, wb, { file: file.name, at: new Date(file.modified).toISOString() });
+    const part = await readForApp(this.state.part, wb, { file: file.name, at: new Date(file.modified).toISOString() });
     if (!part) return false;
     this.use(part);
     await this.computer.writeAppPart(this.folder, JSON.stringify(part));
@@ -80,7 +80,7 @@ export class AppCopy {
   /** Makes the locked copy, unless the one that is there was made from the same. `stamp` tells versions of the book apart. */
   make(to: Settings['app'], book: Book, stamp: string): Promise<void> {
     this.queue = this.queue.then(async () => {
-      const { part } = this;
+      const { part } = this.state;
       if (!to || !part) return;
       const from = [stamp, part.sheet.signature, to.folder, to.key].join('\n');
       if (from === this.madeFrom) return;

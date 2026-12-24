@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * breakdowns, holdings, prices, the other tabs, copying for Google, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
+ * breakdowns, holdings, prices, the other tabs, the graphs, copying for Google, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -280,6 +280,27 @@ try {
   await until('a formula that was copied down looks one row further down', () => stopEarly().cells[10][8]?.f === 'G11/12' && stopEarly().cells[11][8]?.f === 'G12/12');
   await picture(page, '12 other tabs');
 
+  // The graphs beside the tables, which this window is too narrow for.
+  const graphs = page.getByRole('complementary', { name: 'Graphs' });
+  if (await graphs.count()) throw new Error('The graphs take up room in a narrow window.');
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 860, deviceScaleFactor: 1, mobile: false });
+  for (const [n, screen, title, says] of [
+    [13, 'Other tabs', 'Investments over the years', /Before your changes it/],
+    [14, 'Holdings', 'On track?', /^Your investments are/],
+    [15, 'Planning', 'Left over by month', /^Lowest ahead/],
+  ] as const) {
+    await screens.getByRole('button', { name: screen }).click();
+    await graphs.getByRole('heading', { name: title }).waitFor();
+    await graphs.getByText(says).waitFor();
+    console.log(`ok  the graph “${title}” is there`);
+    await picture(page, `${n} graphs, ${screen.toLowerCase()}`);
+  }
+  await page.getByRole('checkbox', { name: 'Graphs' }).uncheck();
+  if (await graphs.count()) throw new Error('The graphs don’t go away.');
+  await devtools.send('Emulation.clearDeviceMetricsOverride');
+  await devtools.detach();
+
   await screens.getByRole('button', { name: /^Google/ }).click();
   await page.getByText('2029 is new here').waitFor();
   for (const [what, name, right] of [
@@ -306,7 +327,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '13 google');
+    if (table === 'Main bank') await picture(page, '16 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -346,7 +367,7 @@ try {
   renameSync(spare, `${spare} is off`);
   await make.click();
   await page.getByText('isn’t there right now').waitFor();
-  await picture(page, '14 files and folders');
+  await picture(page, '17 files and folders');
   renameSync(`${spare} is off`, spare);
   await make.click();
   await page.getByText('1 day so far').waitFor();
@@ -361,7 +382,7 @@ try {
   await forApp.getByRole('button', { name: 'Use the app’s folder in Dropbox' }).click();
   await forApp.getByText('Up to date, checked').waitFor();
   await forApp.scrollIntoViewIfNeeded();
-  await picture(page, '15 the copy for the app');
+  await picture(page, '18 the copy for the app');
   const { key } = JSON.parse(readFileSync(settings, 'utf8')).app;
   const inApp = buildLedger(sheetDataOf(readToolCopy(await unlock(new Uint8Array(readFileSync(join(appFolder, LOCKED_NAME))), await openKey(key)))));
   const cards = inApp.data.columns.card_category.filter(Boolean).length - 1;

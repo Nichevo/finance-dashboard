@@ -114,6 +114,9 @@ export function enterTab(tab: Tab, entries: TabEntry[]): Tab {
   return { ...rest, cells, looks: looks.length === tab.looks.length ? tab.looks : looks, ...(Object.keys(changed).length ? { changed } : {}) };
 }
 
+/** The tab as Google still has it. */
+export const asBefore = (tab: Tab): Tab => (tab.changed ? enterTab(tab, Object.entries(tab.changed).map(([cell, was]) => ({ ...placeOf(cell), to: was }))) : tab);
+
 /** The number of a look in the list, where it is put when it isn't there yet. */
 function numberOf(looks: Look[], look: Look): number {
   const text = JSON.stringify(look);
