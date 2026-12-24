@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildLedger } from '../../../src/data/ledger';
 import { sheetDataOf } from '../../../src/data/toolCopy';
-import { readPlan } from '../../../src/model/future';
 import { KEPT_PLAN, onTrack, readKept } from '../../../src/model/onTrack';
+import { planOf } from '../../../src/model/planOf';
 import { appSheet } from '../sample/app';
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
@@ -62,7 +62,8 @@ describe('resetting the plan', () => {
 
     const { sheet } = copyForApp(later, part, TODAY);
     const data = sheetDataOf({ app: 'Finance Tool', version: 1, made: TODAY, from: {}, sheet });
-    const inApp = onTrack(buildLedger(data), readPlan(data.datasets.plan, data.config, NOW)!, readKept(data.datasets[KEPT_PLAN]))!;
+    const ledger = buildLedger(data);
+    const inApp = onTrack(ledger, planOf(ledger, NOW)!, readKept(data.datasets[KEPT_PLAN]))!;
     expect(inApp.gap).toBeCloseTo(after.gap, 1);
     expect([inApp.kept, inApp.points.slice(0, 11).every((p) => p.plan === null)]).toEqual(['2026-12-01', true]);
     expect(copyForApp(book, part, TODAY).sheet.datasets[KEPT_PLAN]).toBeUndefined();

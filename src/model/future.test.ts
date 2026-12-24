@@ -30,6 +30,20 @@ describe('retirement plan', () => {
     }
   });
 
+  it('reproduces a sheet that has the balance at the end of each year', () => {
+    const years = plan.years.map((y) => ({ ...y }));
+    const left = (y: (typeof years)[number]) => y.income + y.pension + y.inheritance - y.expenses + y.other - y.added;
+    // What was added in the first year is in its balance already.
+    for (let i = plan.start + 1; i < years.length; i++) years[i].balance = years[i - 1].balance * 1.06 + years[i].added + left(years[i - 1]);
+    const a = { ...defaultsOf(whatIfDefs(plan, nominal)), ret: 0.06, inflation: 0, partAge: 55, fullAge: 60, partShare: plan.partShare, pensionAge: 67 };
+    const path = (atYearEnd: boolean) => project({ ...plan, years, atYearEnd }, a, nominal).path;
+    // Two years before retirement, it starts to hold a reserve.
+    const working = path(true).filter((p) => p.age <= 58);
+    expect(working.length).toBeGreaterThan(15);
+    working.forEach((p, i) => expect(Math.abs(p.balance / years[plan.start + i].balance - 1)).toBeLessThan(0.0005));
+    expect(path(false)[1].balance - path(true)[1].balance).toBeCloseTo(years[plan.start].added - years[plan.start + 1].added, 6);
+  });
+
   it('responds to the what-if inputs', () => {
     const base = defaultsOf(whatIfDefs(plan, cfg));
     const at = (over: object) => project(plan, { ...base, ...over }, cfg).atEnd;

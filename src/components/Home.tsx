@@ -6,7 +6,7 @@ import { openCount } from '../model/status';
 import { loadLimits } from './HoldingsView';
 import { loadTicks } from '../ticks';
 import { homeSummary, monthName } from '../model/home';
-import { readPlan } from '../model/future';
+import { planOf } from '../model/planOf';
 import type { SafeAges, Tab } from '../model/insights';
 import { homeAlerts, safeAges, worthALook } from '../model/insights';
 import { readReference } from '../model/reference';
@@ -48,7 +48,7 @@ export function Home({ ledger, fmt, loadedAt, onOpen }: Props) {
   const toUpdate = useMemo(() => openCount(ledger, new Date(), loadTicks()), [ledger]);
   const { alerts, insights, track } = useMemo(() => {
     const ds = ledger.data.datasets ?? {};
-    const plan = readPlan(ds.plan, ledger.data.config);
+    const plan = planOf(ledger);
     const ref = readReference(ds.reference);
     const safe = plan ? safeAges(ledger, plan) : null;
     return {

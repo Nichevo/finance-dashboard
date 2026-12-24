@@ -6,14 +6,14 @@ import type { AssetShow, AssetSort } from '../model/extras';
 import { skippedGroups } from '../model/assetGroups';
 import { AssetGroups } from './AssetGroups';
 import { assetRooms, dueShare, filterAssets, partnerView, readAssets, readEndedAssets, roomTotals, upcoming, yearsLeft } from '../model/extras';
-import { readPlan } from '../model/future';
+import { planOf } from '../model/planOf';
 import type { Reference } from '../model/reference';
 import { Table, Tile } from './investUi';
 
 const mon = (y: number, m: number) => `${MONTH_NAMES[m - 1].slice(0, 3)} ${y}`;
 
 export function PartnerPage({ ledger, refs, fmt }: { ledger: Ledger; refs: Reference; fmt: Fmt }) {
-  const plan = useMemo(() => readPlan(ledger.data.datasets?.plan, ledger.data.config), [ledger]);
+  const plan = useMemo(() => planOf(ledger), [ledger]);
   const p = useMemo(() => partnerView(ledger, plan, refs), [ledger, plan, refs]);
   if (!p) return <Empty text={'Set partner_from (or a reference row partner_from), partner_food and a partner block in plan_columns to see this.'} />;
   const change = p.food ? p.food.after - p.food.before : 0;

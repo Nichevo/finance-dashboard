@@ -4,7 +4,8 @@ import type { Ledger } from '../data/ledger';
 import type { SheetData } from '../data/load';
 import type { Fmt } from '../format';
 import type { Plan } from '../model/future';
-import { outcomeGrid, project, readPlan, whatIfDefs } from '../model/future';
+import { outcomeGrid, project, whatIfDefs } from '../model/future';
+import { planOf } from '../model/planOf';
 import type { Assumptions } from '../model/scenario';
 import { defaultsOf, sanitise } from '../model/scenario';
 import { AssumptionControls } from './AssumptionControls';
@@ -27,8 +28,7 @@ function loadSaved(): Partial<Assumptions> {
 }
 
 export function Future({ data, ledger, fmt }: { data: SheetData; ledger: Ledger; fmt: Fmt }) {
-  const cfg = data.config;
-  const plan = useMemo(() => readPlan(data.datasets?.plan, cfg), [data.datasets?.plan, cfg]);
+  const plan = useMemo(() => planOf(ledger), [ledger]);
   if (!plan) {
     return (
       <div className="screen">

@@ -6,7 +6,7 @@ import type { ModelCompare, SpendVsIncome, TargetLine, Targets } from '../model/
 import { modelCompare, spendVsIncome, targetDetail, targetDefs, targets } from '../model/budget';
 import type { Txn } from '../model/merchants';
 import { merchantTrends } from '../model/spending';
-import { readPlan } from '../model/future';
+import { planOf } from '../model/planOf';
 import { Table, Tile } from './investUi';
 import { LineChart } from './LineChart';
 
@@ -27,7 +27,7 @@ export function Budget({ ledger, txns, fmt }: { ledger: Ledger; txns: Txn[]; fmt
   const cfg = data.config;
   const year = ledger.lastActual?.year ?? new Date().getFullYear();
   const t = useMemo(() => targets(ledger, year), [ledger, year]);
-  const plan = useMemo(() => readPlan(data.datasets?.plan, cfg), [data.datasets?.plan, cfg]);
+  const plan = useMemo(() => planOf(ledger), [ledger]);
   const model = useMemo(() => modelCompare(ledger, plan), [ledger, plan]);
   const income = useMemo(() => spendVsIncome(data.datasets?.spend_track, data.datasets?.spend_grid, cfg, ledger.lastActual), [data.datasets, cfg, ledger.lastActual]);
 
