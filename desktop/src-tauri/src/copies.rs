@@ -32,6 +32,16 @@ pub fn read(folder: &Path, name: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// The one that was saved last.
+pub fn newest(folder: &Path) -> io::Result<Option<Vec<u8>>> {
+    fs::read_dir(folder)?
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(is_ours))
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| fs::read(e.path()))
+        .transpose()
+}
+
 /// Doesn't wait long for another program that has the file open, because this also happens while the window closes.
 pub fn write(folder: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
     check(name)?;

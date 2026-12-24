@@ -12,6 +12,16 @@ export interface Settings {
   folder: string;
   /** The folders where statement downloads are kept. */
   statements: string[];
+  /** Where the spare backups go, and when the last one was made, in milliseconds. */
+  spare?: string | null;
+  spared?: number | null;
+}
+
+/** The spare backups there are. */
+export interface Kept {
+  /** The day of the newest one. */
+  day: string;
+  days: number;
 }
 
 export interface FoundFolder {
@@ -56,6 +66,8 @@ export interface Computer {
   writeBook(folder: string, text: string, was: string | null): Promise<string>;
   /** Keeps a version that was given up, in the backups folder. */
   setAside(folder: string, text: string): Promise<void>;
+  /** Puts the master file and the spreadsheet copy in the folder for spare backups. It can take long to say that it isn't there. */
+  keepSpare(): Promise<Kept>;
   /** A spreadsheet copy that is next to the master file, or null when there is none with this name. */
   readSpreadsheet(name: string): Promise<Uint8Array | null>;
   writeSpreadsheet(name: string, bytes: Uint8Array): Promise<void>;

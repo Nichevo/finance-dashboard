@@ -401,6 +401,83 @@ describe('the spreadsheet copy', () => {
   });
 });
 
+describe('the spare backup', () => {
+  const NAS = '\\\\NAS\\Backups\\Money';
+
+  it('is made in the folder you choose, and after each change', async () => {
+    const { pc, s } = await begun();
+    await s.finish();
+    expect(pc.spare!.size).toBe(0);
+    await s.chooseSpare();
+    expect(s.get().settings).toMatchObject({ ...SETTINGS, spare: NAS, spared: expect.any(Number) });
+    expect(await pc.settings()).toEqual(s.get().settings);
+    expect([...pc.spare!.values()]).toEqual([pc.saved!.text]);
+    expect(s.get().spare).toEqual({ busy: false, kept: { day: expect.any(String), days: 1 }, why: null });
+    const keep = vi.spyOn(pc, 'keepSpare');
+    await s.finish();
+    expect(keep).not.toHaveBeenCalled();
+    s.add();
+    await s.finish();
+    expect(keep).toHaveBeenCalledTimes(1);
+    expect([...pc.spare!.values()]).toEqual([pc.saved!.text]);
+    await s.useSpare(null);
+    s.choose(waiting(s.get().book)[0].id, 'Gifts');
+    await s.finish();
+    expect(keep).toHaveBeenCalledTimes(1);
+    expect(s.get().spare).toEqual({ busy: false, kept: null, why: null });
+  });
+
+  it('says why it couldn’t be made, and catches up later', async () => {
+    let now = new Date('2027-01-05T09:00:00');
+    const { pc, s } = await begun(demoComputer(), () => now);
+    await s.chooseSpare();
+    const place = pc.spare!;
+    pc.spare = null;
+    s.add();
+    await s.finish();
+    // Everything is saved in its own place, so this isn't worth an alarm yet.
+    expect(s.get()).toMatchObject({ save: { is: 'saved' }, spare: { why: expect.stringContaining('isn’t there right now') } });
+    expect(s.get().toast?.bad).toBeUndefined();
+    expect(s.isSpareLate()).toBe(false);
+    now = new Date('2027-01-13T09:00:00');
+    expect(s.isSpareLate()).toBe(true);
+    // Opened again the next week, with the other place still off, and then on.
+    const again = new Session(pc, () => now);
+    await again.start();
+    await vi.waitFor(() => expect(again.get().spare.why).toContain('right now'));
+    expect(again.isSpareLate()).toBe(true);
+    pc.spare = place;
+    await again.refresh();
+    await vi.waitFor(() => expect(again.get().spare.why).toBeNull());
+    expect(again.isSpareLate()).toBe(false);
+    expect([...place.values()]).toContain(pc.saved!.text);
+  });
+
+  it('never keeps the window open for long', async () => {
+    const { pc, s } = await begun();
+    await s.chooseSpare();
+    let answer = () => {};
+    pc.keepSpare = () => new Promise((_, no) => (answer = () => no(new Error('It took too long.'))));
+    s.add();
+    const done = vi.fn();
+    void s.finish().then(done);
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(done).not.toHaveBeenCalled();
+    expect(s.get().save.is).toBe('saved');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(done).toHaveBeenCalled();
+    // Another folder is chosen while it still waits for this one.
+    pc.chooseFolder = async () => 'E:\\Spare';
+    const next = s.chooseSpare();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.get().spare).toEqual({ busy: true, kept: null, why: null });
+    pc.keepSpare = async () => ({ day: '2027-01-05', days: 1 });
+    answer();
+    await next;
+    expect(s.get()).toMatchObject({ settings: { spare: 'E:\\Spare' }, spare: { busy: false, kept: { days: 1 }, why: null } });
+  });
+});
+
 describe('saving', () => {
   it('waits a moment, then saves once', async () => {
     const { pc, s } = await begun();

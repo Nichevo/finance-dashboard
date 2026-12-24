@@ -9,6 +9,7 @@ mod files;
 mod master;
 mod prices;
 mod settings;
+mod spare;
 
 use std::{
     collections::HashSet,
@@ -22,6 +23,7 @@ use chrono::Local;
 use files::{FileInfo, FoundFolder};
 use master::SavedBook;
 use settings::{Settings, SettingsFile};
+use spare::Kept;
 use tauri::{
     AppHandle, Manager, State, WebviewWindow,
     ipc::{InvokeBody, Request, Response},
@@ -174,12 +176,23 @@ fn set_aside(folder: PathBuf, text: &str) -> Answer<()> {
     master::set_aside(&folder, text, Local::now().naive_local())
 }
 
-/// The copies are always next to the master file.
-fn copies_folder(app: &AppHandle) -> Answer<PathBuf> {
+fn chosen_settings(app: &AppHandle) -> Answer<Settings> {
     settings_file(app)?
         .settings()
-        .map(|s| s.folder.into())
         .ok_or_else(|| "No folder was chosen yet.".into())
+}
+
+/// Can take a while when the other place is off or far away.
+#[tauri::command(async)]
+fn keep_spare(app: AppHandle) -> Answer<Kept> {
+    let s = chosen_settings(&app)?;
+    let spare = s.spare.ok_or("No folder was chosen for it yet.")?;
+    spare::keep(Path::new(&s.folder), Path::new(&spare))
+}
+
+/// The copies are always next to the master file.
+fn copies_folder(app: &AppHandle) -> Answer<PathBuf> {
+    chosen_settings(app).map(|s| s.folder.into())
 }
 
 #[tauri::command(async)]
@@ -240,6 +253,7 @@ fn main() {
             book_stamp,
             write_book,
             set_aside,
+            keep_spare,
             read_spreadsheet,
             write_spreadsheet,
             read_prices,

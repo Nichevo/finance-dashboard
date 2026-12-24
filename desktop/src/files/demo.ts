@@ -2,10 +2,11 @@
 import { googleCopy, statementFolder } from '../sample/files';
 import { fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
-import { ChangedElsewhere, type Computer, type FileInfo, type SavedBook, type Settings } from './computer';
+import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type SavedBook, type Settings } from './computer';
 
 const ROOT = 'C:\\Dropbox\\Money';
 const STATEMENTS = `${ROOT}\\Statements`;
+const SPARE = '\\\\NAS\\Backups\\Money';
 const MINUTE = 60_000;
 
 export interface DemoComputer extends Computer {
@@ -14,11 +15,15 @@ export interface DemoComputer extends Computer {
   saved: SavedBook | null;
   /** Versions that were given up. */
   aside: string[];
+  /** The spare backups, by day. Null while the place for them is off. */
+  spare: Map<string, string> | null;
   /** The spreadsheet copies, by name. */
   spreadsheets: Map<string, Uint8Array>;
   /** The symbols that prices were asked for. */
   wanted: string[];
 }
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 interface Options {
   copyToClipboard?: (text: string) => Promise<void>;
@@ -39,6 +44,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
     copied: [],
     saved: null,
     aside: [],
+    spare: new Map(),
     spreadsheets: new Map(),
     wanted: [],
     settings: async () => settings,
@@ -54,7 +60,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
       if (!f) throw new Error(`${path} isn’t there any more.`);
       return f.bytes;
     },
-    chooseFolder: async () => ROOT,
+    chooseFolder: async (title) => (/spare/.test(title) ? SPARE : ROOT),
     chooseFile: async (title, kind) => info(kind === 'statement' ? statements[statements.length - 1] : /shares/.test(title) ? shares : sheet),
     readBook: async () => me.saved,
     stamp: async () => me.saved?.stamp ?? null,
@@ -65,6 +71,11 @@ export function demoComputer(options: Options = {}): DemoComputer {
     },
     setAside: async (_folder, text) => {
       me.aside.push(text);
+    },
+    keepSpare: async (): Promise<Kept> => {
+      if (!me.spare) throw new Error(`The folder ${SPARE} isn’t there right now.`);
+      me.spare.set(today(), me.saved!.text);
+      return { day: today(), days: me.spare.size };
     },
     readSpreadsheet: async (name) => me.spreadsheets.get(name) ?? null,
     writeSpreadsheet: async (name, bytes) => {

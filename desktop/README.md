@@ -16,12 +16,15 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | --- | --- |
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
+| Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, and the newest spreadsheet copy. The same number of them is kept. |
 | Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
 | Which folders to use | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 | Prices | `%LOCALAPPDATA%\MarketMonitor prices`, on each PC. See below. |
 
-The tool never goes online.
+The tool never goes online. A folder on a NAS is one that Windows opens for it, like any other.
+
+To go back to a backup, close the tool, and put the backup in the place of `Finance master.json`.
 
 The spreadsheet copy is the way out. It opens in LibreOffice, Excel and Google Sheets, and its last tab says
 how to carry on in it without the tool. If you change it yourself, the tool leaves it alone and makes its
@@ -126,7 +129,7 @@ Without that program, everything works as before, and you type the values yourse
   nothing about money. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
-- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, prices, dialogs.
+- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, prices, dialogs.
 - `src/sample/` makes the made-up data that tests and pictures use.
 
 ## Rules it keeps
@@ -174,6 +177,9 @@ Without that program, everything works as before, and you type the values yourse
 - A category that the tool filled in doesn't count as evidence for later rows until it is in the sheet.
 - A save never replaces a version of the master file that this PC hasn't seen. You choose which one to
   keep, and the other one goes into the backups folder.
+- A spare backup has the date of the day that the master file changed, also when the NAS was off then and it is made
+  later. It is read back after it is made, and a damaged master file never takes its place.
+- The window doesn't wait for a NAS that is off. The tool tries again when you come back to it, and says so after a week.
 
 ## Commands
 

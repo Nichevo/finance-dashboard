@@ -12,6 +12,9 @@ use crate::files::reason;
 pub struct Settings {
     pub folder: String,
     pub statements: Vec<String>,
+    /// Where the spare backups go, and when the last one was made, in milliseconds.
+    pub spare: Option<String>,
+    pub spared: Option<i64>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -19,6 +22,8 @@ pub struct Settings {
 struct Stored {
     folder: Option<String>,
     statements: Vec<String>,
+    spare: Option<String>,
+    spared: Option<i64>,
     /// Where a copy of the sheet was last chosen.
     sheets: Option<PathBuf>,
 }
@@ -51,6 +56,8 @@ impl SettingsFile {
         Some(Settings {
             folder: s.folder?,
             statements: s.statements,
+            spare: s.spare,
+            spared: s.spared,
         })
     }
 
@@ -58,6 +65,8 @@ impl SettingsFile {
         self.store(&Stored {
             folder: Some(s.folder),
             statements: s.statements,
+            spare: s.spare,
+            spared: s.spared,
             ..self.stored()
         })
     }
@@ -90,10 +99,24 @@ mod tests {
         let mine = Settings {
             folder: "/dropbox/money".into(),
             statements: vec!["/dropbox/bank".into()],
+            spare: Some("//nas/money".into()),
+            spared: Some(1_800_000_000_000),
         };
         file.save(mine.clone()).unwrap();
         assert_eq!(file.settings(), Some(mine));
         assert_eq!(file.sheets(), Some("/downloads".into()));
+    }
+
+    #[test]
+    fn opens_the_choices_of_an_older_version() {
+        let dir = tempdir().unwrap();
+        fs::write(
+            dir.path().join("settings.json"),
+            "{\"folder\":\"/a\",\"statements\":[\"/b\"]}",
+        )
+        .unwrap();
+        let settings = SettingsFile::in_folder(dir.path()).settings().unwrap();
+        assert_eq!((settings.spare, settings.spared), (None, None));
     }
 
     #[test]

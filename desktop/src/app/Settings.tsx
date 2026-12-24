@@ -1,11 +1,12 @@
-import { when } from './format';
+import { dayLabel } from '../model/dates';
+import { plural, when } from './format';
 import { Mark } from './parts';
 import type { Session, State } from './session';
 import { version } from '../../package.json';
 
 /** Where everything is kept, and which folders are searched for statements. */
 export function Settings({ state, session }: { state: State; session: Session }) {
-  const { copy } = state;
+  const { copy, spare } = state;
   const settings = state.settings!;
   const add = async () => {
     const path = await session.computer.chooseFolder('Choose a folder with bank statements', settings.statements[0] ?? settings.folder);
@@ -36,6 +37,43 @@ export function Settings({ state, session }: { state: State; session: Session })
             <Mark ok={false}>{copy.why} The tool tries again when you leave it.</Mark>
           ) : (
             copy.at && <Mark ok>Up to date, checked {when(copy.at)}</Mark>
+          )}
+        </div>
+      </section>
+      <section className="card">
+        <h2>Your spare backup</h2>
+        {settings.spare && <p className="path">{settings.spare}</p>}
+        <p className="muted">
+          A copy in another place, such as a NAS, for when something happens to this PC or to the folder above. It gets your master file as it was at the end of each day, and the newest spreadsheet copy. The last 30 days are kept, and the first one of every month. To go back to one, close the tool and put it in the
+          place of Finance master.json.
+        </p>
+        <div className="actions">
+          {settings.spare ? (
+            <>
+              <button disabled={spare.busy} onClick={() => void session.keepSpare(true)}>
+                Make it now
+              </button>
+              <button onClick={() => void session.chooseSpare()}>Another folder</button>
+              <button className="link small" onClick={() => void session.useSpare(null)}>
+                Stop making it
+              </button>
+              {spare.busy ? (
+                <span className="muted">Making it…</span>
+              ) : spare.why ? (
+                <Mark ok={false}>
+                  {spare.why} {settings.spared ? `The last one was made ${when(settings.spared)}.` : 'There is none yet.'} The tool keeps trying.
+                </Mark>
+              ) : (
+                spare.kept &&
+                settings.spared && (
+                  <Mark ok>
+                    {dayLabel(spare.kept.day)} is there, checked {when(settings.spared)}. {plural(spare.kept.days, 'day')} so far.
+                  </Mark>
+                )
+              )}
+            </>
+          ) : (
+            <button onClick={() => void session.chooseSpare()}>Choose a folder</button>
           )}
         </div>
       </section>
