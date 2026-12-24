@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { appKey, disconnect, finishConnect, isConnected, lastSync, startConnect } from '../sync/dropbox';
+import { appKey, disconnect, finishConnect, lastSync, startConnect } from '../sync/dropbox';
 
 /** More → Sync between devices: connect Dropbox once per device, then saved scenarios and ticks follow you. */
-export function SyncPanel({ onSync }: { onSync: () => Promise<void> }) {
-  const [connected, setConnected] = useState(isConnected);
+export function SyncPanel({ onSync, connected, setConnected }: { onSync: () => Promise<void>; connected: boolean; setConnected: (on: boolean) => void }) {
   const [waiting, setWaiting] = useState(false);
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');

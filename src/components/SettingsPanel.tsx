@@ -30,7 +30,7 @@ export function SettingsPanel({ settings, onChange, onForget }: Props) {
     <section className="card">
       <h2>Settings</h2>
       <p className="muted">These settings are stored on this device only.</p>
-      <p className="muted small">Now showing: {settings.source === 'google' && settings.spreadsheetId ? 'your sheet' : 'made-up sample data'}.</p>
+      <p className="muted small">Now showing: {settings.source === 'tool' ? 'the figures from your Finance Tool' : settings.source === 'google' && settings.spreadsheetId ? 'your sheet' : 'made-up sample data'}.</p>
       <label className="field">
         <span>Google Sheet link or ID</span>
         <input value={sheet} onChange={(e) => { setSheet(e.target.value); setSaved(false); }} placeholder="https://docs.google.com/spreadsheets/d/…" autoComplete="off" />

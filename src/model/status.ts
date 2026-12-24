@@ -217,6 +217,7 @@ export const ROADMAP: RoadmapItem[] = [
   { title: 'Investments: mix against your target', state: 'done', detail: 'Drift from a target mix, what to buy or sell, and a Home alert.' },
   { title: 'Sync between devices', state: 'done', detail: 'Saved scenarios, ticks and what-if settings through a Dropbox app folder (optional).' },
   { title: 'Investments: Returns, Holdings, Risk and Currency', state: 'done', detail: 'Each holding with its share and gain or loss, flags when one company, platform, sector or currency is too big, and reminders on a set day.' },
+  { title: 'Figures from the Finance Tool', state: 'done', detail: 'A locked copy from the tool on your PC instead of the Google sheet, with a switch in More (optional).' },
   { title: 'PC helper for holdings updates', state: 'later', detail: 'Reads provider exports from a folder and updates the holdings workbook, history and snapshot.' },
 ];
 

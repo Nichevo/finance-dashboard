@@ -9,7 +9,8 @@ import type { Scenario } from './model/scenario';
 const KEY = 'dashboard.settings.v1';
 
 export interface Settings {
-  source: 'sample' | 'google';
+  /** 'tool' is the locked copy from the Finance Tool on a PC. */
+  source: 'sample' | 'google' | 'tool';
   spreadsheetId: string;
   scenarios: Scenario[];
   /** Privacy mode: dollar amounts hidden on screen (for showing someone, or in public). */
@@ -42,7 +43,7 @@ export function loadSettings(): Settings {
 /** Fills in the host's sheet when this device hasn't been given one. */
 export function withHostSheet(s: Settings, hostId: string): Settings {
   if (s.spreadsheetId || !hostId) return s;
-  return { ...s, source: 'google', spreadsheetId: hostId };
+  return { ...s, source: s.source === 'tool' ? 'tool' : 'google', spreadsheetId: hostId };
 }
 
 export function saveSettings(s: Settings): void {

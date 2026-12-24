@@ -15,23 +15,21 @@ type Bytes = Uint8Array<ArrayBuffer>;
 
 export class WrongKey extends Error {}
 
-/** A new key: 32 random bytes, as groups of letters and digits that can be typed over. */
+const GROUPS = 7;
+
+/** A new key: 140 random bits, as groups of letters and digits that can be typed over on a phone. */
 export function newKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  let bits = '';
-  for (const b of bytes) bits += b.toString(2).padStart(8, '0');
-  const letters = bits.padEnd(260, '0').match(/.{5}/g)!.map((five) => LETTERS[parseInt(five, 2)]);
+  const letters = [...crypto.getRandomValues(new Uint8Array(GROUPS * 4))].map((b) => LETTERS[b % 32]);
   return letters.join('').match(/.{4}/g)!.join('-');
 }
 
-/** The bytes of a key as it was typed or pasted. Null when it isn't a whole one. */
-export function keyBytes(key: string): Bytes | null {
-  const letters = key.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-  if (letters.length !== 52 || [...letters].some((c) => !LETTERS.includes(c))) return null;
-  const bits = [...letters].map((c) => LETTERS.indexOf(c).toString(2).padStart(5, '0')).join('');
-  if (/1/.test(bits.slice(256))) return null;
-  return Uint8Array.from({ length: 32 }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2));
+/** A key the way that it is written, from what was typed or pasted. Null when it isn't a whole one. */
+export function cleanKey(typed: string): string | null {
+  const letters = typed.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return letters.length === GROUPS * 4 && [...letters].every((c) => LETTERS.includes(c)) ? letters.match(/.{4}/g)!.join('-') : null;
 }
+
+const hash = async (bytes: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
 
 /** A key that can be used, and kept, without anyone being able to read it back. */
 export interface OpenKey {
@@ -40,11 +38,11 @@ export interface OpenKey {
   mark: Bytes;
 }
 
-export async function openKey(text: string): Promise<OpenKey> {
-  const bytes = keyBytes(text);
-  if (!bytes) throw new WrongKey('This isn’t a whole key. It has 13 groups of 4 letters and digits.');
-  const mark = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 4);
-  return { key: await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']), mark };
+export async function openKey(typed: string): Promise<OpenKey> {
+  const written = cleanKey(typed);
+  if (!written) throw new WrongKey(`This isn’t a whole key. It has ${GROUPS} groups of 4 letters and digits.`);
+  const bytes = await hash(new TextEncoder().encode(`Finance Tool ${written}`));
+  return { key: await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']), mark: (await hash(bytes)).slice(0, 4) };
 }
 
 const through = async (bytes: Bytes, by: CompressionStream | DecompressionStream): Promise<Bytes> =>

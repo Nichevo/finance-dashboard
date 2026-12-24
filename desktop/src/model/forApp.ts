@@ -85,7 +85,7 @@ function withMissing(config: AppConfig, sheet: SheetCopy, from: AppPart['from'])
 export async function readForApp(part: AppPart | null, wb: Workbook, of: CopyOf): Promise<AppPart | null> {
   const source = sourceOf(wb);
   if (wb.names.includes(CONFIG_TAB)) {
-    const { config, configGrid, headers, columns, found, missing, datasets } = await loadSheet(source, () => new Date(of.loaded));
+    const { config, configGrid, headers, columns, found, missing, datasets } = await loadSheet(source, () => new Date(of.at));
     // What came from the other workbooks is still there, as long as the app still reads it.
     const kept = config.datasets.flatMap((d) => (d.workbook && part?.from[d.workbook] && part.sheet.datasets[d.key] ? [[d.key, part.sheet.datasets[d.key]] as const] : []));
     const from = { ...Object.fromEntries(Object.entries(part?.from ?? {}).filter(([key]) => others(config).includes(key))), '': of };

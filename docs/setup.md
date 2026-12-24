@@ -52,8 +52,8 @@ Open the app → **Settings** → paste your sheet's link → **Use my sheet** �
 ## 5. Optional: sync between devices with Dropbox (about 5 minutes)
 
 Saved scenarios, Status ticks and what-if settings are kept on each device. To keep them the same
-everywhere, connect a Dropbox app folder. The sheet stays read-only, and sheet data, the sheet link and
-the Google sign-in never go to Dropbox.
+everywhere, connect a Dropbox app folder. The sheet stays read-only, and the app never sends sheet data, the sheet link or
+the Google sign-in to Dropbox.
 
 1. [Dropbox App Console](https://www.dropbox.com/developers/apps) → **Create app** → **Scoped access** →
    **App folder** → any name. The app can then only see `Apps/<name>/` in your Dropbox.
@@ -63,6 +63,19 @@ the Google sign-in never go to Dropbox.
 5. On each device: More → **Sync between devices** → **Connect Dropbox** → allow → paste the code it shows.
 
 The app syncs when it opens, when you come back to it, and when you switch away. More → Disconnect removes the sign-in from that device.
+
+### Figures from the Finance Tool instead of Google
+
+The app can show the figures of the Finance Tool on your PC (`desktop/README.md`), without Google. This goes through the same
+Dropbox folder, so do the steps above first, on at least one device.
+
+1. In the tool: load a fresh copy of the sheet on the **Google** screen. Then **Files and folders** → **The copy for your app** →
+   **Use the app's folder in Dropbox**. Load the other workbooks that it lists there too.
+2. **Copy** the key, and keep it in your password manager.
+3. On each device: More → **Finance Tool on your PC** → paste the key → **Save the key** → **Show the tool's figures**.
+
+The same place switches back to the Google sheet. Both keep an offline copy on the device, so switching needs no new sign-in
+until you want newer figures from Google.
 
 ## 6. Company drill-down (about 1 minute)
 

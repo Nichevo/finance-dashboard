@@ -8,10 +8,10 @@ import type { SheetData } from './load';
 /** The app's part of the workbooks, without the settings that it reads again itself. */
 export type SheetCopy = Pick<SheetData, 'columns' | 'found' | 'missing' | 'datasets'> & Required<Pick<SheetData, 'configGrid' | 'headers' | 'signature'>>;
 
-/** The file that a workbook's cells were read from, and when. */
+/** The file that a workbook's cells were read from, and when it was downloaded. */
 export interface CopyOf {
   file: string;
-  loaded: string;
+  at: string;
 }
 
 export interface ToolCopy {
@@ -23,6 +23,9 @@ export interface ToolCopy {
   from: Record<string, CopyOf>;
   sheet: SheetCopy;
 }
+
+/** What the locked file is called, in the app's own folder in Dropbox. */
+export const LOCKED_NAME = 'Finance for the app.locked';
 
 /** Reads what was in a copy. A newer one than this app knows is refused, because its figures could mean something else. */
 export function readToolCopy(text: string): ToolCopy {

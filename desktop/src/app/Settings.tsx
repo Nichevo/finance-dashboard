@@ -1,3 +1,4 @@
+import { AppCopyCard } from './AppCopyCard';
 import { dayLabel } from '../model/dates';
 import { plural, when } from './format';
 import { Mark } from './parts';
@@ -77,6 +78,7 @@ export function Settings({ state, session }: { state: State; session: Session })
           )}
         </div>
       </section>
+      <AppCopyCard state={state} session={session} />
       <section className="card">
         <h2>Statement folders</h2>
         <p className="muted">The tool looks here for new files when it opens and when you come back to it. It never changes them.</p>

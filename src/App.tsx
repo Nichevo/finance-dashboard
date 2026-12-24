@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { clearCache, readCache, writeCache } from './cache';
+import { clearCache, readCache, TOOL_COPY, writeCache } from './cache';
 import { Home } from './components/Home';
 import { Future } from './components/Future';
 import { Investments } from './components/Investments';
@@ -8,12 +8,15 @@ import { Status } from './components/Status';
 import { More } from './components/More';
 import { Nav, type Tab } from './components/Nav';
 import { buildLedger } from './data/ledger';
+import { loadFromTool, NotSetUp } from './data/fromTool';
 import type { SheetData } from './data/load';
 import { loadSheet } from './data/load';
 import { gridSource } from './data/source';
+import { LOCKED_NAME } from './data/toolCopy';
 import { makeFmt } from './format';
 import { usePrivacyMask } from './privacy';
-import { disconnect, isConnected, syncNow } from './sync/dropbox';
+import { disconnect, isConnected, readFile, syncNow } from './sync/dropbox';
+import { forgetKey, readKey } from './sync/toolKey';
 import { dropToken, getAccessToken, hasValidToken, isPopupDismissed, signOut } from './google/auth';
 import { applyUpdate, useUpdateReady } from './appUpdate';
 import { ageText, planRefresh } from './data/freshness';
@@ -32,6 +35,8 @@ type Status =
   | { kind: 'stale' }
   /** Google turned the token down while reading: sign in again. */
   | { kind: 'expired' }
+  /** Something has to be done in More before the Finance Tool's copy can be read. */
+  | { kind: 'setup'; message: string }
   | { kind: 'offline' }
   | { kind: 'error'; message: string };
 
@@ -48,8 +53,9 @@ export default function App() {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [tab, setTab] = useState<Tab>('home');
   const [offlineNote, setOfflineNote] = useState('');
-  const usingSample = settings.source === 'sample' || !settings.spreadsheetId;
-  const sheetId = usingSample ? '' : settings.spreadsheetId;
+  const usingTool = settings.source === 'tool';
+  const usingSample = settings.source === 'sample' || (!usingTool && !settings.spreadsheetId);
+  const sheetId = usingSample ? '' : usingTool ? TOOL_COPY : settings.spreadsheetId;
   const generation = useRef(0);
   /** The copy on screen was saved by an earlier version of the app. */
   const olderCopy = useRef(false);
@@ -78,9 +84,13 @@ export default function App() {
     }
     setStatus({ kind: 'loading' });
     try {
-      const token = await getAccessToken(interactive);
       const previous = dataRef.current;
-      const fresh = await loadSheet(googleSource(sheetId, token), undefined, (id) => googleSource(id, token), previous);
+      let fresh: SheetData;
+      if (usingTool) fresh = await loadFromTool({ connected: isConnected(), key: await readKey(), download: () => readFile(LOCKED_NAME) });
+      else {
+        const token = await getAccessToken(interactive);
+        fresh = await loadSheet(googleSource(sheetId, token), undefined, (id) => googleSource(id, token), previous);
+      }
       if (gen !== generation.current) return;
       // Nothing changed in the sheet: keep what's on screen (same charts, same
       // scroll and choices) and only note the time it was checked.
@@ -90,11 +100,12 @@ export default function App() {
       setStatus({ kind: 'idle' });
       olderCopy.current = false;
       await writeCache(sheetId, shown);
-      setOfflineNote(`Copy saved ${new Date(shown.loadedAt).toLocaleString()}. ${readNote(shown)}`);
+      setOfflineNote(`Copy ${usingTool ? 'made' : 'saved'} ${new Date(shown.loadedAt).toLocaleString()}. ${readNote(shown)}`);
     } catch (e) {
       if (gen !== generation.current) return;
       const hasCopy = !!dataRef.current;
-      if (isPopupDismissed(e)) {
+      if (e instanceof NotSetUp) setStatus({ kind: 'setup', message: e.message });
+      else if (isPopupDismissed(e)) {
         // Closing Google's window just leaves things as they were.
         setStatus(hasCopy ? { kind: 'idle' } : { kind: 'signin' });
       } else if ((e as { status?: number }).status === 401) {
@@ -106,10 +117,12 @@ export default function App() {
         setStatus({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
       }
     }
-  }, [sheetId]);
+  }, [sheetId, usingTool]);
 
   /** Reads the sheet again only when the copy is old enough, and never opens Google's window. */
   const refreshIfDue = useCallback(() => {
+    // The tool's copy is one small file that needs no sign-in, so this always looks for a newer one.
+    if (usingTool) return void refresh(false);
     const copy = dataRef.current;
     const plan = planRefresh({
       hasCopy: !!copy,
@@ -120,7 +133,7 @@ export default function App() {
     if (plan === 'refresh') void refresh(false);
     else if (plan === 'needs-signin') setStatus({ kind: 'signin' });
     else if (plan === 'stale') setStatus((s) => (s.kind === 'idle' ? { kind: 'stale' } : s));
-  }, [refresh]);
+  }, [refresh, usingTool]);
 
   // On launch or when the sheet changes: show the offline copy at once, then refresh.
   useEffect(() => {
@@ -140,7 +153,7 @@ export default function App() {
         setData(copy.data);
         dataRef.current = copy.data;
         olderCopy.current = copy.olderVersion;
-        setOfflineNote(`Copy saved ${new Date(copy.data.loadedAt).toLocaleString()}. ${readNote(copy.data)}`);
+        setOfflineNote(`Copy ${usingTool ? 'made' : 'saved'} ${new Date(copy.data.loadedAt).toLocaleString()}. ${readNote(copy.data)}`);
       } else setOfflineNote('No copy saved on this device yet.');
       // Show the saved copy and only read the sheet if it's due. Google's
       // sign-in window only ever opens from a tap: opening it on launch shows
@@ -184,6 +197,7 @@ export default function App() {
     signOut();
     await disconnect();
     clearSettings();
+    await forgetKey();
     await clearCache();
     setSettings(loadSettings());
     setTab('home');
@@ -207,8 +221,11 @@ export default function App() {
           {updateReady && (
             <span className="banner update">A new version of the app is ready. <button className="small" onClick={applyUpdate}>Update</button></span>
           )}
-          {status.kind === 'loading' && <span className="muted small">Reading the sheet…</span>}
-          {showAge && <span className="muted small">Saved copy from {age}.</span>}
+          {status.kind === 'loading' && <span className="muted small">{usingTool ? 'Looking for a newer copy from your Finance Tool…' : 'Reading the sheet…'}</span>}
+          {showAge && <span className="muted small">{usingTool ? `Your Finance Tool made this copy ${age}.` : `Saved copy from ${age}.`}</span>}
+          {status.kind === 'setup' && (
+            <span className="warn small">{status.message} <button className="small" onClick={() => setTab('more')}>Open More</button></span>
+          )}
           {status.kind === 'signin' && (
             <span className="small">Sign in with Google to read your sheet on this device. <button className="small" onClick={signIn}>Sign in with Google</button></span>
           )}
@@ -220,7 +237,7 @@ export default function App() {
           )}
           {status.kind === 'offline' && <span className="muted small">You're offline.</span>}
           {status.kind === 'error' && (
-            <span className="warn small">Couldn't read the sheet: {status.message} <button className="ghost small" onClick={signIn}>Try again</button></span>
+            <span className="warn small">Couldn't read {usingTool ? 'the copy from your Finance Tool' : 'the sheet'}: {status.message} <button className="ghost small" onClick={signIn}>Try again</button></span>
           )}
           <button
             className={`ghost small privacy${hidden ? ' on' : ''}`}
@@ -230,23 +247,23 @@ export default function App() {
           >
             {hidden ? 'Amounts hidden' : 'Hide amounts'}
           </button>
-          {!usingSample && (status.kind === 'idle' || status.kind === 'offline') && (
+          {!usingSample && (status.kind === 'idle' || status.kind === 'offline' || status.kind === 'setup') && (
             <button
               className="ghost small refresh"
               onClick={signIn}
-              aria-label="Read the latest from the sheet"
-              title={tokenValid ? 'Read the latest from the sheet' : 'Opens Google sign-in, then reads the latest from the sheet'}
+              aria-label={usingTool ? 'Look for a newer copy' : 'Read the latest from the sheet'}
+              title={usingTool ? 'Look for a newer copy from your Finance Tool' : tokenValid ? 'Read the latest from the sheet' : 'Opens Google sign-in, then reads the latest from the sheet'}
             >
-              {tokenValid ? 'Refresh' : 'Sign in & refresh'}
+              {tokenValid || usingTool ? 'Refresh' : 'Sign in & refresh'}
             </button>
           )}
         </div>
 
         {tab === 'more' && (
-          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} onSync={sync} ledger={ledger} fmt={fmt} />
+          <More settings={settings} onChange={update} onForget={() => void forget()} onClearOffline={() => void clearOffline()} offlineNote={offlineNote} onStatus={() => { setTab('status'); window.scrollTo(0, 0); }} onSync={sync} onRead={() => void refresh(false)} ledger={ledger} fmt={fmt} />
         )}
-        {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && status.kind !== 'offline' && <p className="muted pad">Loading…</p>}
-        {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin' || status.kind === 'offline') && <p className="muted pad">Nothing saved on this device yet. Sign in with Google to read your sheet, or switch to sample data in More.</p>}
+        {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && status.kind !== 'offline' && status.kind !== 'setup' && <p className="muted pad">Loading…</p>}
+        {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin' || status.kind === 'offline' || status.kind === 'setup') && <p className="muted pad">{usingTool ? 'Nothing from your Finance Tool on this device yet.' : 'Nothing saved on this device yet. Sign in with Google to read your sheet, or switch to sample data in More.'}</p>}
         {ledger && fmt && data && tab === 'home' && <Home key={syncGen} ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
         {ledger && fmt && tab === 'spending' && <Spending key={contentKey + sheetId + syncGen} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status key={syncGen} ledger={ledger} />}

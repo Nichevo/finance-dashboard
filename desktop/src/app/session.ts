@@ -3,6 +3,8 @@
  * file while the tool is open, saves it shortly after each change, and can go
  * back a step. The screens only draw what is in `State`.
  */
+import { CONFIG_TAB } from '../../../src/config/appConfig';
+import { newKey } from '../../../src/data/locked';
 import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type Settings } from '../files/computer';
 import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
 import { compareWithGoogle, type Comparison } from '../model/compare';
@@ -21,7 +23,8 @@ import { findShares, type FoundShare } from '../model/sharesTab';
 import { madeFrom, spreadsheetOf } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
-import { openWorkbook } from '../model/xlsx';
+import { openWorkbook, type Workbook } from '../model/xlsx';
+import { AppCopy, noAppCopy, type AppCopyState } from './appCopy';
 
 export type SaveState =
   | { is: 'saved'; at: number | null }
@@ -68,6 +71,8 @@ export interface State {
   copy: { name: string; at: number | null; why: string | null };
   /** The spare backups: what is there, or why the last one wasn't made. */
   spare: { busy: boolean; kept: Kept | null; why: string | null };
+  /** The locked copy for the app. */
+  app: AppCopyState;
   check: SheetCheck | null;
   /** Prices of shares and exchange rates, or why there are none. Both are empty until MarketMonitor saves some. */
   prices: Prices | null;
@@ -94,8 +99,8 @@ const valuesOf = (cells: WorthCell[]) => `${count(cells.length, 'value')}${new S
 const dayOf = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
 
 /** Reads a copy of the sheet into the book and checks every total against it. */
-function readSheet(book: Book, bytes: Uint8Array, file: string, now: Date): { book: Book; check: SheetCheck } {
-  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(openWorkbook(bytes), dayOf(now)), file, now.toISOString());
+function readSheet(book: Book, wb: Workbook, file: string, now: Date): { book: Book; check: SheetCheck } {
+  const { book: next, asGoogle, copy, ...merged } = mergeGoogle(book, readGoogleCopy(wb, dayOf(now)), file, now.toISOString());
   // The first time every row is new, which is nothing to report.
   const added = book.rows.length ? merged.added : 0;
   return { book: next, check: { file, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy) } };
@@ -105,7 +110,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, at: null, why: null },
-    spare: { busy: false, kept: null, why: null }, check: null, prices: null, noPrices: null, toast: null,
+    spare: { busy: false, kept: null, why: null }, app: noAppCopy(), check: null, prices: null, noPrices: null, toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -119,8 +124,10 @@ export class Session {
   private queue: Promise<void> = Promise.resolve();
   private notStatements = new Set<string>();
   private toasts = 0;
+  private readonly appCopy: AppCopy;
 
   constructor(readonly computer: Computer, private readonly now: () => Date = () => new Date()) {
+    this.appCopy = new AppCopy(computer, now, (app) => this.set({ app }));
     computer.beforeClose(() => this.finish());
   }
 
@@ -166,6 +173,7 @@ export class Session {
     const book = readBook(saved.text);
     this.stamp = saved.stamp;
     this.set({ phase: 'ready', why: null, settings, book, past: [], news: null, save: { is: 'saved', at: null } });
+    await this.appCopy.open(settings.folder);
     await this.look();
     await this.price();
     // What the last one missed, if the place for it was off then.
@@ -180,9 +188,11 @@ export class Session {
       if (!(await this.open(settings))) {
         if (!sheet) throw new Error('Choose a copy of your Google sheet first.');
         this.set({ busy: `Reading ${sheet.name}…` });
-        const bytes = await this.computer.read(sheet.path);
-        const { book, check } = readSheet(emptyBook(), bytes, sheet.name, this.now());
+        const wb = openWorkbook(await this.computer.read(sheet.path));
+        const { book, check } = readSheet(emptyBook(), wb, sheet.name, this.now());
         this.stamp = await this.computer.writeBook(settings.folder, writeBook(book), '');
+        await this.appCopy.open(settings.folder);
+        await this.appCopy.look(wb, sheet);
         this.set({ phase: 'ready', why: null, settings, book, check, past: [], save: { is: 'saved', at: this.now().getTime() } });
         await this.look();
         await this.price();
@@ -377,7 +387,11 @@ export class Session {
   async sharesFrom(): Promise<{ file: string; found: FoundShare[] } | null> {
     try {
       const file = await this.computer.chooseFile('Choose a copy of the sheet with your shares', 'spreadsheet');
-      return file && { file: file.name, found: findShares(openWorkbook(await this.computer.read(file.path))) };
+      if (!file) return null;
+      const wb = openWorkbook(await this.computer.read(file.path));
+      // The app may read things in this one as well.
+      if (!wb.names.includes(CONFIG_TAB)) await this.appCopy.look(wb, file);
+      return { file: file.name, found: findShares(wb) };
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
       return null;
@@ -389,8 +403,9 @@ export class Session {
   async loadSheet(file: FileInfo) {
     this.set({ busy: `Reading ${file.name}…` });
     try {
-      const bytes = await this.computer.read(file.path);
-      const { book, check } = readSheet(this.state.book, bytes, file.name, this.now());
+      const wb = openWorkbook(await this.computer.read(file.path));
+      const { book, check } = readSheet(this.state.book, wb, file.name, this.now());
+      await this.appCopy.look(wb, file);
       this.change(book, `loading ${file.name}`);
       this.set({ check });
       await this.price();
@@ -470,6 +485,7 @@ export class Session {
     await this.queue;
     if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
     if (this.copied !== this.stamp) await this.makeCopy();
+    await this.makeAppCopy();
     await Promise.race([this.keepSpare(), new Promise((done) => setTimeout(done, SPARE_WAIT))]);
   }
 
@@ -522,6 +538,52 @@ export class Session {
     const { settings, spare } = this.state;
     return !!settings?.spare && !!spare.why && this.now().getTime() - (settings.spared ?? 0) > SPARE_LATE;
   };
+
+  // ---- the copy for the app ----
+
+  private async makeAppCopy() {
+    const { phase, settings, save, book } = this.state;
+    if (phase === 'ready' && save.is === 'saved') await this.appCopy.make(settings?.app, book, this.stamp);
+  }
+
+  /** Asks for the app's folder. The key stays the same, so that the app can still open the next one. */
+  async chooseAppFolder() {
+    const { app } = this.state.settings!;
+    const folder = await this.computer.chooseFolder('Choose the folder that your app has in Dropbox', app?.folder ?? (await this.computer.dropbox()) ?? undefined);
+    if (folder) await this.useApp({ folder, key: app?.key ?? newKey() });
+  }
+
+  /** Null stops making it. The one that is there stays. */
+  async useApp(app: Settings['app']) {
+    const settings = { ...this.state.settings!, app };
+    await this.computer.saveSettings(settings);
+    this.set({ settings });
+    this.appCopy.forget();
+    await this.makeAppCopy();
+  }
+
+  /** Makes it again, whatever is there. */
+  async renewAppCopy() {
+    this.appCopy.forget();
+    await this.finish();
+  }
+
+  /** Loads another workbook that the app reads. */
+  async loadForApp() {
+    const file = await this.computer.chooseFile('Choose a copy of a workbook that the app reads', 'spreadsheet');
+    if (!file) return;
+    try {
+      const wb = openWorkbook(await this.computer.read(file.path));
+      if (wb.names.includes(CONFIG_TAB)) return await this.loadSheet(file);
+      if (!(await this.appCopy.take(wb, file))) return this.tell(`The app reads nothing in ${file.name}.`, { bad: true });
+      await this.makeAppCopy();
+      this.tell(`Took what the app needs from ${file.name}.`);
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  // ---- the spreadsheet copy ----
 
   /**
    * Makes the spreadsheet copy, unless the one that is there was made from this version of the master file. A copy

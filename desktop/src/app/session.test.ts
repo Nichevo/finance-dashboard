@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildLedger } from '../../../src/data/ledger';
+import { newKey, openKey, unlock } from '../../../src/data/locked';
+import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
 import { demoComputer, type DemoComputer } from '../files/demo';
 import { readBook } from '../model/book';
 import { figuresOf } from '../model/figures';
@@ -475,6 +478,89 @@ describe('the spare backup', () => {
     answer();
     await next;
     expect(s.get()).toMatchObject({ settings: { spare: 'E:\\Spare' }, spare: { busy: false, kept: { days: 1 }, why: null } });
+  });
+});
+
+describe('the copy for the app', () => {
+  /** What the app would show, with this key. */
+  const inApp = async (pc: DemoComputer, key: string) => buildLedger(sheetDataOf(readToolCopy(await unlock(new Uint8Array(pc.locked!), await openKey(key)))));
+  const files = (s: Session) => s.get().app.workbooks.map((w) => w.from?.file ?? null);
+
+  it('goes to its folder under lock, and again after a change', async () => {
+    const { pc, s } = await begun();
+    expect(files(s)).toEqual(['Sample finances.xlsx', null]);
+    await s.finish();
+    expect(pc.locked).toBeNull();
+    await s.chooseAppFolder();
+    const { folder, key } = s.get().settings!.app!;
+    expect(folder).toBe(await pc.appFolder());
+    expect(s.get().app).toMatchObject({ busy: false, why: null, at: expect.any(Number) });
+    const first = pc.locked;
+    const before = await inApp(pc, key);
+    // Nothing changed, so there is nothing to send.
+    await s.finish();
+    expect(pc.locked).toBe(first);
+    s.enter([{ when: '2027-03', key: 'groceries', entry: 5000 }], 'a change');
+    await s.finish();
+    const after = await inApp(pc, key);
+    const at = after.monthRow(2027, 3)!.row;
+    expect(after.num('groceries', at)).toBe(5000);
+    expect(after.num('left_over', at)).toBeLessThan(before.num('left_over', at));
+  });
+
+  it('takes along what the app reads in another workbook', async () => {
+    const { pc, s } = await begun();
+    await s.chooseAppFolder();
+    const { key } = s.get().settings!.app!;
+    expect((await inApp(pc, key)).data.datasets.funds).toBeUndefined();
+    await s.loadForApp();
+    expect(files(s)).toEqual(['Sample finances.xlsx', 'Sample funds.xlsx']);
+    expect((await inApp(pc, key)).data.datasets.funds.length).toBeGreaterThan(20);
+    // Another session has them too, also after a fresh copy of the sheet.
+    const other = new Session(pc);
+    await other.start();
+    expect(files(other)).toEqual(['Sample finances.xlsx', 'Sample funds.xlsx']);
+    await other.loadSheet((await pc.downloads())[0]);
+    expect(files(other)).toEqual(['Sample finances.xlsx', 'Sample funds.xlsx']);
+    pc.chooseFile = async () => (await pc.downloads())[1];
+    await other.loadForApp();
+    expect(other.get().toast).toMatchObject({ bad: true, text: 'The app reads nothing in Sample investments.xlsx.' });
+  });
+
+  it('can have another key, and can stop', async () => {
+    const { pc, s } = await begun();
+    await s.chooseAppFolder();
+    const { folder, key } = s.get().settings!.app!;
+    const next = newKey();
+    await s.useApp({ folder, key: next });
+    expect((await inApp(pc, next)).months.length).toBeGreaterThan(12);
+    await expect(inApp(pc, key)).rejects.toThrow('another key');
+    const last = pc.locked;
+    await s.useApp(null);
+    s.add();
+    await s.finish();
+    expect(pc.locked).toBe(last);
+  });
+
+  it('never stands in the way of loading the sheet', async () => {
+    const pc = demoComputer();
+    pc.writeAppPart = async () => Promise.reject(new Error('The disk is full.'));
+    const { s } = await begun(pc);
+    expect(s.get()).toMatchObject({ phase: 'ready', app: { why: expect.stringContaining('The disk is full.') } });
+    await s.loadSheet((await pc.downloads())[0]);
+    expect(s.get().check!.file).toBe('Sample finances.xlsx');
+  });
+
+  it('says why it couldn’t be made, and tries again', async () => {
+    const { pc, s } = await begun();
+    const write = pc.writeLocked;
+    pc.writeLocked = async () => Promise.reject(new Error('The folder isn’t there right now.'));
+    await s.chooseAppFolder();
+    expect(s.get().app).toMatchObject({ busy: false, why: 'The folder isn’t there right now.' });
+    pc.writeLocked = write;
+    await s.finish();
+    expect(s.get().app.why).toBeNull();
+    expect(pc.locked).not.toBeNull();
   });
 });
 

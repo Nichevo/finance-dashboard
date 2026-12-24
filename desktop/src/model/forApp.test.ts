@@ -15,7 +15,7 @@ import { addYear } from './planYears';
 import { openWorkbook } from './xlsx';
 
 const LOADED = '2026-12-24T09:00:00.000Z';
-const of = (file: string) => ({ file, loaded: LOADED });
+const of = (file: string) => ({ file, at: LOADED });
 const open = (bytes: Uint8Array) => openWorkbook(bytes);
 
 let book: Book;

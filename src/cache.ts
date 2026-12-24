@@ -9,6 +9,9 @@ import type { SheetData } from './data/load';
 const DB = 'dashboard-offline';
 const STORE = 'sheet';
 const KEY = 'latest';
+/** The Finance Tool's copy has a place of its own, so that switching to it and back needs no sign-in. */
+export const TOOL_COPY = 'finance-tool';
+const keyOf = (sheetId: string) => (sheetId === TOOL_COPY ? TOOL_COPY : KEY);
 
 declare const __BUILD_ID__: string;
 /** The app build that saved a copy; a copy from another build was read with older rules. */
@@ -65,7 +68,7 @@ export function reviveCopy(c: Cached | undefined, sheetId: string, build: string
 
 export async function readCache(sheetId: string): Promise<Copy | null> {
   try {
-    return reviveCopy(await run<Cached | undefined>('readonly', (s) => s.get(KEY)), sheetId);
+    return reviveCopy(await run<Cached | undefined>('readonly', (s) => s.get(keyOf(sheetId))), sheetId);
   } catch {
     return null;
   }
@@ -73,7 +76,7 @@ export async function readCache(sheetId: string): Promise<Copy | null> {
 
 export async function writeCache(sheetId: string, data: SheetData): Promise<void> {
   try {
-    await run('readwrite', (s) => s.put({ sheetId, build: BUILD, data } satisfies Cached, KEY));
+    await run('readwrite', (s) => s.put({ sheetId, build: BUILD, data } satisfies Cached, keyOf(sheetId)));
   } catch {
     /* storage full or blocked: the app still works online */
   }
@@ -81,7 +84,7 @@ export async function writeCache(sheetId: string, data: SheetData): Promise<void
 
 export async function clearCache(): Promise<void> {
   try {
-    await run('readwrite', (s) => s.delete(KEY));
+    await run('readwrite', (s) => s.clear());
   } catch {
     /* nothing stored */
   }

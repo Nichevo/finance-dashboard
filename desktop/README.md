@@ -16,10 +16,12 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | --- | --- |
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
-| Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, and the newest spreadsheet copy. The same number of them is kept. |
+| Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copy, and the app data below. The same number of days is kept. |
 | Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, and what you own and owe with its returns. It is made again when you leave or close the tool after a change. |
+| Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
+| App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
-| Which folders to use | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
+| Which folders to use, and the key of the copy for the app | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 | Prices | `%LOCALAPPDATA%\MarketMonitor prices`, on each PC. See below. |
 
 The tool never goes online. A folder on a NAS is one that Windows opens for it, like any other.
@@ -104,6 +106,19 @@ online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`
 
 Without that program, everything works as before, and you type the values yourself.
 
+## The copy for the app
+
+The finance app in this repository can show the figures of this tool instead of the Google sheet's. Under **Files and
+folders → The copy for your app**, the tool puts a locked file in the folder that the app has in Dropbox. Each device opens
+it with the key that the tool shows there. Dropbox only ever has the locked file.
+
+- What the app shows is in the sheet's `AppConfig` tab (see `docs/appconfig.md`), so the tool goes by that too. It reads it
+  whenever a copy of the sheet is loaded. The other workbooks that the app reads are recognised by their tabs.
+- Bank rows, the planning table with its years and budgets, breakdowns and holdings come from the tool. Everything else is as
+  it was in the last copy of the workbook that has it. So is a figure in another tab that the sheet works out from the plan.
+- The file is `FINLOCK1`, 4 bytes that tell which key, 12 random bytes, and the rest: JSON, gzipped, under AES-256-GCM.
+  `src/data/locked.ts` and `src/data/toolCopy.ts`, in the app's own part of the repository, are what both of them use.
+
 ## How it fits together
 
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:
@@ -122,14 +137,15 @@ Without that program, everything works as before, and you type the values yourse
   - the Google sheet: reading a copy (`xlsx.ts`, `googleCopy.ts`, `planTab.ts`, `planFormula.ts`,
     `detailsTab.ts`, `holdingsTab.ts`), the way there and back (`googleSync.ts`, `planToGoogle.ts`, `holdingsToGoogle.ts`) and
     comparing (`compare.ts`)
+  - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `copyParts.ts`,
     `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
-  screens next to it only draw what it holds. `Grid.tsx` is the table that works like a sheet, and knows
+  screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
-- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, prices, dialogs.
+- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.
 - `src/sample/` makes the made-up data that tests and pictures use.
 
 ## Rules it keeps
@@ -179,6 +195,10 @@ Without that program, everything works as before, and you type the values yourse
   keep, and the other one goes into the backups folder.
 - A spare backup has the date of the day that the master file changed, also when the NAS was off then and it is made
   later. It is read back after it is made, and a damaged master file never takes its place.
+- The copy for the app is only written when it is locked, and its key is never next to it. It is made again when you leave or
+  close the tool, if something in it changed.
+- What the sheet leaves empty stays empty in it: a total that starts later than the figures under it, or a month at the end
+  that has no plan yet.
 - The window doesn't wait for a NAS that is off. The tool tries again when you come back to it, and says so after a week.
 
 ## Commands

@@ -6,6 +6,7 @@
 
 mod copies;
 mod files;
+mod for_app;
 mod master;
 mod prices;
 mod settings;
@@ -210,6 +211,33 @@ fn write_spreadsheet(app: AppHandle, request: Request<'_>) -> Answer<()> {
     copies::write(&copies_folder(&app)?, name.unwrap_or_default(), bytes)
 }
 
+/// The folder that the finance app has in Dropbox, when the app was connected to it.
+#[tauri::command(async)]
+fn app_folder() -> Option<String> {
+    for_app::folder(Path::new(&dropbox()?)).map(text)
+}
+
+#[tauri::command(async)]
+fn read_app_part(folder: PathBuf) -> Answer<Option<String>> {
+    for_app::read_part(&folder)
+}
+
+#[tauri::command(async)]
+fn write_app_part(folder: PathBuf, text: &str) -> Answer<()> {
+    for_app::write_part(&folder, text)
+}
+
+#[tauri::command(async)]
+fn write_locked(app: AppHandle, request: Request<'_>) -> Answer<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The copy for the app didn’t arrive as a file.".into());
+    };
+    let to = chosen_settings(&app)?
+        .app
+        .ok_or("No folder was chosen for the app yet.")?;
+    for_app::write_locked(Path::new(&to.folder), bytes)
+}
+
 /// Only two files in one folder of this PC can be used for this, and neither has an amount in it.
 fn prices_folder(app: &AppHandle) -> Answer<PathBuf> {
     app.path()
@@ -256,6 +284,10 @@ fn main() {
             keep_spare,
             read_spreadsheet,
             write_spreadsheet,
+            app_folder,
+            read_app_part,
+            write_app_part,
+            write_locked,
             read_prices,
             want_prices
         ])

@@ -8,6 +8,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::files::reason;
 
+/// Where the copy for the app goes, and the key that locks it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct AppFolder {
+    pub folder: String,
+    pub key: String,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Settings {
     pub folder: String,
@@ -15,6 +22,7 @@ pub struct Settings {
     /// Where the spare backups go, and when the last one was made, in milliseconds.
     pub spare: Option<String>,
     pub spared: Option<i64>,
+    pub app: Option<AppFolder>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -24,6 +32,7 @@ struct Stored {
     statements: Vec<String>,
     spare: Option<String>,
     spared: Option<i64>,
+    app: Option<AppFolder>,
     /// Where a copy of the sheet was last chosen.
     sheets: Option<PathBuf>,
 }
@@ -58,6 +67,7 @@ impl SettingsFile {
             statements: s.statements,
             spare: s.spare,
             spared: s.spared,
+            app: s.app,
         })
     }
 
@@ -67,6 +77,7 @@ impl SettingsFile {
             statements: s.statements,
             spare: s.spare,
             spared: s.spared,
+            app: s.app,
             ..self.stored()
         })
     }
@@ -101,6 +112,10 @@ mod tests {
             statements: vec!["/dropbox/bank".into()],
             spare: Some("//nas/money".into()),
             spared: Some(1_800_000_000_000),
+            app: Some(AppFolder {
+                folder: "/dropbox/apps/money".into(),
+                key: "0000-ZZZZ".into(),
+            }),
         };
         file.save(mine.clone()).unwrap();
         assert_eq!(file.settings(), Some(mine));
@@ -117,6 +132,7 @@ mod tests {
         .unwrap();
         let settings = SettingsFile::in_folder(dir.path()).settings().unwrap();
         assert_eq!((settings.spare, settings.spared), (None, None));
+        assert_eq!(settings.app, None);
     }
 
     #[test]

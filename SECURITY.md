@@ -14,17 +14,19 @@ anyone. **It holds code and made-up sample data only.**
 
 | Thing | Where it lives |
 | --- | --- |
-| Financial data | The private Google Sheet. Each device reads it directly after Google sign-in. Each device keeps one offline copy of the last read in its own IndexedDB (More → Clear offline data removes it). |
+| Financial data | The private Google Sheet. Each device reads it directly after Google sign-in. Each device keeps one offline copy of the last read in its own IndexedDB (More → Clear offline data removes it). With the Finance Tool as the source, the locked copy below takes the place of the sheet. |
 | Which columns the app reads | The `AppConfig` tab inside the sheet (see `docs/appconfig.md`). Real header names never go in this repo. |
 | Spreadsheet ID | Cloudflare Pages environment variable `VITE_DEFAULT_SHEET` (optional, so every device opens it), or typed into More on a device and stored in that browser only. |
 | Google OAuth client ID | Cloudflare Pages environment variable `VITE_GOOGLE_CLIENT_ID` (and `.env.local` for local dev, which is git-ignored). |
 | Custom domain, Access policy | Cloudflare dashboard. |
-| Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). Only those stores go to Dropbox, never sheet data, the sheet ID or the Google token. |
+| Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). The app only sends those stores to Dropbox, never sheet data, the sheet ID or the Google token. |
 | Dropbox app key | Cloudflare Pages environment variable `VITE_DROPBOX_APP_KEY` (optional). No app secret is used (PKCE). |
-| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it. The tool never goes online: Dropbox does the syncing. |
-| Finance Tool's spare backup | Copies of the master file and the spreadsheet, in another folder you choose, such as one on a NAS at home. They aren't encrypted, so keep that folder to yourself. |
+| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it. `Finance app data.json` next to it has what the app reads in the sheet and the other workbooks. The tool never goes online: Dropbox does the syncing. |
+| Finance Tool's copy for the app | `Finance for the app.locked`, in the app's own Dropbox folder: figures and bank rows under AES-256-GCM, so Dropbox can't read them. Optional. |
+| Key of that copy | `settings.json` of the Finance Tool on the PC, and each device that was given it, in IndexedDB as a key that the browser can use but not show. Never in Dropbox and never in this repo. Best also in your password manager. |
+| Finance Tool's spare backup | Copies of the master file, the spreadsheet and the app data, in another folder you choose, such as one on a NAS at home. They aren't encrypted, so keep that folder to yourself. |
 | Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows in it. |
-| Finance Tool's folders | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
+| Finance Tool's folders and key | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
 | Which prices the Finance Tool needs | `%LOCALAPPDATA%\MarketMonitor prices` on each PC: only symbols of shares and exchange rates, for MarketMonitor, which looks them up. Never how many there are or what they are worth. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
 
@@ -63,8 +65,11 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 - It has no network access: the window may only talk to the app itself (Content-Security-Policy in
   `desktop/src-tauri/tauri.conf.json`), and the Rust side has no code that goes online.
 - The screens can only read files that the app listed for them (statement folders and Downloads) or that you
-  chose yourself. Only the master file, its backups, the spreadsheet copy, the spare backup of both, this PC's settings
-  and the list of symbols that need a price are ever written. That list can only hold symbols: the Rust side checks each of them.
+  chose yourself. Only the master file, its backups, the spreadsheet copy, the app data, the spare backup of these, the copy for
+  the app, this PC's settings and the list of symbols that need a price are ever written. That list can only hold symbols:
+  the Rust side checks each of them. It also refuses to write a copy for the app that isn't locked.
+- Whoever has the key of the copy for the app and the file can read it. If a device is lost, make up a new key in the tool
+  (Files and folders) and give it to the other devices. What was already on the lost device stays there until it is wiped.
 - Tests, the browser demo and the check on GitHub's Windows PC use made-up data (`desktop/src/sample/`).
 
 ## In the app
@@ -91,6 +96,8 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   variable `SEC_USER_AGENT` (e.g. "Home dashboard" plus a contact email); it is never committed.
 - Investments → Platforms works out platform fees and switching costs on the device from the holdings and the
   Platform fees tab (or built-in public fees). It makes no network calls; its source links just open the platforms' own pages.
+- With the Finance Tool as the source, the app downloads the locked copy from its own Dropbox folder and opens it on the device.
+  It never writes that file. The offline copy of it is kept like the one of the sheet.
 - The optional Dropbox sync uses App folder access only. Its refresh token is kept in that device's
   localStorage; More → Disconnect (or signing out and forgetting the device) revokes and removes it.
 - Privacy mode (Hide amounts, top of every screen) hides dollar amounts on screen for showing the app
