@@ -373,11 +373,14 @@ function textOf(book: Book, w: Worths, show: Show, r: Row, c: HoldingColumn): Gr
   const isAhead = r.is === 'month' && r.ahead;
   const isValue = show === 'worth' && c.is === 'one';
   const isGrowth = r.is === 'expected' && c.is === 'one';
-  const entry = isGrowth || (isMonth && isValue) ? worthAt(book, r.when, c.key) : null;
+  /** Whether what was typed in is what the cell shows. */
+  const isTyped = isGrowth || (isMonth && isValue);
+  const entry = isTyped ? worthAt(book, r.when, c.key) : null;
+  const mark = isTyped && isWorthForGoogle(book, r.when, c.key) ? 'changed' : undefined;
   const { n, as } = its;
   if (its.isThin) return { text: '–', className: 'part', title: THIN };
   // Nothing at all stays blank, so that the figures stand out.
-  if (n === undefined || (as === 'money' && Math.abs(n) < 0.005 && entry === null)) return { text: '', className: isGrowth || isMonth ? markOf(book, r, c) : undefined };
+  if (n === undefined || (as === 'money' && Math.abs(n) < 0.005 && entry === null)) return { text: '', className: mark };
   const isCost = c.earns === 'costs';
   /** Whether it is about a gain, so that green is good and red is bad. */
   const isGain = !isBottom(r) ? c.is === 'growth' || c.is === 'return' || ((show === 'gain' || show === 'rate') && c.key !== WEALTH) : r.is !== 'paid' && r.is !== 'expected';
@@ -387,11 +390,8 @@ function textOf(book: Book, w: Worths, show: Show, r: Row, c: HoldingColumn): Gr
     entry !== null && (isGrowth || isAhead) && 'typed',
     isMonth && isValue && !isAhead && isMissed(book, r.when, c.key) && 'missed',
     its.since && 'part',
-    markOf(book, r, c),
+    mark,
   ].filter(Boolean).join(' ');
   const text = `${isCost && isBottom(r) ? 'costs ' : ''}${figureText(its)}`;
   return { text, ...(className ? { className } : {}), ...(its.since ? { title: `Since ${dateLabel(its.since)}, so less than a year` } : {}) };
 }
-
-/** Set when a cell was changed here and Google doesn't have that yet. */
-const markOf = (book: Book, r: Row, c: HoldingColumn) => (c.is === 'one' && r.when && isWorthForGoogle(book, r.when, c.key) ? 'changed' : undefined);

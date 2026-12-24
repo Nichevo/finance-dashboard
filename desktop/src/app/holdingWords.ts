@@ -84,7 +84,7 @@ function paidUpTo(facts: Facts, c: HoldingColumn, month: string): Words {
 
 const gainAt = (c: HoldingColumn, month: string): Words => [`Worth ${dollars(c.sums.worth(month) ?? 0)}, with ${dollars(c.sums.added(null, month))} paid in`];
 
-/** What a return says, or what a loan costs. `time` is what it is over, when that isn't all of it. */
+/** What a return says after its percentage, or what a loan costs. `some` is what it is over, when that isn't all of it. */
 function returned({ w, f }: Facts, c: HoldingColumn, from: string | null, to: string, some?: string): Words {
   const its = c.sums.earned(from, to);
   if (!its) return [''];
@@ -92,11 +92,11 @@ function returned({ w, f }: Facts, c: HoldingColumn, from: string | null, to: st
   if (c.earns === 'costs') {
     const months = f.months.filter((m) => m > (from ?? '') && m <= to);
     const interest = c.of.reduce((n, h) => n + (h.interest ? f.sum(months.filter((m) => w.at(m, h.key)), h.interest) : 0), 0);
-    return [`What it costs in a year: the interest ${time}, as a part of what you owed`, `${dollars(interest)} interest`];
+    return [`a year: the interest ${time}, as a part of what you owed`, `${dollars(interest)} interest`];
   }
   const [start, added] = [from === null ? 0 : (c.sums.worth(from) ?? 0), c.sums.added(from, to)];
   return [
-    its.isThin ? THIN : its.isYearly ? `The yearly interest at which a savings account would have come to the same, ${time}` : `What it grew since ${dateLabel(its.since)}, which is less than a year`,
+    its.isThin ? THIN : its.isYearly ? `a year, like interest on savings, ${time}` : `in all since ${dateLabel(its.since)}, which is less than a year`,
     list([...(isSome(start) ? [`${dollars(start)} at the start`] : []), ...(isSome(added) ? [paidText(added)] : []), `${dollars(c.sums.worth(to) ?? 0)} at the end`]),
   ];
 }
@@ -106,7 +106,7 @@ function bottomSays(facts: Facts, what: Summary, c: HoldingColumn, { n, isThin }
   if (what === 'expected') {
     if (c.is !== 'one') return [n === undefined ? '' : 'What you expect of all of them together, going by what each is worth now'];
     if (c.of[0].is === 'loan' || c.of[0].is === 'rate') return [''];
-    return [n === undefined ? 'Type how much you expect it to grow in a year, such as 5%. Its forecasts then go by that.' : 'What you expect it to grow in a year. Its forecasts go by this.'];
+    return n === undefined ? ['Type how much you expect it to grow in a year, such as 5%', 'Its forecasts then go by that'] : ['What you expect it to grow in a year', 'Its forecasts go by this'];
   }
   if (n === undefined && !isThin) return [''];
   if (what === 'paid') return paidUpTo(facts, c, w.last);

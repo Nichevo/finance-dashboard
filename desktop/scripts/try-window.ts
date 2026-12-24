@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * copying for Google, closing and opening again. GitHub runs it after every Windows build.
+ * holdings, copying for Google, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -100,13 +100,14 @@ async function picture(page: Page, name: string) {
   if (over > 0) throw new Error(`In picture "${name}", something sticks out of the window by ${over} pixels.`);
 }
 
-/** The cell of the planning table in this row and column. */
+/** The cell of the table in this row and column. */
 async function cellOf(page: Page, row: string, column: string) {
-  const [r, c] = await page.evaluate(([row, column]) => [
-    [...document.querySelectorAll<HTMLElement>('[role=rowheader]')].find((x) => x.textContent!.startsWith(row))?.dataset.row,
-    [...document.querySelectorAll<HTMLElement>('[role=columnheader]')].find((x) => x.title === column)?.dataset.col,
-  ], [row, column]);
-  return page.locator(`[id="planning-${r}-${c}"]`);
+  const id = await page.evaluate(([row, column]) => {
+    const line = [...document.querySelectorAll('[role=rowheader]')].find((x) => x.textContent!.startsWith(row))?.parentElement;
+    const col = [...document.querySelectorAll<HTMLElement>('[role=columnheader]')].find((x) => x.title === column)?.dataset.col;
+    return [...(line?.querySelectorAll('[role=gridcell]') ?? [])].find((x) => x.id.endsWith(`-${col}`))?.id;
+  }, [row, column]);
+  return page.locator(`[id="${id}"]`);
 }
 
 /** Drags a heading of the planning table over the right half of another one. */
@@ -192,13 +193,37 @@ try {
   await (await cellOf(page, '▸ 2029', 'Left over')).waitFor();
   await picture(page, '6 years and groups');
 
+  // What something is worth this month, how much it is expected to grow, and what everything returned.
+  await screens.getByRole('button', { name: 'Holdings' }).click();
+  await (await cellOf(page, 'Dec 2026', 'Index fund')).click();
+  await page.keyboard.type('=29000+500');
+  await page.keyboard.press('Enter');
+  await until('a value that was typed in is saved', () => bookInFile().worth['2026-12']['$ index fund'] === '29000+500');
+  await (await cellOf(page, 'Expected a year', 'Index fund')).click();
+  await page.keyboard.type('8');
+  await page.keyboard.press('Enter');
+  await until('the growth that is expected is saved', () => bookInFile().holdings.find((h) => h.key === '$ index fund')?.rate === 0.08);
+  await picture(page, '7 holdings');
+  await page.getByRole('group', { name: 'Figures' }).getByRole('button', { name: 'Return' }).click();
+  const back = await (await cellOf(page, 'Return, last 12 months', 'Index fund')).textContent();
+  if (!/^−?\d+\.\d%$/.test(back!)) throw new Error(`The return over twelve months is ${back}.`);
+  console.log(`ok  the return over twelve months is ${back}`);
+  await picture(page, '8 returns');
+
   await screens.getByRole('button', { name: /^Google/ }).click();
-  await page.getByRole('row', { name: 'Groceries, January 2027' }).getByRole('button', { name: 'Copy' }).click();
-  await page.getByText('Now click').waitFor();
   await page.getByText('2029 is new here').waitFor();
-  const pasted = powershell('Get-Clipboard -Raw');
-  if (!/^=[A-Z]+\d+\*1\.03$/.test(pasted)) throw new Error(`The forecast went to the clipboard as ${pasted}.`);
-  console.log(`ok  the forecast is on the clipboard as ${pasted}`);
+  for (const [what, name, right] of [
+    ['the forecast', 'Groceries, January 2027', /^=[A-Z]+\d+\*1\.03$/],
+    ['the value', 'Index fund, December 2026', /^=29000\+500$/],
+    ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
+  ] as const) {
+    const row = page.getByRole('row', { name });
+    await row.getByRole('button', { name: 'Copy' }).click();
+    await row.getByText('Now click').waitFor();
+    const pasted = powershell('Get-Clipboard -Raw');
+    if (!right.test(pasted)) throw new Error(`On the clipboard, ${what} is ${pasted}.`);
+    console.log(`ok  ${what} is on the clipboard as ${pasted}`);
+  }
   for (const table of ['Visa', 'Main bank', 'Wise']) {
     const card = page.getByRole('region', { name: table });
     const copy = card.getByRole('button', { name: /^Copy \d+ rows?$/ });
@@ -208,7 +233,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '7 google');
+    if (table === 'Main bank') await picture(page, '9 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -217,9 +242,11 @@ try {
   await close(app);
   if (!rowsInFile().every((r) => r.sheetRow && r.category !== undefined)) throw new Error('The last change wasn’t saved when the window closed.');
   console.log('ok  the last change was saved on closing');
-  const rows = openWorkbook(readFileSync(spreadsheet)).sheet('Bank rows')!.lastRow - 1;
+  const made = openWorkbook(readFileSync(spreadsheet));
+  const rows = made.sheet('Bank rows')!.lastRow - 1;
   if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
-  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows`);
+  if (!made.sheet('Holdings') || !made.sheet('Returns')) throw new Error('The spreadsheet copy lacks what everything is worth, or the returns.');
+  console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the holdings and the returns`);
 
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
@@ -232,7 +259,7 @@ try {
   await page.getByRole('button', { name: 'Files and folders' }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
-  await picture(page, '8 files and folders');
+  await picture(page, '10 files and folders');
   excel.kill();
   await once(excel, 'exit');
   await page.getByRole('button', { name: 'Bring it up to date' }).click();

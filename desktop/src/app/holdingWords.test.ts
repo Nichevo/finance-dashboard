@@ -139,7 +139,7 @@ describe('what was paid in, the gain and the return', () => {
   });
 
   it('is what it grew, as long as there is less than a year', () => {
-    expect(says({ is: 'all', when: '' }, '$ gold')).toBe('−4.0% | What it grew since 21 December 2025, which is less than a year | $500 paid in and $480 at the end');
+    expect(says({ is: 'all', when: '' }, '$ gold')).toBe('−4.0% | in all since 21 December 2025, which is less than a year | $500 paid in and $480 at the end');
   });
 
   it('is left out when it would say little', () => {
@@ -151,12 +151,12 @@ describe('what was paid in, the gain and the return', () => {
 
   it('is what a loan costs', () => {
     // 200 in five months, in which 8,980 was owed on average.
-    expect(says({ is: 'all', when: '' }, '$ loan')).toBe('5.3% | What it costs in a year: the interest since 21 December 2025, as a part of what you owed | $200 interest');
+    expect(says({ is: 'all', when: '' }, '$ loan')).toBe('5.3% | a year: the interest since 21 December 2025, as a part of what you owed | $200 interest');
   });
 
   it('asks for the growth that isn’t there, and only of what can grow', () => {
     const expected: Row = { is: 'expected', when: '' };
-    expect(says(expected, '$ fund')).toBe('12.0% | What you expect it to grow in a year. Its forecasts go by this.');
+    expect(says(expected, '$ fund')).toBe('12.0% | What you expect it to grow in a year | Its forecasts go by this');
     expect(says(expected, '$ gold')).toMatch(/^Type how much you expect it to grow in a year/);
     expect(says(expected, '$ loan')).toBe('');
   });
