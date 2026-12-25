@@ -45,7 +45,7 @@ export function rng(seed: number): () => number {
   };
 }
 
-function normal(rand: () => number): number {
+export function normal(rand: () => number): number {
   const u = Math.max(rand(), 1e-12), v = rand();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }

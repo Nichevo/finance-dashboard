@@ -122,7 +122,8 @@ describe('the copy for the app', () => {
   });
 
   it('has the other tabs of the sheet, worked out again after a change', () => {
-    const datasets = (b: Book) => copyForApp(b, part, LOADED).sheet.datasets;
+    // On the day that the sheet was copied, because how old things are is worked out anew every day.
+    const datasets = (b: Book) => copyForApp(b, part, TODAY).sheet.datasets;
     expect(datasets(book)).toEqual(part.sheet.datasets);
     const changed = enterCells(book, 'Later', [{ row: 2, col: 2, to: { v: 60000 } }, { row: 3, col: 2, to: { f: 'B2*(1+C2)+Plan!B1' } }, { row: 4, col: 3, to: { f: '1/0' } }]);
     expect(datasets(changed).later.slice(1, 4)).toEqual([['50', '$60,000', '5.0%'], ['51', '$63,000', '5.0%'], ['52', part.sheet.datasets.later[3][1]]]);

@@ -49,8 +49,8 @@ const year = (when: string): Row => ({ is: 'year', when });
 /** What the cell of a column says, by its key or its heading. */
 function says(r: Row, of: string, show: Show = 'worth', b: Book = book): string {
   const [figures, worths] = b === book ? [f, w] : [figuresOf(b), worthsOf(b)];
-  const column = holdingBlocks(b, worths, { show, folded: new Set(), months: worths.months, all: true }).flatMap((x) => x.columns).find((c) => c.key === of || c.heading === of)!;
-  const { figure, says: text, more } = holdingSays(b, worths, figures, show, r, column);
+  const column = holdingBlocks(b, worths, { shows: [show], folded: new Set(), months: worths.months, all: true }).flatMap((x) => x.columns).find((c) => c.key === of || c.heading === of)!;
+  const { figure, says: text, more } = holdingSays(b, worths, figures, r, column);
   return [figure, text, more].filter(Boolean).join(' | ');
 }
 

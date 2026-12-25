@@ -80,8 +80,10 @@ This one has what every investment, loan and account was worth on one day of eac
 colours are those of the planning table: orange is what it was worth, green is a forecast.
 
 - Type what something is worth, or a sum such as `=1200+350` or `=849/USD`. What you owe has a minus in front.
-- The figures are the values, what was paid in, the gain or the return. The rows at the bottom have the last three
-  up to now, and how much you expect each of them to grow in a year.
+- The figures are the values, what was paid in, the gain and the return. Tick more than one to have them side by side under each
+  name. The rows at the bottom have the last three up to now, and how much you expect each of them to grow in a year.
+- With more than one figure, only the values can be typed in. Values that are pasted from another sheet pass over the columns
+  between them.
 - A forecast is the month before, with its expected growth and what the plan pays in. You can type over it.
 - The line above the table says how a figure came about, such as how much was paid in and how much it grew.
 - The ✎ beside a name opens what it is: an investment, a loan, an account, or something that doesn't count in your
@@ -108,6 +110,10 @@ online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`
 Without that program, everything works as before, and you type the values yourself.
 
 ## The other tabs
+
+The plan by age that the app goes by has a button of its own in the menu, **FIRE**, and so has the list of what you bought for your
+home. `AppConfig` names both, as `plan` and `assets`. **Move it to the menu**, below any other tab, gives that one a button too, and
+**Move it to Other tabs** takes it away again. They are the same tabs in either place.
 
 Every other tab of the Google sheet looks here the way that it does there, with the same columns, rows, colours and widths,
 and its first rows and columns stay in view. Its formulas are the sheet's own. They look at the figures of this tool, so a
@@ -145,7 +151,7 @@ A list such as the things at home, with when they were bought and how long they 
 ### Resetting the plan
 
 A plan by age follows the figures of this tool, so it moves along with everything that is typed, and nobody can be far from it.
-**Reset the plan…**, above the plan that the app goes by, keeps it the way that it is on that day. *On track?* goes by the last one that
+**Reset the plan…**, on the FIRE screen, keeps it the way that it is on that day. *On track?* goes by the last one that
 was kept, here and in the app, from the last month that was over then.
 
 - Before you reset it, the window shows what the investments come to at each age now and in the plan that was kept, and what was typed in
@@ -153,6 +159,41 @@ was kept, here and in the app, from the last month that was over then.
 - The plans before that stay, with their day, the reason and what was different. The graph can have any of them beside the plan as it is
   now, and the spreadsheet copy has them side by side.
 - As long as the plan was never reset, *On track?* goes by it as it is now.
+
+### Trying things out
+
+A tab with a plan by age, such as FIRE, can be tried out in other ways. Your plan stays as it is all the while, and so do the master file,
+the app's copy and what goes to Google.
+
+- **Try it out**, beside the table, has everything typed in above the plan that makes a difference to it, such as the return and the ages, with
+  a button to make it more or less. What the formulas compare with words, such as `Y`, is a choice. What is only about one column, such as how
+  much dearer it gets in a year, is behind **Show … more**. The first line is for spending more or less in each year ahead.
+- **Try things out**, above the table, does the same for typing: anything that you type in the table is only tried then.
+- What is different has the colour of its line in the graph, and your plan is the dashed line beside it. The bar below the table says what
+  comes of it, and has **Undo**, **Keep these changes** and **Back to my plan**. Spending more or less has no cell in the plan, so it isn't kept.
+- **Plan check** has the plan that the app goes by with one thing changed at a time: no inheritances, spending like the last years, costs that
+  rise faster, lower returns, a market fall in the year that you go part-time or stop, and the pension from the age that the settings plan with.
+- **When returns go up and down** has 1,000 runs with another return in each year, and in how many of them the money lasts. How much returns
+  differ is the app's setting `whatif_volatility`, or else 15%.
+
+The app has these as well, with a model of its own. Here the plan's own formulas do the sums, so everything agrees with the table: a change
+goes into a copy of the plan, and the calculator works that out. How the money grows from one year to the next is found by putting a little
+more in, and looking at what that becomes. In a plan with typed-in years nothing comes of that, and then there are no runs. The code is in
+`src/model/tryOut.ts` and `src/model/planRisks.ts`.
+
+### What you bought for your home
+
+The list that `AppConfig` names as `assets` has more to it. It stays the way that it is in the sheet, and the sums are the app's own:
+what the columns are called comes from `asset_columns`, and how long things of a kind last from the same settings as there.
+
+- The choices above the table show a part of the list: a room, what is past its life or due within a year, what has no purchase date or no
+  price, what is gone, or the rows with some words in them. A row stays while you type in it, also when it no longer belongs there. Rows can
+  be put in and taken out again once the whole list is shown.
+- Beside it is what to replace next, with what it costs now, and what replacing costs in each year from now on, or a year by kind or by
+  room. A click on a name goes to its row. A thing without a purchase date has no age, so it never counts as due.
+- **+ Add a purchase** puts one at the end of the list, with the formulas that most of the last ones have. It goes into the first empty row,
+  as long as the totals and the app's range go past it. Before those run out it puts another row in, so that nothing is left out.
+- Rows further down with the same headings above them are what you mean to buy. **Bought it** moves one to the list, with what it cost in the end.
 
 ## The graphs beside the tables
 
@@ -163,10 +204,14 @@ window narrower than about 1,160 pixels they hide by themselves.
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
   chosen cell is in. Below it is what is left over in each month of this year and the next two.
 - **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
-  one that the sheet's `AppConfig` tab names, as it was when you last reset it, so the figures are the same as in the app.
-- **Other tabs** has what everything is worth at each age, on tabs with a plan by age. **Beside it** has the second line: a plan that
+  one that the sheet's `AppConfig` tab names, as it was when you last reset it, so the figures are the same as in the app. Below it
+  is what your investments returned over the twelve months up to each month, with the one that the chosen cell is in beside it. The
+  last one has what you own and owe since the first value, with your wealth as a line. It can also have each thing by itself.
+- **FIRE** has what everything is worth at each age, and so has any other tab with a plan by age. **Beside it** has the second line: a plan that
   was kept, the plan without the changes that Google doesn't have yet, or another tab with one, such as a scenario. The headings of the
   columns are those of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
+  Below it is what to try out, and what the plan leans on. See above.
+- The list of **what you bought** has what to replace next. See above.
 
 ## The copy for the app
 
@@ -205,13 +250,14 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     how the master file has them (`tabFile.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
+  - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`)
   - plans that were kept, what was typed in differently since then, and tabs that are put away (`resets.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
     `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it.
-  `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  `Things.tsx` has what goes with the list of what you bought. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.

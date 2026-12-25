@@ -5,15 +5,15 @@ import type { Book } from './book';
 import { addMonths } from './dates';
 import { hiddenHoldings } from './holdingEdit';
 import { worthsOf } from './holdings';
-import { holdingAt, holdingBlocks, summaryAt, WEALTH, type HoldingOptions, type Show } from './holdingsTable';
+import { columnId, holdingAt, holdingBlocks, keyIn, SHOWS, summaryAt, WEALTH, type HoldingOptions, type Show } from './holdingsTable';
 import { rowsFrom, type TableRow } from './planTable';
 
 const book = loadedBook();
 const w = worthsOf(book);
 const hidden = hiddenHoldings(book, w);
-const blocks = (more: Partial<HoldingOptions> = {}, b: Book = book) => holdingBlocks(b, w, { show: 'worth', folded: new Set(), months: w.months, hidden, ...more });
+const blocks = (more: Partial<HoldingOptions> = {}, b: Book = book) => holdingBlocks(b, w, { shows: ['worth'], folded: new Set(), months: w.months, hidden, ...more });
 const names = (more?: Partial<HoldingOptions>) => blocks(more).map((b) => [b.name, ...b.columns.map((c) => c.heading)].join(' | '));
-const column = (key: string, show: Show = 'worth') => blocks({ show, all: true }).flatMap((b) => b.columns).find((c) => c.key === key)!;
+const column = (key: string, show: Show = 'worth') => blocks({ shows: [show], all: true }).flatMap((b) => b.columns).find((c) => c.key === key)!;
 const month = (when: string): TableRow => ({ is: 'month', when, ahead: when > w.last });
 const year = (when: string): TableRow => ({ is: 'year', when });
 
@@ -32,9 +32,9 @@ describe('the columns', () => {
 
   it('are the ones that can have gained or returned something, when that is what they show', () => {
     const investments = 'All of them | Retirement fund | Index fund | Bonus saver | US shares';
-    for (const show of ['paid', 'gain'] as const) expect(names({ show })).toEqual(['Totals | Wealth', `Investments | ${investments}`]);
+    for (const show of ['paid', 'gain'] as const) expect(names({ shows: [show] })).toEqual(['Totals | Wealth', `Investments | ${investments}`]);
     // Nobody knows what the card costs.
-    expect(names({ show: 'rate' })).toEqual(['Totals | Wealth', `Investments | ${investments}`, 'What loans cost | House loan']);
+    expect(names({ shows: ['rate'] })).toEqual(['Totals | Wealth', `Investments | ${investments}`, 'What loans cost | House loan']);
   });
 
   it('fold away behind the total, and leave out what is hidden, which still counts', () => {
@@ -47,10 +47,41 @@ describe('the columns', () => {
     expect(blocks()[1].columns[0].sums.worth('2025-10')).toBe(all[0].sums.worth('2025-10'));
   });
 
+  it('stand side by side when more than one figure is asked for, in their own order', () => {
+    const all = (more: Partial<HoldingOptions>) => blocks(more).map((b) => [b.name, ...b.columns.map((c) => `${c.heading} ${c.show}`)].join(' | '));
+    expect(all({ shows: ['rate', 'gain'] })).toEqual([
+      'Totals | Wealth worth',
+      `Investments | ${['All of them', 'Retirement fund', 'Index fund', 'Bonus saver', 'US shares'].map((n) => `${n} gain | ${n} rate`).join(' | ')}`,
+      'What loans cost | House loan rate',
+    ]);
+    const both = all({ shows: ['worth', 'paid'] });
+    expect(both[1]).toMatch(/^Investments \| Total worth \| Total paid \| Added worth \| Growth worth \| Return, 12 months worth \| Retirement fund worth \| Retirement fund paid \|/);
+    // Only investments have money paid in to compare. The rest is there with what it is worth.
+    expect(both.slice(2)).toEqual(all({ shows: ['worth'] }).slice(2));
+    const loans = blocks({ shows: ['worth', 'rate'] }).find((b) => b.key === 'loan')!;
+    expect(loans.columns.map((c) => [c.heading, c.show, c.leads, c.earns])).toEqual([
+      ['Total', 'worth', true, undefined],
+      ['Credit card', 'worth', true, undefined],
+      ['House loan', 'worth', true, 'costs'],
+      ['House loan', 'rate', false, 'costs'],
+    ]);
+    // The return of all of them is in the total then, and not a second time.
+    expect(blocks({ shows: ['worth', 'rate'] })[1].columns.map((c) => c.is)).not.toContain('return');
+  });
+
+  it('have an id of their own, and fold to every figure of the total', () => {
+    const wide = blocks({ shows: [...SHOWS] });
+    const ids = wide.flatMap((b) => b.columns.map((c) => c.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(wide[1].columns.filter((c) => c.key === '$ index fund').map((c) => [keyIn(c.id), c.show, c.leads])).toEqual(SHOWS.map((s, i) => ['$ index fund', s, !i]));
+    expect(blocks({ shows: [...SHOWS], folded: new Set(['investment']) })[1].columns.map((c) => c.id)).toEqual(SHOWS.map((s) => columnId('investment total', s)));
+    expect(wide[1].columns.filter((c) => c.also).map((c) => c.id)).toEqual(['worth investment total']);
+  });
+
   it('aren’t there without anything to show', () => {
-    expect(holdingBlocks({ ...book, holdings: [] }, w, { show: 'worth', folded: new Set(), months: [] })).toEqual([]);
+    expect(holdingBlocks({ ...book, holdings: [] }, w, { shows: ['worth'], folded: new Set(), months: [] })).toEqual([]);
     const one = { ...book, holdings: book.holdings.filter((h) => h.name === 'Wise') };
-    expect(holdingBlocks(one, worthsOf(one), { show: 'worth', folded: new Set(), months: [] }).map((b) => [b.name, b.folds, b.columns.length])).toEqual([['Totals', false, 1], ['Accounts', false, 1]]);
+    expect(holdingBlocks(one, worthsOf(one), { shows: ['worth'], folded: new Set(), months: [] }).map((b) => [b.name, b.folds, b.columns.length])).toEqual([['Totals', false, 1], ['Accounts', false, 1]]);
   });
 });
 
@@ -64,17 +95,17 @@ describe('the figures', () => {
       worth: { '2025-12': { '$ sold': 10000 }, '2026-01': { '$ sold': 100 }, '2026-12': { '$ sold': 120 } },
     };
     const now = worthsOf(sold);
-    const [c] = holdingBlocks(sold, now, { show: 'rate', folded: new Set(), months: now.months }).at(-1)!.columns.slice(-1);
-    expect(holdingAt(now, 'rate', { is: 'year', when: '2026' }, c)).toEqual({ n: undefined, as: 'percent', isThin: true });
+    const [c] = holdingBlocks(sold, now, { shows: ['rate'], folded: new Set(), months: now.months }).at(-1)!.columns.slice(-1);
+    expect(holdingAt(now, { is: 'year', when: '2026' }, c)).toEqual({ n: undefined, as: 'percent', isThin: true });
   });
 
-  const at = (show: Show, row: TableRow, key: string) => holdingAt(w, show, row, column(key, show)).n;
+  const at = (show: Show, row: TableRow, key: string) => holdingAt(w, row, column(key, show)).n;
   const own = (key: string) => w.of(book.holdings.filter((h) => h.key === key));
 
   it('are what it was worth in a month, and at the end of a year', () => {
     expect(at('worth', month('2026-05'), '$ index fund')).toBe(w.at('2026-05', '$ index fund'));
     expect(at('worth', year('2027'), '$ index fund')).toBe(w.at('2027-12', '$ index fund'));
-    expect(holdingAt(w, 'worth', month('2026-05'), column('$ usd'))).toEqual({ n: book.worth['2026-05']['$ usd'], as: 'rate' });
+    expect(holdingAt(w, month('2026-05'), column('$ usd'))).toEqual({ n: book.worth['2026-05']['$ usd'], as: 'rate' });
     // Your wealth is always what it is worth.
     expect(at('rate', year('2026'), WEALTH)).toBe(at('worth', month('2026-12'), WEALTH));
   });
@@ -102,7 +133,7 @@ describe('the figures', () => {
     expect([at('rate', month('2026-12'), '$ index fund'), at('rate', year('2026'), '$ index fund')]).toEqual([twelve, twelve]);
     expect(at('worth', month('2026-12'), 'investment return')).toBe(at('rate', month('2026-12'), 'investment total'));
     // There is less than a year to go by here.
-    expect(holdingAt(w, 'rate', month('2026-02'), column('$ index fund', 'rate'))).toEqual({ n: expect.any(Number), as: 'percent', since: '2025-10-21' });
+    expect(holdingAt(w, month('2026-02'), column('$ index fund', 'rate'))).toEqual({ n: expect.any(Number), as: 'percent', since: '2025-10-21' });
     expect(at('rate', month('2025-10'), '$ index fund')).toBeUndefined();
     expect(at('rate', year('2026'), '$ house loan')).toBeGreaterThan(0.03);
   });
@@ -110,7 +141,7 @@ describe('the figures', () => {
   it('have nothing in the line where the forecasts begin', () => {
     const rows = rowsFrom(book, { months: w.months, over: w.last }, { from: '2026-01', folded: new Set(['2028']), totals: true, budgets: false });
     expect(rows.map((r) => r.when).slice(11, 16)).toEqual(['2026-12', '2026', '2027-01', '2027-01', '2027-02']);
-    expect(holdingAt(w, 'worth', rows.find((r) => r.is === 'now')!, column(WEALTH))).toEqual({ as: 'money' });
+    expect(holdingAt(w, rows.find((r) => r.is === 'now')!, column(WEALTH))).toEqual({ as: 'money' });
   });
 });
 

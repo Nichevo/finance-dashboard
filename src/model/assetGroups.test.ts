@@ -15,7 +15,7 @@ const withSettings = (...rows: [string, string][]) =>
   parseConfig([...sampleSheet().AppConfig, ...rows.map(([k, v]) => ['setting', k, '', '', '', '', '', '', '', v, ''])]);
 const x = defaultsOf(ASSET_DEFS);
 const item = (o: Partial<Asset>): Asset => ({
-  room: 'Kitchen', item: 'Thing', brand: '', group: 'Kitchen appliances', bought: '', age: 0, life: 10, lifeGuessed: false, used: 0,
+  row: 0, room: 'Kitchen', item: 'Thing', brand: '', group: 'Kitchen appliances', bought: '', age: 0, life: 10, lifeGuessed: false, used: 0,
   status: '', price: NaN, paid: NaN, value: NaN, deprYear: NaN, ...o,
 });
 
@@ -101,6 +101,17 @@ describe('depreciation', () => {
   });
 });
 
+describe('things without a purchase date', () => {
+  it('cost something to replace, but nobody knows when', () => {
+    const all = [item({ age: NaN, used: NaN, paid: 400 }), item({ age: 9, used: 0.9, paid: 100 })];
+    const [g] = groupSummaries(all, x, today);
+    expect(g).toMatchObject({ count: 2, replaceAll: 500, setAside: 50 });
+    expect(g.value).toBeCloseTo(10, 6);
+    expect(replacements(all, x, today).map((r) => r.item.age)).toEqual([9]);
+    expect(valueCurves(all, x, today).total.every(Number.isFinite)).toBe(true);
+  });
+});
+
 describe('replacement estimates', () => {
   const items = readAssets(purchasesTab(), cfg, today);
 
@@ -134,7 +145,7 @@ describe('replacement estimates', () => {
 
   it('sums each group, largest value first', () => {
     const g = groupSummaries(items, x, today, readEndedAssets(purchasesTab(), cfg));
-    expect(g.map((s) => s.group).sort()).toEqual(['Computers & IT', 'Furniture', 'Kitchen appliances', 'Laundry & cleaning', 'TV & audio']);
+    expect(g.map((s) => s.group).sort()).toEqual(['Computers & IT', 'Furniture', 'Garden & tools', 'Kitchen appliances', 'Laundry & cleaning', 'TV & audio']);
     expect(g[0].value).toBeGreaterThanOrEqual(g[1].value);
     const kitchen = g.find((s) => s.group === 'Kitchen appliances')!;
     expect(kitchen.count).toBe(2);

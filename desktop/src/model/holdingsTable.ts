@@ -1,6 +1,6 @@
 /**
  * The holdings table: months going down with a row for each year, and what you own and owe across, in blocks. It shows
- * what everything is worth, or what was paid in, what it gained, or what it returned.
+ * what everything is worth, what was paid in, what it gained and what it returned: one of these, or more side by side.
  */
 import type { Book } from './book';
 import { addMonths } from './dates';
@@ -10,10 +10,18 @@ import type { TableRow } from './planTable';
 import { rateOf, type Earned } from './returns';
 
 export type Show = 'worth' | 'paid' | 'gain' | 'rate';
+/** All of them, in the order in which they stand side by side. */
+export const SHOWS: readonly Show[] = ['worth', 'paid', 'gain', 'rate'];
 
 export interface HoldingColumn {
+  /** Its own, while columns that say something about the same holding or total have the same key. */
+  id: string;
   key: string;
   name: string;
+  /** Which figure it has. */
+  show: Show;
+  /** Set for the first one with its key, which has what is only said once, such as the rows at the bottom. */
+  leads: boolean;
   /** What it says over the column. */
   heading: string;
   /** One of them, or something about all that are in its block: what they are worth, or one more figure about that. */
@@ -29,10 +37,14 @@ export interface HoldingColumn {
   also?: string[];
 }
 
+export const columnId = (key: string, show: Show) => `${show} ${key}`;
+/** What the column with this id is about. */
+export const keyIn = (id: string) => id.slice(id.indexOf(' ') + 1);
+
 export interface HoldingBlock {
   key: string;
   name: string;
-  /** Its first column is its total, so it can fold away behind it. */
+  /** It starts with its total, so it can fold away behind that. */
   folds: boolean;
   open: boolean;
   columns: HoldingColumn[];
@@ -51,7 +63,7 @@ export const holdingColour = (blocks: HoldingBlock[], b: HoldingBlock) => COLOUR
 const earnsOf = (h: Holding): HoldingColumn['earns'] => (h.is === 'investment' ? 'gains' : h.is === 'loan' && h.interest && h.paid?.length ? 'costs' : undefined);
 
 export interface HoldingOptions {
-  show: Show;
+  shows: readonly Show[];
   /** The keys of blocks that are folded. */
   folded: ReadonlySet<string>;
   /** The months that are shown. */
@@ -62,18 +74,21 @@ export interface HoldingOptions {
 }
 
 /** The columns in view, block by block. */
-export function holdingBlocks(book: Book, w: Worths, { show, folded, months, hidden = new Map(), all }: HoldingOptions): HoldingBlock[] {
+export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, months, hidden = new Map(), all }: HoldingOptions): HoldingBlock[] {
   const { holdings } = book;
+  const shows = SHOWS.filter((s) => some.includes(s));
   const isShown = (h: Holding) => all || !hidden.has(h.key);
-  const one = (h: Holding): HoldingColumn => {
-    const [earns, why] = [earnsOf(h), hidden.get(h.key)];
-    return { key: h.key, name: h.name, heading: h.name, is: 'one', of: [h], sums: w.of([h]), ...(earns ? { earns } : {}), ...(why ? { hidden: why } : {}) };
-  };
   /** Only what has a figure of this kind: a card is worth something, but it has no return. */
-  const hasFigure = (h: Holding) => show === 'worth' || earnsOf(h) === 'gains' || (show === 'rate' && earnsOf(h) === 'costs');
+  const hasFigure = (h: Holding, show: Show) => show === 'worth' || earnsOf(h) === 'gains' || (show === 'rate' && earnsOf(h) === 'costs');
+  const column = (c: Omit<HoldingColumn, 'id' | 'leads'>, leads = true): HoldingColumn => ({ ...c, id: columnId(c.key, c.show), leads });
+  const columnsOf = (h: Holding, own: readonly Show[]): HoldingColumn[] => {
+    const [earns, why, sums] = [earnsOf(h), hidden.get(h.key), w.of([h])];
+    return own.map((show, i) => column({ key: h.key, name: h.name, heading: h.name, show, is: 'one', of: [h], sums, ...(earns ? { earns } : {}), ...(why ? { hidden: why } : {}) }, !i));
+  };
   const blocks: HoldingBlock[] = [];
   const add = (key: string, name: string, columns: HoldingColumn[], folds = false) => {
-    if (columns.length) blocks.push({ key, name, folds, open: !folds || !folded.has(key), columns: folds && folded.has(key) ? columns.slice(0, 1) : columns });
+    const open = !folds || !folded.has(key);
+    if (columns.length) blocks.push({ key, name, folds, open, columns: open ? columns : columns.filter((c) => c.is === 'total') });
   };
 
   const alsoIn = (some: Holding[]) => {
@@ -81,24 +96,34 @@ export function holdingBlocks(book: Book, w: Worths, { show, folded, months, hid
     return names.length ? { also: names } : {};
   };
   const counted = holdings.filter((h) => h.is in KINDS_COUNTED);
-  if (counted.length) add(WEALTH, 'Totals', [{ key: WEALTH, name: 'Wealth', heading: 'Wealth', is: 'total', of: counted, sums: w.of(counted), ...alsoIn(counted) }]);
+  // Your wealth is always what it is worth.
+  if (counted.length) add(WEALTH, 'Totals', [column({ key: WEALTH, name: 'Wealth', heading: 'Wealth', show: 'worth', is: 'total', of: counted, sums: w.of(counted), ...alsoIn(counted) })]);
+  const hasWorth = shows.includes('worth');
   for (const [is, name] of Object.entries(KINDS_COUNTED)) {
-    const own = holdings.filter((h) => h.is === is && hasFigure(h));
-    const shown = own.filter(isShown).map(one);
+    const ownOf = (show: Show) => holdings.filter((h) => h.is === is && hasFigure(h, show));
+    const shown = holdings.filter((h) => h.is === is && isShown(h)).flatMap((h) => columnsOf(h, shows.filter((s) => hasFigure(h, s))));
     if (!shown.length) continue;
-    const sums = w.of(own);
-    const about = (what: 'total' | 'added' | 'growth' | 'return', name: string, heading = name): HoldingColumn => ({ key: `${is} ${what}`, name, heading, is: what, of: own, sums, ...(is === 'investment' ? { earns: 'gains' } : {}) });
-    const total = { ...about('total', `${name}, total`, show === 'worth' ? 'Total' : 'All of them'), ...(show === 'rate' && is === 'loan' ? { earns: 'costs' as const } : {}), ...alsoIn(own) };
-    const more = is === 'investment' && show === 'worth' ? [about('added', 'Added to your investments', 'Added'), about('growth', 'Growth of your investments', 'Growth'), about('return', 'Return on your investments, 12 months', 'Return, 12 months')] : [];
-    const folds = own.length > 1 || more.length > 0;
-    add(is, show === 'rate' && is === 'loan' ? 'What loans cost' : name, folds ? [total, ...more, ...shown] : shown, folds);
+    const isInvested = is === 'investment';
+    const about = (what: 'total' | 'added' | 'growth' | 'return', show: Show, name: string, heading: string, leads = true): HoldingColumn => {
+      const of = ownOf(show);
+      const earns = isInvested ? 'gains' : is === 'loan' && show === 'rate' ? 'costs' : undefined;
+      return column({ key: `${is} ${what}`, name, heading, show, is: what, of, sums: w.of(of), ...(earns ? { earns } : {}), ...(what === 'total' && leads ? alsoIn(of) : {}) }, leads);
+    };
+    const totals = shows.filter((s) => ownOf(s).length > 1 || (isInvested && s === 'worth')).map((s, i) => about('total', s, `${name}, total`, hasWorth ? 'Total' : 'All of them', !i));
+    const more = isInvested && hasWorth ? [
+      about('added', 'worth', 'Added to your investments', 'Added'),
+      about('growth', 'worth', 'Growth of your investments', 'Growth'),
+      // Beside the returns, the total has this one.
+      ...(shows.includes('rate') ? [] : [about('return', 'worth', 'Return on your investments, 12 months', 'Return, 12 months')]),
+    ] : [];
+    add(is, is === 'loan' && !hasWorth ? 'What loans cost' : name, [...totals, ...more, ...shown], totals.length > 0);
   }
-  if (show !== 'worth') return blocks;
+  if (!hasWorth) return blocks;
   const apart = holdings.filter((h) => !(h.is in KINDS_COUNTED));
   // In the sheet's order, under the headings that they have there, with the exchange rates at the end.
   for (const is of ['apart', 'rate'] as const) {
     const some = apart.filter((h) => h.is === is);
-    for (const under of new Set(some.map((h) => h.under ?? ''))) add(`${is} ${under}`, under || (is === 'rate' ? 'Exchange rates' : 'Not in your wealth'), some.filter((h) => (h.under ?? '') === under && isShown(h)).map(one));
+    for (const under of new Set(some.map((h) => h.under ?? ''))) add(`${is} ${under}`, under || (is === 'rate' ? 'Exchange rates' : 'Not in your wealth'), some.filter((h) => (h.under ?? '') === under && isShown(h)).flatMap((h) => columnsOf(h, ['worth'])));
   }
   return blocks;
 }
@@ -123,15 +148,15 @@ export interface HoldingFigure {
 
 const returnOf = (its: Earned | undefined): HoldingFigure => ({ n: rateOf(its), as: 'percent', ...(its && !its.isYearly ? { since: its.since } : {}), ...(its?.isThin ? { isThin: true } : {}) });
 
-export function holdingAt(w: Worths, show: Show, row: TableRow, c: HoldingColumn): HoldingFigure {
+export function holdingAt(w: Worths, row: TableRow, c: HoldingColumn): HoldingFigure {
   if (row.is === 'now') return { as: 'money' };
   const [from, to] = spanOf(w, row);
   if (c.is === 'added') return { n: c.sums.added(from, to), as: 'money' };
   if (c.is === 'growth') return { n: c.sums.growth(from, to), as: 'money' };
-  if (c.is === 'return' || (show === 'rate' && c.key !== WEALTH)) return returnOf(c.earns && c.sums.earned(...yearTo(w, row)));
-  if (show === 'worth' || c.key === WEALTH) return { n: c.sums.worth(to), as: c.of[0]?.is === 'rate' ? 'rate' : 'money' };
+  if (c.is === 'return' || c.show === 'rate') return returnOf(c.earns && c.sums.earned(...yearTo(w, row)));
+  if (c.show === 'worth') return { n: c.sums.worth(to), as: c.of[0]?.is === 'rate' ? 'rate' : 'money' };
   if (c.sums.worth(to) === undefined) return { as: 'money' };
-  return { n: show === 'paid' ? c.sums.added(null, to) : c.sums.growth(null, to), as: 'money' };
+  return { n: c.show === 'paid' ? c.sums.added(null, to) : c.sums.growth(null, to), as: 'money' };
 }
 
 /** The rows at the bottom: how it all went up to the last values, and what is expected of it. */

@@ -258,11 +258,15 @@ const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.ent
 /** What the settings of the app call the columns of the plan by age. */
 export const planHeadersIn = (part: AppPart | null) => (part ? planHeaders(parseConfig(part.sheet.configGrid)) : {});
 
-/** The tab with the plan by age that the app goes by. Undefined when its settings name none in this workbook. */
-export const planTabIn = (part: AppPart | null) => part ? parseConfig(part.sheet.configGrid).datasets.find((d) => d.key === 'plan' && d.workbook === '')?.tab : undefined;
+/** The tab that the app's settings name for something. Undefined when they name none in this workbook. */
+const tabFor = (part: AppPart | null, key: string) => part ? parseConfig(part.sheet.configGrid).datasets.find((d) => d.key === key && d.workbook === '')?.tab : undefined;
+/** The tab with the plan by age that the app goes by. */
+export const planTabIn = (part: AppPart | null) => tabFor(part, 'plan');
+/** The tab with what you bought for your home. */
+export const thingsTabIn = (part: AppPart | null) => tabFor(part, 'assets');
 
 /** What the app reads for the plan by age, with the tool's own figures. Null when the sheet has no such plan. */
-function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
+export function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
   const config = parseConfig(sheet.configGrid);
   const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
   const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), ['plan']) };

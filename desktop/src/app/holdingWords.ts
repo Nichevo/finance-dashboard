@@ -4,7 +4,7 @@ import { addMonths, dateLabel, MONTH_NAMES } from '../model/dates';
 import type { Figures } from '../model/figures';
 import { isMissed, worthAt } from '../model/holdingEdit';
 import type { Holding, Moved, Worths } from '../model/holdings';
-import { dayOf, holdingAt, KINDS_COUNTED, spanOf, summaryAt, WEALTH, yearTo, type HoldingColumn, type HoldingFigure, type Show, type Summary } from '../model/holdingsTable';
+import { dayOf, holdingAt, KINDS_COUNTED, spanOf, summaryAt, WEALTH, yearTo, type HoldingColumn, type HoldingFigure, type Summary } from '../model/holdingsTable';
 import type { TableRow } from '../model/planTable';
 import { fromPrices } from '../model/priced';
 import { dollars, list, money, percent, whole } from './format';
@@ -25,7 +25,8 @@ export function figureText({ n, as }: HoldingFigure, withCents = false): string 
   return as === 'percent' ? percent(n) : as === 'rate' ? four.format(n) : withCents ? money(n) : whole(n);
 }
 
-export const figureOf = (w: Worths, show: Show, row: Row, c: HoldingColumn): HoldingFigure => (isBottom(row) ? summaryAt(w, row.is, c) : holdingAt(w, show, row, c));
+/** The rows at the bottom are about a holding and not about one of its figures, so only its first column has them. */
+export const figureOf = (w: Worths, row: Row, c: HoldingColumn): HoldingFigure => (!isBottom(row) ? holdingAt(w, row, c) : c.leads ? summaryAt(w, row.is, c) : { as: 'money' });
 
 /** Everything there is to say it with. */
 interface Facts {
@@ -179,20 +180,20 @@ function worthSays({ book, w, f }: Facts, row: Exclude<TableRow, { is: 'now' }>,
 }
 
 /** What a cell means. */
-export function holdingSays(book: Book, w: Worths, f: Figures, show: Show, row: Row, c: HoldingColumn): Said {
+export function holdingSays(book: Book, w: Worths, f: Figures, row: Row, c: HoldingColumn): Said {
   const facts = { book, w, f };
-  const its = figureOf(w, show, row, c);
+  const its = figureOf(w, row, c);
   const said = ([says, more = '']: Words): Said => ({ figure: figureText(its, true), says, more });
   if (row.is === 'now') return said(['']);
-  if (isBottom(row)) return said(bottomSays(facts, row.is, c, its));
+  if (isBottom(row)) return said(c.leads ? bottomSays(facts, row.is, c, its) : ['']);
 
   const span = spanOf(w, row);
   const isMonth = row.is === 'month';
   const [time, before] = isMonth ? ['in a month', 'the month before'] : [`in ${row.when}`, 'the year before'];
   if (c.is === 'added') return said([`Paid into your investments ${isMonth ? 'since the month before' : time}`, madeUpOf(c.of, (h) => w.of([h]).added(...span))]);
   if (c.is === 'growth') return said([`How much more they are worth than ${before}, besides what was paid in`, madeUpOf(c.of, (h) => w.of([h]).growth(...span))]);
-  if (c.is === 'return' || (show === 'rate' && c.key !== WEALTH)) return said(returned(facts, c, ...yearTo(w, row), isMonth ? 'over the 12 months up to this one' : time));
-  if (show !== 'worth' && c.key !== WEALTH) return said(its.n === undefined ? [''] : show === 'paid' ? paidUpTo(facts, c, span[1]) : gainAt(c, span[1]));
+  if (c.is === 'return' || c.show === 'rate') return said(returned(facts, c, ...yearTo(w, row), isMonth ? 'over the 12 months up to this one' : time));
+  if (c.show !== 'worth') return said(its.n === undefined ? [''] : c.show === 'paid' ? paidUpTo(facts, c, span[1]) : gainAt(c, span[1]));
   if (c.is === 'one') {
     const [says, more = ''] = worthSays(facts, row, c, its.n, time, before);
     const filled = isMonth && fromPrices(book, row.when, c.key) ? 'Filled in from the prices of that day' : '';

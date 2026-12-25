@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
 import { Breakdowns } from './Breakdowns';
@@ -10,10 +11,13 @@ import { Planning } from './Planning';
 import { Settings } from './Settings';
 import type { Session, State, Toast } from './session';
 import { Statements } from './Statements';
-import { Tabs } from './Tabs';
+import { OwnTab, Tabs } from './Tabs';
+import { isUndo } from './undoKey';
 import { Welcome } from './Welcome';
 
-type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings';
+type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings' | `tab ${string}`;
+/** The screen of a tab with a button of its own. */
+const screenOf = (tab: string): Screen => `tab ${tab}`;
 
 function SaveStatus({ state, session }: { state: State; session: Session }) {
   const { save, past } = state;
@@ -82,15 +86,15 @@ export function App({ session }: { session: Session }) {
   /** The cell that a table opens on, for someone who comes from another one. */
   const [place, setPlace] = useState<Place>();
   const [month, setMonth] = useState<string | null>(null);
+  const { book } = state;
+  const { part } = state.app;
+  const bar = useMemo(() => inBar(book, part), [book, part]);
 
   useEffect(() => {
     const onFocus = () => void session.refresh();
     const onBlur = () => void session.finish();
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
-      // In a box with something typed in it, Ctrl+Z belongs to the box.
-      const el = document.activeElement;
-      if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value) return;
+      if (!isUndo(e)) return;
       e.preventDefault();
       void session.undo();
     };
@@ -129,11 +133,15 @@ export function App({ session }: { session: Session }) {
   };
   const left = waiting(state.book).length;
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
+  const own = bar.find((b) => screenOf(b.tab) === screen);
+  /** A tab whose button is gone, such as by an undo, is among the others. */
+  const isOther = screen === 'tabs' || (screen.startsWith('tab ') && !own);
   const menu: [Screen, string, number, boolean][] = [
     ['statements', 'Statements', state.news?.fresh ?? left, true],
     ['planning', 'Planning', 0, false],
     ['breakdowns', 'Breakdowns', 0, false],
     ['holdings', 'Holdings', 0, false],
+    ...bar.map((b): [Screen, string, number, boolean] => [screenOf(b.tab), b.label, 0, false]),
     ['tabs', 'Other tabs', 0, false],
     ['google', 'Google', ready, false],
   ];
@@ -142,7 +150,7 @@ export function App({ session }: { session: Session }) {
       <nav className="menu" aria-label="Screens">
         <p className="brand">Finance Tool</p>
         {menu.map(([id, label, n, hot]) => (
-          <button key={id} aria-current={screen === id ? 'page' : undefined} onClick={() => go(id)}>
+          <button key={id} aria-current={screen === id || (id === 'tabs' && isOther) ? 'page' : undefined} onClick={() => go(id)}>
             {label}
             {n > 0 && <span className={hot ? 'count hot' : 'count'}>{n.toLocaleString('en-NZ')}</span>}
           </button>
@@ -166,7 +174,8 @@ export function App({ session }: { session: Session }) {
         {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
         {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
         {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} />}
-        {screen === 'tabs' && <Tabs state={state} session={session} toGoogle={() => go('google')} />}
+        {own && <OwnTab key={own.tab} state={state} session={session} own={own} onMove={() => go(screenOf(own.tab))} />}
+        {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
         {screen === 'settings' && <Settings state={state} session={session} />}
       </main>

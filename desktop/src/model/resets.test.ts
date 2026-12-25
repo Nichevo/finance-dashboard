@@ -12,7 +12,7 @@ import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { planIn } from './graphs';
 import { enterWorth } from './holdingEdit';
-import { awayIn, changesIn, forgetReset, inputsIn, planNow, putAway, resetPlan, usedBy, type PlanInput, type PlanReset } from './resets';
+import { awayIn, changesIn, forgetReset, inBar, inputsIn, type PlanInput, planNow, type PlanReset, putAway, putInBar, resetPlan, usedBy } from './resets';
 import { resetsTab } from './resetsCopy';
 import { spreadsheetOf } from './spreadsheet';
 import { calcOf, sheetTime } from './tabCalc';
@@ -119,6 +119,23 @@ describe('what was typed in differently', () => {
     expect(inputsIn(tab, planIn(tab)!, ageAt).map((i) => [i.cell, i.name])).toEqual([
       ['B2', 'Return'], ['C2', 'Return'], ['D2', 'Include'], ['E3', 'Travel money'], ['A5', 'Age'], ['E5', 'Travel money at 45'], ['E6', 'Travel money in row 6'],
     ]);
+  });
+});
+
+describe('tabs with a button of their own', () => {
+  const labels = (b: Book, p: AppPart | null = part) => inBar(b, p).map((x) => x.label);
+
+  it('are the plan that the app goes by, and what you bought for your home', () => {
+    expect(inBar(book, part)).toEqual([{ tab: 'Stop early', label: 'FIRE' }, { tab: 'Things at home', label: 'Things at home' }]);
+    expect(labels(book, null)).toEqual([]);
+  });
+
+  it('are also the ones that you put there, and not the ones that you took out', () => {
+    const own = putInBar(putInBar(book, 'Loan faster', true), 'Stop early', false);
+    expect(labels(own)).toEqual(['Things at home', 'Loan faster']);
+    expect(labels(readBook(writeBook(own)))).toEqual(labels(own));
+    expect(labels(mergeGoogle(own, copy(), 'again.xlsx', TODAY).book)).toEqual(labels(own));
+    expect(labels(putAway(own, 'Things at home', true))).toEqual(['Loan faster']);
   });
 });
 

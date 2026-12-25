@@ -137,9 +137,9 @@ describe('a plan by age', () => {
       ['Notes'],
     );
     expect(planIn(many)!.worth).toEqual([{ col: 3, name: 'Usual' }, { col: 5, name: 'Slower' }]);
-    expect(read(many, { row: 6, col: 4 })).toEqual({ name: 'Usual', ages: [45, 46, 47], years: [2026, 2027, 2028], now: [200, 300, 400], at: 1 });
+    expect(read(many, { row: 6, col: 4 })).toEqual({ name: 'Usual', ages: [45, 46, 47], years: [2026, 2027, 2028], rows: [5, 6, 7], col: 3, now: [200, 300, 400], at: 1 });
     // This one ends sooner.
-    expect(read(many, { row: 6, col: 7 })).toEqual({ name: 'Slower', ages: [45, 46], years: [2026, 2027], now: [100, 150], at: 1 });
+    expect(read(many, { row: 6, col: 7 })).toEqual({ name: 'Slower', ages: [45, 46], years: [2026, 2027], rows: [5, 6], col: 5, now: [100, 150], at: 1 });
     // All of it is over, so that is what there is to see.
     expect(read(many, { row: 1, col: 1 }, 2031)!.ages).toEqual([44, 45, 46, 47]);
   });

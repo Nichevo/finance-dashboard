@@ -104,13 +104,13 @@ export function widthIn(family: string, weight: number, text: string): number {
   return pen.measureText(text).width;
 }
 
-/** Wide enough for its figures, and for its name on three lines, or on two when that takes little. */
-export function widthFor(name: string, { bold, words, folds }: { bold: boolean; words?: boolean; folds?: boolean }, figures: string[]): number {
+/** Wide enough for its figures, and for its name on this many lines: three, or two when that takes little. */
+export function widthFor(name: string, { bold, words, folds, lines: most }: { bold: boolean; words?: boolean; folds?: boolean; lines?: number }, figures: string[]): number {
   if (words) return 150;
   const parts = breakable(name).split(/(?<=\s)|\u200b/).map((w) => widthOfText(w, bold));
   let room = Math.max(...parts);
   const lines = () => parts.reduce(([n, used], w) => (used + w > room ? [n + 1, w] : [n, used + w]), [1, 0])[0];
-  while (lines() > (room < 72 ? 2 : 3)) room += 4;
+  while (lines() > (most ?? (room < 72 ? 2 : 3))) room += 4;
   // The figures of a year are always bold.
   const longest = figures.reduce((a, b) => (b.length > a.length ? b : a), '').replace(/\d/g, '0');
   return Math.ceil(Math.max(56, room + (folds ? 28 : 16), widthOfText(longest, true) + 17));

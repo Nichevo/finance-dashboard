@@ -232,14 +232,17 @@ try {
   await page.keyboard.press('Enter');
   await until('the growth that is expected is saved', () => bookInFile().holdings.find((h) => h.key === '$ index fund')?.rate === 0.08);
   await picture(page, '9 holdings');
-  await page.getByRole('group', { name: 'Figures' }).getByRole('button', { name: 'Return' }).click();
-  const back = await (await cellOf(page, 'Return, last 12 months', 'Index fund')).textContent();
-  if (!/^−?\d+\.\d%$/.test(back!)) throw new Error(`The return over twelve months is ${back}.`);
-  console.log(`ok  the return over twelve months is ${back}`);
-  await picture(page, '10 returns');
+  const figures = page.getByRole('group', { name: 'Figures' });
+  await figures.getByLabel('Paid in').check();
+  await figures.getByLabel('Return').check();
+  const [value, paid, back] = await Promise.all(['value', 'paid in', 'return'].map(async (is) => (await cellOf(page, 'Dec 2026', `Index fund, ${is}`)).textContent()));
+  if (value !== '29,500' || !/^\d\d,\d{3}$/.test(paid!) || !/^−?\d+\.\d%$/.test(back!)) throw new Error(`Side by side there are ${value}, ${paid} and ${back}.`);
+  console.log(`ok  the value, what was paid in and the return stand side by side: ${value}, ${paid} and ${back}`);
+  await picture(page, '10 side by side');
 
   // A share, whose price this script looks up in place of MarketMonitor, and a value that comes from that.
-  await page.getByRole('group', { name: 'Figures' }).getByRole('button', { name: 'Value' }).click();
+  await figures.getByLabel('Paid in').uncheck();
+  await figures.getByLabel('Return').uncheck();
   await page.getByRole('button', { name: 'Shares…' }).click();
   await page.getByText('There are no prices yet').waitFor();
   await page.getByLabel('Add shares to').selectOption({ label: 'US shares' });
@@ -258,8 +261,7 @@ try {
   await until('a value from its price is saved', () => !!bookInFile().priced?.['2026-11']?.['$ us shares'] && typeof bookInFile().worth['2026-11']['$ us shares'] === 'number');
 
   // Another tab: a figure that others follow, a formula that is pointed together, and one that moves along when it is pasted.
-  await screens.getByRole('button', { name: 'Other tabs' }).click();
-  await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'Stop early' }).click();
+  await screens.getByRole('button', { name: 'FIRE' }).click();
   const inTab = (row: number, col: number) => page.locator(`#tab-${row - 1}-${col - 1}`);
   const stopEarly = () => bookInFile().tabs.find((t) => t.name === 'Stop early')!;
   const spentAt55 = await inTab(21, 5).textContent();
@@ -297,15 +299,21 @@ try {
   await resetting.getByRole('button', { name: 'Cancel' }).click();
   const tabNames = page.getByRole('navigation', { name: 'Tabs' });
   const owed = await inTab(6, 2).textContent();
+  await screens.getByRole('button', { name: 'Other tabs' }).click();
   await tabNames.getByRole('button', { name: 'Loan faster' }).click();
   await page.getByRole('button', { name: 'Put this tab away' }).click();
   await until('a tab that is put away is saved', () => bookInFile().away['Loan faster'] === true);
   await page.getByRole('button', { name: 'Put away (2)' }).waitFor();
-  await tabNames.getByRole('button', { name: 'Stop early' }).click();
+  await tabNames.getByRole('button', { name: 'Rates now' }).click();
+  await page.getByRole('button', { name: 'Move it to the menu' }).click();
+  await until('a tab that has its own button now is saved', () => bookInFile().bar['Rates now'] === true);
+  await page.getByRole('button', { name: 'Move it to Other tabs' }).click();
+  await tabNames.getByRole('button', { name: 'Rates now' }).waitFor();
+  await screens.getByRole('button', { name: 'FIRE' }).click();
   if ((await inTab(6, 2).textContent()) !== owed) throw new Error('A tab that is put away changes what looks at it.');
 
   // A row more in a list, by the menu of the right mouse button, and one less, by the keys.
-  await tabNames.getByRole('button', { name: 'Things at home' }).click();
+  await screens.getByRole('button', { name: 'Things at home' }).click();
   const things = () => bookInFile().tabs.find((t) => t.name === 'Things at home')!;
   const [ninth, below] = [things().cells[8][1]!.v, things().cells[9][1]!.v];
   await page.getByRole('rowheader').and(page.locator('[data-row="6"]')).click({ button: 'right' });
@@ -314,14 +322,18 @@ try {
     await page.keyboard.type(text);
     await page.keyboard.press('Tab');
   }
-  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G14)');
+  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G16)');
   if ((await inTab(7, 7).textContent()) !== '$30') throw new Error(`The new row comes to ${await inTab(7, 7).textContent()} a year.`);
   await inTab(10, 2).click();
   await page.keyboard.press('Control+Minus');
-  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G13)');
+  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G15)');
   await page.getByText(`${ninth}).`).waitFor();
   await picture(page, '14 rows of a list');
-  await tabNames.getByRole('button', { name: 'Stop early' }).click();
+
+  // A part of the list, with a word that is typed.
+  await page.getByLabel('Find in the list').pressSequentially('dryer');
+  await page.getByText('2 of 12 things shown.').waitFor();
+  await page.getByRole('button', { name: 'Show all', exact: true }).click();
 
   // The graphs beside the tables, which this window is too narrow for.
   const graphs = page.getByRole('complementary', { name: 'Graphs' });
@@ -329,9 +341,11 @@ try {
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 860, deviceScaleFactor: 1, mobile: false });
   for (const [n, screen, title, says] of [
-    [15, 'Other tabs', 'Investments over the years', /In the plan of \d+ \w+ \d{4} it/],
+    [15, 'FIRE', 'Investments over the years', /In the plan of \d+ \w+ \d{4} it/],
     [16, 'Holdings', 'On track?', /^Your investments are right on plan of/],
-    [17, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [17, 'Holdings', 'What you own and owe', /^Your wealth went from/],
+    [18, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [19, 'Things at home', 'What to replace next', /things are past the years that they usually last/],
   ] as const) {
     await screens.getByRole('button', { name: screen }).click();
     await graphs.getByRole('heading', { name: title }).waitFor();
@@ -339,6 +353,32 @@ try {
     console.log(`ok  the graph “${title}” is there`);
     await picture(page, `${n} graphs, ${screen.toLowerCase()}`);
   }
+  // What was planned, and is bought now.
+  await graphs.getByRole('listitem').filter({ hasText: 'Bookcase' }).getByRole('button', { name: 'Bought it' }).click();
+  const buying = page.getByRole('dialog');
+  await buying.getByLabel('Paid').fill('399');
+  await picture(page, '20 a planned thing is bought');
+  await buying.getByRole('button', { name: 'Move it to the list' }).click();
+  await until('what was bought is in the list, and no longer in what to buy', () => {
+    const rows = things().cells.flatMap((line, i) => (line[1]?.v === 'Bookcase' ? [i] : []));
+    return rows.length === 1 && things().cells[rows[0]][3]?.v === 399 && things().cells[rows[0]][6]?.f === `D${rows[0] + 1}/E${rows[0] + 1}` && things().cells[0][6]?.f === 'SUM(G4:G16)';
+  });
+  // Trying things out leaves the plan alone, until it is kept.
+  await screens.getByRole('button', { name: 'FIRE' }).click();
+  await page.getByRole('button', { name: 'Stop at age, more' }).click();
+  await page.getByRole('button', { name: 'Spending, more' }).click();
+  const trying = page.getByRole('status').filter({ hasText: 'You are trying things out.' });
+  await trying.getByText('Different now: 1 cell, and $1,000 a year more spent. The money').waitFor();
+  await graphs.getByText(/with what you are trying out and one thing changed at a time/).waitFor();
+  await graphs.getByText(/^The money lasts past 90 in/).waitFor();
+  await picture(page, '21 trying things out');
+  if ((await inTab(8, 2).textContent()) !== '58') throw new Error('What is tried isn’t in the table.');
+  if (stopEarly().cells[7][1]?.v !== 57) throw new Error('What is only tried is in the master file.');
+  await page.keyboard.press('Control+Z');
+  await trying.getByText(/Different now: 1 cell\. /).waitFor();
+  await trying.getByRole('button', { name: 'Keep this change' }).click();
+  await until('what was tried is in the plan once it is kept', () => stopEarly().cells[7][1]?.v === 58);
+  if (await trying.count()) throw new Error('It still says that this is only being tried.');
   await page.getByRole('checkbox', { name: 'Graphs' }).uncheck();
   if (await graphs.count()) throw new Error('The graphs don’t go away.');
   await devtools.send('Emulation.clearDeviceMetricsOverride');
@@ -353,7 +393,7 @@ try {
     ['the value from a price', 'US shares, November 2026', /^\d+(\.\d+)?$/],
     ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
     ['the change in another tab', 'Stop early, I11 to I12', /^=G11\/12\r?\n=G12\/12$/],
-    ['the new row', 'Things at home, A7 to G7', /^Kitchen\tToaster\t2026\/11\/25\t120\t4\t=\(\$F\$1-C7\)\/365\.25\t=D7\/E7$/],
+    ['the new row', 'Things at home, A7 to G7', /^Kitchen\tToaster\t2026\/11\/25\t120\t4\t=\(IF\(H7<>"",H7,\$F\$1\)-C7\)\/365\.25\t=D7\/E7$/],
   ] as const) {
     const row = page.getByRole('row', { name });
     await row.getByRole('button', { name: 'Copy' }).click();
@@ -371,7 +411,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '18 google');
+    if (table === 'Main bank') await picture(page, '19 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -411,7 +451,7 @@ try {
   renameSync(spare, `${spare} is off`);
   await make.click();
   await page.getByText('isn’t there right now').waitFor();
-  await picture(page, '19 files and folders');
+  await picture(page, '20 files and folders');
   renameSync(`${spare} is off`, spare);
   await make.click();
   await page.getByText('1 day so far').waitFor();
