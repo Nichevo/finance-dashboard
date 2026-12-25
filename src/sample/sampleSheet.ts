@@ -321,6 +321,8 @@ export function purchasesTab(): Grid {
     ['Living room', 'TV', 'Brand E', '01/Nov/2013', '', '10', 'Moved to spare room', '', '$1,500', ''],
     ['Bedroom', 'Bed', 'Brand F', '30/Apr/2022', '', '15', '', '$1,800', '$1,600', ''],
     ['Office', 'Laptop', 'Brand G', '10/Jan/2021', '', '5', '', '$2,400', '$2,200', ''],
+    // Nobody remembers when this one was bought.
+    ['Garage', 'Ladder', 'Brand H', '', '', '20', '', '', '$129', ''],
   ];
 }
 

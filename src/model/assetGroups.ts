@@ -117,7 +117,7 @@ export const ASSET_DEFS: AssumptionDef[] = [
 ];
 
 /** Cost to buy again today: replacement cost or market price, else what was paid (NaN if none). */
-export const costNow = (a: Asset) => (Number.isFinite(a.price) && a.price > 0 ? a.price : Number.isFinite(a.paid) && a.paid > 0 ? a.paid : NaN);
+export const costNow = (a: Pick<Asset, 'price' | 'paid'>) => (Number.isFinite(a.price) && a.price > 0 ? a.price : Number.isFinite(a.paid) && a.paid > 0 ? a.paid : NaN);
 
 /** Share of the original value left after `age` years of a `life`-year life. */
 export function valueShare(age: number, life: number, method: number): number {
@@ -128,8 +128,9 @@ export function valueShare(age: number, life: number, method: number): number {
 
 const scaledLife = (a: Asset, x: Assumptions) => Math.max(0.25, a.life * (x.lifeScale ?? 1));
 
-/** One item's value `t` years from now (negative t is the past). Replacements bought along the way count when `replace` is on. */
+/** One item's value `t` years from now (negative t is the past), 0 when nobody knows how old it is. Replacements bought along the way count when `replace` is on. */
 export function itemValueAt(a: Asset, t: number, x: Assumptions): number {
+  if (!Number.isFinite(a.age)) return 0;
   const basis = Number.isFinite(a.paid) && a.paid > 0 ? a.paid : costNow(a);
   if (!Number.isFinite(basis)) return 0;
   const life = scaledLife(a, x);
@@ -162,7 +163,7 @@ export interface Replacement {
   repeat: boolean;
 }
 
-/** Every replacement within `years` years, soonest first. Something already past its life is due now. */
+/** Every replacement within `years` years, soonest first. Something already past its life is due now, and what has no age is left out. */
 export function replacements(items: Asset[], x: Assumptions, today: Date): Replacement[] {
   const horizon = x.years ?? 10;
   const out: Replacement[] = [];
@@ -275,7 +276,7 @@ export interface Curve {
 }
 
 /** Year of the oldest purchase among the items (this year if none). */
-export const firstYear = (items: Asset[], today: Date) => today.getUTCFullYear() - Math.ceil(Math.max(0, ...items.map((a) => a.age)));
+export const firstYear = (items: Asset[], today: Date) => today.getUTCFullYear() - Math.ceil(Math.max(0, ...items.map((a) => a.age).filter(Number.isFinite)));
 
 /**
  * Value of each group's things over time, a year apart, from `fromYear` (default the

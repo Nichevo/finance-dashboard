@@ -5,7 +5,7 @@ import { loadSheet } from '../data/load';
 import { gridSource } from '../data/source';
 import { sampleHoldings } from '../sample/sampleHoldings';
 import { purchasesTab, sampleSheet } from '../sample/sampleSheet';
-import { assetRooms, roomTotals, dueShare, filterAssets, parseDay, partnerView, readAssets, upcoming, yearsLeft } from './extras';
+import { assetRooms, assetRows, roomTotals, dueShare, filterAssets, parseDay, partnerView, readAssets, readEndedAssets, upcoming, yearsLeft } from './extras';
 import { readPlan } from './future';
 import { readReference } from './reference';
 
@@ -25,7 +25,7 @@ describe('home assets', () => {
 
   it('keeps items still in use, most worn first', () => {
     const a = readAssets(purchasesTab(), cfg, today);
-    expect(a.map((x) => x.item)).toEqual(['TV', 'Laptop', 'Fridge', 'Dishwasher', 'Dryer', 'Bed']);
+    expect(a.map((x) => x.item)).toEqual(['TV', 'Laptop', 'Fridge', 'Dishwasher', 'Dryer', 'Bed', 'Ladder']);
     expect(a.find((x) => x.item === 'Fridge')!.used).toBeCloseTo((today.getTime() - Date.UTC(2015, 5, 1)) / (365.25 * 864e5) / 12, 3);
     expect(a.filter((x) => x.used >= dueShare(cfg)).length).toBe(4);
     expect(a.find((x) => x.item === 'Laptop')!.price).toBe(2400);
@@ -35,6 +35,37 @@ describe('home assets', () => {
     const grid = [['Room', 'Appliance', 'Years', 'Expected Life'], ['Kitchen', 'Oven', '9', '10']];
     const c = parseConfig([...sampleSheet().AppConfig, ['setting', 'asset_columns', '', '', '', '', '', '', '', 'item=Appliance', '']]);
     expect(readAssets(grid, c, today)[0]).toMatchObject({ item: 'Oven', age: 9, used: 0.9 });
+  });
+});
+
+describe('home assets with gaps in the list', () => {
+  const grid = [
+    ['Room', 'Item', 'Brand', 'Purchase Date', 'End Date', 'Years', 'Expected Life', 'Status', 'Paid (NZD)'],
+    ['Hall', 'Mirror', 'Brand A', '', '', '126.8', '10', '', '$90'],
+    ['Hall', 'Clock', 'Brand B', '01/Oct/2016', '', '10', '8', '', '$60'],
+    ['Hall', '', 'Coat stand', '01/Oct/2024', '', '2', '20', '', '$120'],
+    ['Hall', 'Lamp', 'Brand C', '', '', '3', '10', '', ''],
+    ['Hall', 'Rug', 'Brand D', '01/Oct/2020', '', '6', '10', 'Gave it away', '$200'],
+    ['Hall', 'Umbrella', 'Brand E', '', '01/Oct/2019', '119.8', '5', '', ''],
+    [],
+    ['Room', 'Item', 'Brand', 'Purchase Date', '', 'Years', 'Expected Life', 'Status', 'Paid (NZD)'],
+    ['Hall', 'Bench', '', '', '', '', '15', '', '$300'],
+  ];
+  const a = readAssets(grid, cfg, today);
+
+  it('doesn\'t take a missing purchase date for 1899', () => {
+    expect(a.map((x) => [x.item, x.age])).toEqual([['Clock', 10], ['Lamp', 3], ['Coat stand', 2], ['Mirror', NaN]]);
+    expect(filterAssets(a, { show: 'due' }, 0.8).map((x) => x.item)).toEqual(['Clock']);
+    expect(filterAssets(a, { show: 'over' }, 0.8).map((x) => x.item)).toEqual(['Clock']);
+    expect(filterAssets(a, { show: 'undated' }, 0.8).map((x) => x.item)).toEqual(['Mirror']);
+    for (const sort of ['used', 'left', 'age', 'value'] as const) expect(filterAssets(a, { sort }, 0.8).at(-1)!.age, sort).toBeNaN();
+    expect(roomTotals(a, 0.8).at(-1)).toMatchObject({ count: 4, due: 1, paid: 270 });
+    expect(readEndedAssets(grid, cfg)).toEqual([expect.objectContaining({ lasted: 6 })]);
+  });
+
+  it('keeps what you mean to buy apart, and knows the row of each thing', () => {
+    expect(assetRows(grid, cfg).filter((r) => r.planned)).toEqual([expect.objectContaining({ row: 9, item: 'Bench', paid: 300, life: 15 })]);
+    expect(grid[a[0].row][1]).toBe('Clock');
   });
 });
 
@@ -67,7 +98,7 @@ describe('filtering and sorting home assets', () => {
     const all = t[t.length - 1];
     expect(all.room).toBe('All rooms');
     expect(all.count).toBe(a.length);
-    expect(all.paid).toBe(1000 + 1800 + 950 + 1500 + 1600 + 2200);
+    expect(all.paid).toBe(1000 + 1800 + 950 + 1500 + 1600 + 2200 + 129);
     const kitchen = t.find((x) => x.room === 'Kitchen')!;
     expect(kitchen.paid).toBe(2750);
     expect(t[0].paid).toBeGreaterThanOrEqual(t[1].paid);

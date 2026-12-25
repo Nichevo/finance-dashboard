@@ -322,13 +322,18 @@ try {
     await page.keyboard.type(text);
     await page.keyboard.press('Tab');
   }
-  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G14)');
+  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G16)');
   if ((await inTab(7, 7).textContent()) !== '$30') throw new Error(`The new row comes to ${await inTab(7, 7).textContent()} a year.`);
   await inTab(10, 2).click();
   await page.keyboard.press('Control+Minus');
-  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G13)');
+  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G15)');
   await page.getByText(`${ninth}).`).waitFor();
   await picture(page, '14 rows of a list');
+
+  // A part of the list, with a word that is typed.
+  await page.getByLabel('Find in the list').pressSequentially('dryer');
+  await page.getByText('2 of 12 things shown.').waitFor();
+  await page.getByRole('button', { name: 'Show all', exact: true }).click();
 
   // The graphs beside the tables, which this window is too narrow for.
   const graphs = page.getByRole('complementary', { name: 'Graphs' });
@@ -340,6 +345,7 @@ try {
     [16, 'Holdings', 'On track?', /^Your investments are right on plan of/],
     [17, 'Holdings', 'What you own and owe', /^Your wealth went from/],
     [18, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [19, 'Things at home', 'What to replace next', /things are past the years that they usually last/],
   ] as const) {
     await screens.getByRole('button', { name: screen }).click();
     await graphs.getByRole('heading', { name: title }).waitFor();
@@ -347,6 +353,16 @@ try {
     console.log(`ok  the graph “${title}” is there`);
     await picture(page, `${n} graphs, ${screen.toLowerCase()}`);
   }
+  // What was planned, and is bought now.
+  await graphs.getByRole('listitem').filter({ hasText: 'Bookcase' }).getByRole('button', { name: 'Bought it' }).click();
+  const buying = page.getByRole('dialog');
+  await buying.getByLabel('Paid').fill('399');
+  await picture(page, '20 a planned thing is bought');
+  await buying.getByRole('button', { name: 'Move it to the list' }).click();
+  await until('what was bought is in the list, and no longer in what to buy', () => {
+    const rows = things().cells.flatMap((line, i) => (line[1]?.v === 'Bookcase' ? [i] : []));
+    return rows.length === 1 && things().cells[rows[0]][3]?.v === 399 && things().cells[rows[0]][6]?.f === `D${rows[0] + 1}/E${rows[0] + 1}` && things().cells[0][6]?.f === 'SUM(G4:G16)';
+  });
   await page.getByRole('checkbox', { name: 'Graphs' }).uncheck();
   if (await graphs.count()) throw new Error('The graphs don’t go away.');
   await devtools.send('Emulation.clearDeviceMetricsOverride');
@@ -361,7 +377,7 @@ try {
     ['the value from a price', 'US shares, November 2026', /^\d+(\.\d+)?$/],
     ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
     ['the change in another tab', 'Stop early, I11 to I12', /^=G11\/12\r?\n=G12\/12$/],
-    ['the new row', 'Things at home, A7 to G7', /^Kitchen\tToaster\t2026\/11\/25\t120\t4\t=\(\$F\$1-C7\)\/365\.25\t=D7\/E7$/],
+    ['the new row', 'Things at home, A7 to G7', /^Kitchen\tToaster\t2026\/11\/25\t120\t4\t=\(IF\(H7<>"",H7,\$F\$1\)-C7\)\/365\.25\t=D7\/E7$/],
   ] as const) {
     const row = page.getByRole('row', { name });
     await row.getByRole('button', { name: 'Copy' }).click();

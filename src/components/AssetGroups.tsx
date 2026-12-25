@@ -104,6 +104,7 @@ export function AssetGroups({ list, endedList, skip, fmt, today }: { list: Asset
   const ahead = byYear.reduce((s, y) => s + y.cost, 0);
   const unpriced = groups.reduce((s, g) => s + g.unpriced, 0);
   const guessed = items.filter((a) => a.lifeGuessed).length;
+  const undated = items.filter((a) => !Number.isFinite(a.age)).length;
   const yr = (t: number) => (t <= 0 ? 'now' : t < 1 ? 'within a year' : `in ${t.toFixed(1)} y`);
   const colour = (i: number) => CATEGORY_COLOURS[i % CATEGORY_COLOURS.length];
   const years = x.years;
@@ -166,6 +167,7 @@ export function AssetGroups({ list, endedList, skip, fmt, today }: { list: Asset
           Tap a group to see its items. Set aside a year spreads today's cost to replace each thing over its life. Next 5 years adds the replacements due by then at the price rise above.
           {unpriced > 0 && ` ${unpriced} item${unpriced === 1 ? ' has' : 's have'} no price or amount paid, so ${unpriced === 1 ? 'it isn\'t' : 'they aren\'t'} counted in the costs.`}
           {guessed > 0 && ` ${guessed} item${guessed === 1 ? ' has' : 's have'} no expected life in the sheet, so ${guessed === 1 ? 'its' : 'their'} group's usual life is used.`}
+          {undated > 0 && ` ${undated} item${undated === 1 ? ' has' : 's have'} no purchase date, so nobody can tell when ${undated === 1 ? 'it needs' : 'they need'} replacing. Only the cost to replace all and what to set aside a year count ${undated === 1 ? 'it' : 'them'}.`}
         </p>
       </section>
 
@@ -227,16 +229,18 @@ export function AssetGroups({ list, endedList, skip, fmt, today }: { list: Asset
 function GroupItems({ items, x, fmt }: { items: Asset[]; x: Assumptions; fmt: Fmt }) {
   const life = (a: Asset) => a.life * x.lifeScale;
   const money = (v: number) => (Number.isFinite(v) && v !== 0 ? fmt.money(v) : '–');
+  const years = (n: number) => (Number.isFinite(n) ? `${n.toFixed(1)} y` : '–');
+  const left = (a: Asset) => (Number.isFinite(a.age) ? life(a) - a.age : Infinity);
   return (
     <Table
       head={['Item', 'Age', 'Life', 'Left', 'Paid', 'Value now', 'Loses a year', 'Replace then']}
-      rows={[...items].sort((a, b) => life(a) - a.age - (life(b) - b.age)).map((a, i) => ({
+      rows={[...items].sort((a, b) => (left(a) === left(b) ? 0 : left(a) - left(b))).map((a, i) => ({
         key: `${a.item}-${i}`,
         cells: [
           <span key="n">{a.item}{a.brand && <span className="muted small"> {a.brand}</span>}{a.room && <><br /><span className="muted small">{a.room}</span></>}</span>,
-          `${a.age.toFixed(1)} y`,
+          years(a.age),
           `${life(a).toFixed(life(a) % 1 ? 1 : 0)} y${a.lifeGuessed ? '*' : ''}`,
-          `${(life(a) - a.age).toFixed(1)} y`,
+          years(life(a) - a.age),
           Number.isFinite(a.paid) ? fmt.money(a.paid) : '–',
           money(itemValueAt(a, 0, x)),
           money(itemValueAt(a, 0, x) - itemValueAt(a, 1, { ...x, replace: 0 })),

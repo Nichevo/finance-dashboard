@@ -99,17 +99,25 @@ const rates = (): OutTab =>
   });
 
 /** What there is at home, room by room, so new things go in between the others. */
-const THINGS: [room: string, item: string, bought: string, paid: number, lasts: number][] = [
+const THINGS: [room: string, item: string, bought: string, paid: number, lasts: number, gone?: string][] = [
   ['Kitchen', 'Fridge', '2019-03-09', 1899, 14],
   ['Kitchen', 'Dishwasher', '2021-07-17', 1249, 10],
-  ['Kitchen', 'Kettle', '2024-05-02', 89, 5],
+  ['Kitchen', 'Kettle', '2020-05-02', 89, 5],
   ['Laundry', 'Washing machine', '2018-11-24', 1099, 12],
   ['Laundry', 'Dryer', '2022-06-11', 1350, 12],
   ['Lounge', 'Sofa', '2017-02-18', 2400, 15],
   ['Lounge', 'Television', '2023-11-25', 1595, 9],
   ['Lounge', 'Heat pump', '2020-04-30', 2650, 15],
-  ['Garage', 'Lawn mower', '2016-10-08', 549, 12],
+  ['Garage', 'Lawn mower', '2013-10-08', 549, 12],
   ['Garage', 'Drill', '2022-12-26', 219, 10],
+  // Nobody remembers when this one was bought.
+  ['Garage', 'Ladder', '', 129, 20],
+  ['Laundry', 'Old dryer', '2009-08-15', 980, 10, '2022-06-11'],
+];
+const TO_BUY: [room: string, item: string, about: number, lasts: number][] = [
+  ['Kitchen', 'Toaster', 79, 6],
+  ['Lounge', 'Bookcase', 420, 20],
+  ['Garage', 'Workbench', 350, 20],
 ];
 export const THINGS_AT_HOME = 'Things at home';
 /** The first row and the last one of the list. */
@@ -121,29 +129,41 @@ function things(): OutTab {
   const [first, last] = THINGS_IN;
   const tab = makeTab(THINGS_AT_HOME, (put) => {
     put(1, 1, 'What wears out, and what that costs a year');
-    put(1, 6, today, undefined, 'd mmm yyyy');
+    put(1, 6, today, 'TODAY()', 'd mmm yyyy');
     put(1, 7, THINGS.reduce((n, [, , , paid, lasts]) => n + paid / lasts, 0), `SUM(G${first}:G${last})`, money);
-    ['Room', 'Item', 'Bought', 'Paid', 'Lasts', 'Years', 'A year'].forEach((name, i) => put(3, i + 1, name));
-    THINGS.forEach(([room, item, bought, paid, lasts], n) => {
+    const head = ['Room', 'Item', 'Bought', 'Paid', 'Lasts', 'Years', 'A year', 'Gone'];
+    head.forEach((name, i) => put(3, i + 1, name));
+    THINGS.forEach(([room, item, bought, paid, lasts, gone], n) => {
       const row = first + n;
       put(row, 1, room);
       put(row, 2, item);
-      put(row, 3, toSerial(bought), undefined, 'd/mm/yyyy');
+      if (bought) put(row, 3, toSerial(bought), undefined, 'd/mm/yyyy');
       put(row, 4, paid, undefined, money);
       put(row, 5, lasts);
-      put(row, 6, (today - toSerial(bought)) / 365.25, `($F$1-C${row})/365.25`, '0.0');
+      // An empty date is day 0 for a sheet, at the end of 1899.
+      put(row, 6, ((gone ? toSerial(gone) : today) - (bought ? toSerial(bought) : 0)) / 365.25, `(IF(H${row}<>"",H${row},$F$1)-C${row})/365.25`, '0.0');
       put(row, 7, paid / lasts, `D${row}/E${row}`, money);
+      if (gone) put(row, 8, toSerial(gone), undefined, 'd/mm/yyyy');
     });
-    put(last + 3, 1, 'By room');
+    put(last + 3, 1, 'To buy');
+    head.slice(0, 5).forEach((name, i) => put(last + 4, i + 1, name));
+    TO_BUY.forEach(([room, item, about, lasts], n) => {
+      put(last + 5 + n, 1, room);
+      put(last + 5 + n, 2, item);
+      put(last + 5 + n, 4, about, undefined, money);
+      put(last + 5 + n, 5, lasts);
+    });
+    const rooms = last + TO_BUY.length + 6;
+    put(rooms, 1, 'By room');
     [...new Set(THINGS.map(([room]) => room))].forEach((room, n) => {
-      const row = last + 4 + n;
+      const row = rooms + 1 + n;
       put(row, 1, room);
       put(row, 4, THINGS.filter((t) => t[0] === room).reduce((sum, t) => sum + t[3], 0), `SUMIF($A$${first}:$A$${last},A${row},$D$${first}:$D$${last})`, money);
     });
   });
   tab.rows[0]![0] = { ...tab.rows[0]![0], look: 'head' };
   tab.rows[2] = tab.rows[2]!.map((c) => ({ ...c, look: 'band', fill: HEAD }));
-  return { ...tab, widths: [14, 20, 13, 11, 9, 13, 11], freeze: { rows: 3, columns: 2 } };
+  return { ...tab, widths: [14, 20, 13, 11, 9, 13, 11, 13], freeze: { rows: 3, columns: 2 } };
 }
 
 export const whatIfs = (plan: FakePlanned): OutTab[] => [stopWorking(plan), loan(plan), rates(), things()];

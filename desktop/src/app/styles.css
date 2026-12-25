@@ -104,6 +104,80 @@ small,
 .graph .good {
   color: var(--good);
 }
+.things {
+  min-height: 0;
+}
+.things > .zoom {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.things > .zoom button {
+  flex: 1;
+  padding: 4px 8px;
+}
+.things ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 5px 12px;
+  margin: 10px 0 2px;
+  font-size: 13px;
+}
+.things li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+.things .name {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.things .name small {
+  font-weight: 400;
+}
+.things .name:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
+}
+.things .to-buy {
+  align-items: center;
+}
+.things .to-buy .small {
+  padding: 2px 9px;
+}
+.things p .link {
+  color: var(--accent);
+}
+.things .bars {
+  grid-template-columns: fit-content(118px) minmax(0, 1fr) auto;
+}
+.things .bars li {
+  align-items: center;
+}
+.things .bars li > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.things .bars i {
+  height: 12px;
+}
+.things .bars b {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+.things .bars li:hover b {
+  background: var(--accent-dark);
+}
 .linechart {
   width: 100%;
   margin-top: 8px;
@@ -1658,6 +1732,22 @@ select {
   margin-right: auto;
   color: var(--bad);
 }
+.purchase > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+.purchase label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+}
+.purchase input {
+  min-width: 0;
+  padding: 7px 10px;
+  color: var(--text);
+}
 .measures ul {
   display: flex;
   flex-direction: column;
@@ -2053,6 +2143,13 @@ dialog::backdrop {
   color: var(--muted);
   font-style: italic;
 }
+.other-tabs .screen-head .find {
+  width: 150px;
+  margin: 0;
+}
+.other-tabs .screen-head select {
+  max-width: 170px;
+}
 .other-tabs .cell-bar .where {
   width: 118px;
 }
@@ -2187,6 +2284,13 @@ dialog::backdrop {
 .tab-cell.fault {
   color: var(--bad);
 }
+.tab-cell.over {
+  color: var(--bad);
+  font-weight: 600;
+}
+.tab-cell.unknown {
+  color: #a3abb8;
+}
 .kept {
   color: #6d5aa8;
   font-style: italic;
@@ -2264,6 +2368,11 @@ dialog::backdrop {
   }
   .planning:not(.holdings, .other-tabs) .cell-bar .ways {
     flex-basis: 100%;
+  }
+}
+@media (max-width: 1100px) {
+  .other-tabs .screen-head .find {
+    width: 120px;
   }
 }
 /* Then what is in the table goes on a line of its own, and what it has rows and columns for stays beside the heading. */

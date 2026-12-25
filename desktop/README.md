@@ -160,6 +160,20 @@ was kept, here and in the app, from the last month that was over then.
   now, and the spreadsheet copy has them side by side.
 - As long as the plan was never reset, *On track?* goes by it as it is now.
 
+### What you bought for your home
+
+The list that `AppConfig` names as `assets` has more to it. It stays the way that it is in the sheet, and the sums are the app's own:
+what the columns are called comes from `asset_columns`, and how long things of a kind last from the same settings as there.
+
+- The choices above the table show a part of the list: a room, what is past its life or due within a year, what has no purchase date or no
+  price, what is gone, or the rows with some words in them. A row stays while you type in it, also when it no longer belongs there. Rows can
+  be put in and taken out again once the whole list is shown.
+- Beside it is what to replace next, with what it costs now, and what replacing costs in each year from now on, or a year by kind or by
+  room. A click on a name goes to its row. A thing without a purchase date has no age, so it never counts as due.
+- **+ Add a purchase** puts one at the end of the list, with the formulas that most of the last ones have. It goes into the first empty row,
+  as long as the totals and the app's range go past it. Before those run out it puts another row in, so that nothing is left out.
+- Rows further down with the same headings above them are what you mean to buy. **Bought it** moves one to the list, with what it cost in the end.
+
 ## The graphs beside the tables
 
 A few graphs that the finance app has as well stand to the right of the tables. They go by the figures of this tool, so they
@@ -175,6 +189,7 @@ window narrower than about 1,160 pixels they hide by themselves.
 - **FIRE** has what everything is worth at each age, and so has any other tab with a plan by age. **Beside it** has the second line: a plan that
   was kept, the plan without the changes that Google doesn't have yet, or another tab with one, such as a scenario. The headings of the
   columns are those of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
+- The list of **what you bought** has what to replace next. See above.
 
 ## The copy for the app
 
@@ -213,13 +228,14 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     how the master file has them (`tabFile.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
+  - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`)
   - plans that were kept, what was typed in differently since then, and tabs that are put away (`resets.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
     `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it.
-  `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  `Things.tsx` has what goes with the list of what you bought. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.

@@ -115,9 +115,9 @@ describe('putting rows into a tab', () => {
 
   it('moves what is below them, and everything that looks there', () => {
     expect([at(more, 'B6')!.v, at(more, 'B7')?.v, at(more, 'B8')!.v]).toEqual(['Kettle', undefined, 'Washing machine']);
-    expect(at(more, 'G1')!.f).toBe('SUM(G4:G14)');
-    expect(at(more, 'D18')!.f).toBe('SUMIF($A$4:$A$14,A18,$D$4:$D$14)');
-    for (const [was, now] of [['F8', 'F9'], ['D17', 'D18'], ['D20', 'D21']]) expect(value(more, now)).toBe(value(book, was));
+    expect(at(more, 'G1')!.f).toBe('SUM(G4:G16)');
+    expect(at(more, 'D26')!.f).toBe('SUMIF($A$4:$A$16,A26,$D$4:$D$16)');
+    for (const [was, now] of [['F8', 'F9'], ['D25', 'D26'], ['D28', 'D29']]) expect(value(more, now)).toBe(value(book, was));
     // From other tabs too, and from what is behind the planning table.
     const looked = type(book, 'Notes', { A9: `='${THINGS}'!D8+SUM('${THINGS}'!D4:D9)` });
     const next = insertRows({ ...looked, behind: looked.behind.map((t, i) => (i ? t : { ...t, cells: [[{ f: `'${THINGS}'!D8` }]] })) }, THINGS, 7, 2, 7);
@@ -127,7 +127,7 @@ describe('putting rows into a tab', () => {
   });
 
   it('goes on with the formulas that the rows around it have in common, and looks like the row that was picked', () => {
-    expect(at(more, 'F7')).toMatchObject({ f: '($F$1-C7)/365.25' });
+    expect(at(more, 'F7')).toMatchObject({ f: '(IF(H7<>"",H7,$F$1)-C7)/365.25' });
     expect(at(more, 'G7')).toMatchObject({ f: 'D7/E7' });
     expect(at(more, 'C7')).toEqual({ s: at(book, 'C7')!.s });
     const filled = type(more, THINGS, { A7: 'Kitchen', B7: 'Toaster', C7: '25/12/2025', D7: '120', E7: '4' });
@@ -157,11 +157,11 @@ describe('putting rows into a tab', () => {
   });
 
   it('moves the rows that the app reads, in its settings', async () => {
-    expect(rangeIn(book)).toBe('A3:G14');
-    expect(rangeIn(more)).toBe('A3:G15');
-    expect(tabOf(more, 'AppConfig').changed).toEqual({ E76: { v: 'A3:G14' } });
+    expect(rangeIn(book)).toBe('A3:H16');
+    expect(rangeIn(more)).toBe('A3:H17');
+    expect(tabOf(more, 'AppConfig').changed).toEqual({ E76: { v: 'A3:H16' } });
     // What another tab has stays where it is.
-    expect(rangeIn(insertRows(book, 'Later', 2, 1, 2))).toBe('A3:G14');
+    expect(rangeIn(insertRows(book, 'Later', 2, 1, 2))).toBe('A3:H16');
     const part = (await readForApp(null, wb, { file: 'copy.xlsx', at: '2026-12-01T00:00:00Z' } as never)) as AppPart;
     const items = (b: Book) => copyForApp(b, part, '2026-12-01T00:00:00Z').sheet.datasets.assets.map((line) => line[1]);
     const filled = type(more, THINGS, { A7: 'Kitchen', B7: 'Toaster' });
@@ -181,12 +181,12 @@ describe('taking rows out', () => {
   it('makes ranges shorter, and says which cells have nothing to look at now', () => {
     const looked = type(book, 'Notes', { A9: `='${THINGS}'!D6*2` });
     const { book: next, lost } = removeRows(type(looked, THINGS, { G2: '=B6' }), THINGS, 6, 1);
-    expect(at(next, 'G1')!.f).toBe('SUM(G4:G12)');
+    expect(at(next, 'G1')!.f).toBe('SUM(G4:G14)');
     expect(lost).toEqual(['Notes A9', 'G2']);
     expect(value(next, 'A9', 'Notes')).toBe('#REF!');
     expect(value(next, 'G1')).toBeCloseTo(Number(value(book, 'G1')) - 89 / 5, 6);
     expect(tabOf(next).steps).toEqual([{ at: 6, n: 1, isOut: true, had: 'Kitchen, Kettle' }]);
-    expect(rangeIn(next)).toBe('A3:G13');
+    expect(rangeIn(next)).toBe('A3:H15');
   });
 });
 
@@ -197,8 +197,8 @@ describe('getting the same rows into Google', () => {
     const paste = tabsForGoogle(mine)!;
     expect(paste.rows).toEqual([{ tab: THINGS, steps: [{ at: 7, n: 1 }] }]);
     expect(paste.blocks).toEqual([
-      { tab: 'AppConfig', from: 'E76', to: 'E76', cells: 1, text: 'A3:G15' },
-      { tab: THINGS, from: 'A7', to: 'G7', cells: 6, text: 'Kitchen\tToaster\t\t120\t4\t=($F$1-C7)/365.25\t=D7/E7' },
+      { tab: 'AppConfig', from: 'E76', to: 'E76', cells: 1, text: 'A3:H17' },
+      { tab: THINGS, from: 'A7', to: 'G7', cells: 6, text: 'Kitchen\tToaster\t\t120\t4\t=(IF(H7<>"",H7,$F$1)-C7)/365.25\t=D7/E7' },
     ]);
     expect(paste.empty).toEqual([]);
     // A row that is still empty has nothing to paste.
@@ -206,11 +206,11 @@ describe('getting the same rows into Google', () => {
   });
 
   it('puts them in again after a fresh copy that doesn’t have them, with what the sheet has got since', () => {
-    const again = load(mine, fresh([], { D12: '600', B20: 'Attic' }));
+    const again = load(mine, fresh([], { D12: '600', B27: 'Attic' }));
     expect(again.tabClashes).toEqual([]);
     expect(tabOf(again.book).steps).toEqual([{ at: 7, n: 1 }]);
-    expect([at(again.book, 'B7')!.v, at(again.book, 'B8')!.v, at(again.book, 'D13')!.v, at(again.book, 'B21')!.v]).toEqual(['Toaster', 'Washing machine', 600, 'Attic']);
-    expect(at(again.book, 'G1')!.f).toBe('SUM(G4:G14)');
+    expect([at(again.book, 'B7')!.v, at(again.book, 'B8')!.v, at(again.book, 'D13')!.v, at(again.book, 'B28')!.v]).toEqual(['Toaster', 'Washing machine', 600, 'Attic']);
+    expect(at(again.book, 'G1')!.f).toBe('SUM(G4:G16)');
     expect(tabsForGoogle(again.book)).toEqual(tabsForGoogle(mine));
     // It still looks the same, where nothing is typed yet too.
     expect(at(again.book, 'C7')).toEqual(at(mine, 'C7'));
@@ -222,7 +222,7 @@ describe('getting the same rows into Google', () => {
     const rows = load(mine, fresh([{ at: 7, n: 1 }]));
     expect(tabOf(rows.book).steps).toBeUndefined();
     expect(tabsForGoogle(rows.book)).toMatchObject({ rows: [], blocks: [{ from: 'E76' }, { from: 'A7', to: 'B7' }, { from: 'D7', to: 'G7' }] });
-    const all = load(mine, fresh([{ at: 7, n: 1 }], { A7: 'Kitchen', B7: 'Toaster', D7: '120', E7: '4', F7: '=($F$1-C7)/365.25', G7: '=D7/E7' }));
+    const all = load(mine, fresh([{ at: 7, n: 1 }], { A7: 'Kitchen', B7: 'Toaster', D7: '120', E7: '4', F7: '=(IF(H7<>"",H7,$F$1)-C7)/365.25', G7: '=D7/E7' }));
     expect(all.tabClashes).toEqual([]);
     expect(tabsForGoogle(all.book)!.blocks.map((b) => b.tab)).toEqual(['AppConfig']);
     const two = removeRows(type(insertRows(mine, THINGS, 12, 1, 12), THINGS, { B12: 'Rug' }), THINGS, 5, 1).book;

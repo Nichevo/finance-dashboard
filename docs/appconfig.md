@@ -242,6 +242,8 @@ A block of cells the Investments screen reads from another workbook.
   Keys the app reads: `cpi_YYYY` and `cpi_latest` (inflation), `ks_payroll_rate`, `plan_return`,
   `pension_age_law`, `pension_age_plan`, `cost_stress`, `severe_fall`. All rows show in More.
   `assets` (More → Home assets): your list of things owned, one row each, found by the Item header.
+  A row without a Purchase Date has no age: it stays in the list, and never counts as due. Rows below a second row
+  with the same headers are things to buy, and count nowhere in the app.
   Paid gives a straight-line value now and depreciation a year; Replacement Cost (else Market Price) gives the cost to replace.
   The page filters by room, search text and wear, sorts several ways, and totals each room.
   Groups (a `Category` column, header set with `asset_columns` key `group`, else words in the item's name, then its room;

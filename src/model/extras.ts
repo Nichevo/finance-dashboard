@@ -32,25 +32,27 @@ function columnMap(cfg: AppConfig, key: string, defaults: Record<string, string>
 // Home assets
 
 export interface Asset {
+  /** Its row in the grid, counted from 0. */
+  row: number;
   room: string;
   item: string;
   brand: string;
   /** Related things it belongs with, e.g. Kitchen appliances (Category column, else from its name). */
   group: string;
   bought: string;
-  /** Years in use. */
+  /** Years in use. NaN when there is no purchase date to count from. */
   age: number;
   life: number;
   /** No Expected Life in the sheet, so the group's default life is used. */
   lifeGuessed: boolean;
-  /** age ÷ life. */
+  /** age ÷ life, NaN without an age. */
   used: number;
   status: string;
   /** Today's price to buy again: Replacement Cost if given, else Market Price (NaN if neither). */
   price: number;
   /** What was paid (NaN if not recorded). */
   paid: number;
-  /** Straight-line value now: paid × (1 − used), never below 0. */
+  /** Straight-line value now: paid × (1 − used), never below 0. NaN when that isn't known. */
   value: number;
   /** Straight-line depreciation a year: paid ÷ expected life. */
   deprYear: number;
@@ -69,7 +71,16 @@ export function parseDay(s: string): number {
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN;
 }
 
-interface AssetRow {
+const YEAR_MS = 365.25 * 864e5;
+/** A blank date counts as the end of 1899 in a sheet's own formula for the years, so nothing without a date is really this old. */
+const TOO_OLD = 100;
+
+/** Everything in the list, also what is gone and what you only mean to buy. */
+export interface AssetRow {
+  /** Its row in the grid, counted from 0. */
+  row: number;
+  /** Below a second row of headings: something to buy, not something you have. */
+  planned: boolean;
   item: string;
   group: string;
   room: string;
@@ -79,7 +90,7 @@ interface AssetRow {
   ended: number;
   /** An end date or a died/replaced/sold status. */
   gone: boolean;
-  /** Years column (NaN if blank). */
+  /** Years column (NaN if blank, or if it counts from a date that isn't there). */
   years: number;
   life: number;
   lifeGuessed: boolean;
@@ -88,33 +99,48 @@ interface AssetRow {
   paid: number;
 }
 
-function assetRows(grid: Grid | undefined, cfg: AppConfig): AssetRow[] {
-  if (!grid?.length) return [];
+/** Where the headings are, and the column of each of them that is there, both counted from 0. Null without such a list. */
+export function assetColumns(grid: Grid | undefined, cfg: AppConfig): { head: number; item: string; col: Record<string, number> } | null {
+  if (!grid?.length) return null;
   const map = columnMap(cfg, 'asset_columns', { room: 'Room', item: 'Item', brand: 'Brand', bought: 'Purchase Date', ended: 'End Date', age: 'Years', life: 'Expected Life', status: 'Status', price: 'Market Price', replace: 'Replacement Cost (NZD)', paid: 'Paid (NZD)', group: 'Category' });
   const hi = grid.findIndex((r) => r.some((c) => (c ?? '').trim().toLowerCase() === map.item.toLowerCase()));
-  if (hi < 0) return [];
+  if (hi < 0) return null;
   const head = grid[hi].map((h) => (h ?? '').trim().toLowerCase());
-  const col = (k: string) => head.indexOf((map[k] ?? '').toLowerCase());
-  const c = Object.fromEntries(Object.keys(map).map((k) => [k, col(k)]));
+  return { head: hi, item: map.item.toLowerCase(), col: Object.fromEntries(Object.keys(map).map((k) => [k, head.indexOf(map[k].toLowerCase())])) };
+}
+
+export function assetRows(grid: Grid | undefined, cfg: AppConfig): AssetRow[] {
+  const at = assetColumns(grid, cfg);
+  if (!grid || !at) return [];
+  const { head: hi, col: c } = at;
   const get = (r: string[], k: string) => (c[k] >= 0 ? (r[c[k]] ?? '').trim() : '');
-  const goneWords = /died|replaced|sold|gone|given|broken|dead/i;
+  const goneWords = /died|replaced|sold|gone|given|gave|broken|dead/i;
   const rules = groupRules(cfg);
   const rooms = roomRules(cfg);
   const lives = groupLives(cfg);
   const out: AssetRow[] = [];
-  for (const r of grid.slice(hi + 1)) {
-    const item = get(r, 'item');
-    if (!item || item.toLowerCase() === map.item.toLowerCase()) continue;
+  let planned = false;
+  for (const [i, r] of grid.slice(hi + 1).entries()) {
+    if (get(r, 'item').toLowerCase() === at.item) {
+      planned = true;
+      continue;
+    }
+    // The name can stand one column too far, where the brand goes.
+    const item = get(r, 'item') || (get(r, 'room') && get(r, 'brand'));
+    if (!item) continue;
     const group = get(r, 'group') || groupOf(item, rules, get(r, 'room'), rooms);
     const given = toNumber(get(r, 'life'));
     const lifeGuessed = !(Number.isFinite(given) && given > 0);
     const replace = toNumber(get(r, 'replace'));
+    const bought = parseDay(get(r, 'bought'));
+    const years = toNumber(get(r, 'age'));
     out.push({
-      item, group, room: get(r, 'room'), brand: get(r, 'brand'),
-      boughtText: get(r, 'bought').split(' ')[0], bought: parseDay(get(r, 'bought')),
+      row: hi + 1 + i, planned,
+      item, group, room: get(r, 'room'), brand: get(r, 'item') ? get(r, 'brand') : '',
+      boughtText: get(r, 'bought').split(' ')[0], bought,
       ended: parseDay(get(r, 'ended')),
       gone: !!get(r, 'ended') || goneWords.test(get(r, 'status')),
-      years: toNumber(get(r, 'age')),
+      years: Number.isFinite(bought) || years < TOO_OLD ? years : NaN,
       life: lifeGuessed ? lifeOf(lives, group) : given,
       lifeGuessed,
       status: get(r, 'status'),
@@ -125,37 +151,40 @@ function assetRows(grid: Grid | undefined, cfg: AppConfig): AssetRow[] {
   return out;
 }
 
-const YEAR_MS = 365.25 * 864e5;
-
 /**
- * Items still in use (no end date, and a status that isn't died, replaced, sold or gone).
+ * Things still in use (no end date, and a status that isn't died, replaced, sold or gone).
  * A blank Expected Life takes its group's default life (see assetGroups).
+ * Without a purchase date nobody knows how worn a thing is, so it comes last and never counts as due.
  */
 export function readAssets(grid: Grid | undefined, cfg: AppConfig, today: Date): Asset[] {
   const out: Asset[] = [];
   for (const r of assetRows(grid, cfg)) {
-    if (r.gone) continue;
+    if (r.gone || r.planned) continue;
     let age = r.years;
     if (!Number.isFinite(age) && Number.isFinite(r.bought)) age = (today.getTime() - r.bought) / YEAR_MS;
-    if (!Number.isFinite(age) || age < 0) continue;
+    if (age < 0) continue;
     const { life, paid } = r;
     const used = age / life;
     out.push({
-      room: r.room, item: r.item, brand: r.brand, group: r.group, bought: r.boughtText, age, life, lifeGuessed: r.lifeGuessed, used, status: r.status,
+      row: r.row, room: r.room, item: r.item, brand: r.brand, group: r.group, bought: r.boughtText, age, life, lifeGuessed: r.lifeGuessed, used, status: r.status,
       price: r.price,
       paid,
-      value: Number.isFinite(paid) ? paid * Math.max(0, 1 - used) : NaN,
+      value: paid * Math.max(0, 1 - used),
       deprYear: Number.isFinite(paid) ? paid / life : NaN,
     });
   }
-  return out.sort((a, b) => b.used - a.used);
+  return out.sort(mostWorn);
 }
+
+const known = (x: number) => (Number.isFinite(x) ? x : -Infinity);
+/** For sorting: the most worn first, and what has no age at the end. */
+const mostWorn = (a: Asset, b: Asset) => (known(b.used) === known(a.used) ? 0 : known(b.used) - known(a.used));
 
 /** Things no longer in use, with how long they lasted (end date − purchase date, else the Years column). */
 export function readEndedAssets(grid: Grid | undefined, cfg: AppConfig): EndedItem[] {
   const out: EndedItem[] = [];
   for (const r of assetRows(grid, cfg)) {
-    if (!r.gone) continue;
+    if (!r.gone || r.planned) continue;
     const lasted = Number.isFinite(r.ended) && Number.isFinite(r.bought) ? (r.ended - r.bought) / YEAR_MS : r.years;
     if (Number.isFinite(lasted) && lasted > 0) out.push({ group: r.group, room: r.room, lasted, life: r.lifeGuessed ? NaN : r.life });
   }
@@ -163,13 +192,13 @@ export function readEndedAssets(grid: Grid | undefined, cfg: AppConfig): EndedIt
 }
 
 export type AssetSort = 'used' | 'left' | 'age' | 'price' | 'paid' | 'value' | 'item' | 'room';
-export type AssetShow = 'all' | 'due' | 'over';
+export type AssetShow = 'all' | 'due' | 'over' | 'undated';
 export interface AssetFilter {
   /** Matches item, brand, room, group or status, ignoring case. */
   q?: string;
   /** Exact room, or empty for every room. */
   room?: string;
-  /** due: at or past the due share of expected life. over: past expected life. */
+  /** due: at or past the due share of expected life. over: past expected life. undated: no purchase date, so no age. */
   show?: AssetShow;
   sort?: AssetSort;
 }
@@ -186,24 +215,24 @@ export function filterAssets(items: Asset[], f: AssetFilter, share: number): Ass
   const q = (f.q ?? '').trim().toLowerCase();
   const kept = items.filter((a) => {
     if (f.room && a.room !== f.room) return false;
-    if (f.show === 'due' && a.used < share) return false;
-    if (f.show === 'over' && a.used < 1) return false;
+    if (f.show === 'due' && !(a.used >= share)) return false;
+    if (f.show === 'over' && !(a.used >= 1)) return false;
+    if (f.show === 'undated' && Number.isFinite(a.age)) return false;
     return !q || [a.item, a.brand, a.room, a.group, a.status].some((t) => t.toLowerCase().includes(q));
   });
-  const byUsed = (a: Asset, b: Asset) => b.used - a.used;
-  const num = (x: number) => (Number.isFinite(x) ? x : -Infinity);
+  const down = (of: (a: Asset) => number) => (a: Asset, b: Asset) => (known(of(a)) === known(of(b)) ? 0 : known(of(b)) - known(of(a)));
   const cmp: Record<AssetSort, (a: Asset, b: Asset) => number> = {
-    used: byUsed,
-    left: (a, b) => yearsLeft(a) - yearsLeft(b),
-    age: (a, b) => b.age - a.age,
-    price: (a, b) => num(b.price) - num(a.price),
-    paid: (a, b) => num(b.paid) - num(a.paid),
-    value: (a, b) => num(b.value) - num(a.value),
+    used: mostWorn,
+    left: down((a) => -yearsLeft(a)),
+    age: down((a) => a.age),
+    price: down((a) => a.price),
+    paid: down((a) => a.paid),
+    value: down((a) => a.value),
     item: (a, b) => a.item.localeCompare(b.item),
     room: (a, b) => a.room.localeCompare(b.room),
   };
   const c = cmp[f.sort ?? 'used'];
-  return [...kept].sort((a, b) => c(a, b) || byUsed(a, b));
+  return [...kept].sort((a, b) => c(a, b) || mostWorn(a, b));
 }
 
 export interface RoomTotal {

@@ -45,10 +45,11 @@ const CONFIG = [
   field('wise_dollars', 'In dollars', 'Bank'),
   dataset('later', 'Later', 'A1:C20'),
   dataset('plan', 'Stop early', 'A10:G56'),
-  dataset('assets', THINGS_AT_HOME, `A3:G${THINGS_IN[1] + 1}`),
+  dataset('assets', THINGS_AT_HOME, `A3:H${THINGS_IN[1] + 1}`),
   dataset('funds', 'Fund prices', 'A1:C60', 'funds_workbook'),
   dataset('kinds', 'Fund list', 'A1:B20', 'funds_workbook'),
   dataset('fees', 'Fees', 'A1:B20', 'funds_workbook'),
+  setting('asset_columns', 'bought=Bought; ended=Gone; life=Lasts; paid=Paid'),
 ];
 
 /** The made-up Google sheet with everything that the app needs in it. */

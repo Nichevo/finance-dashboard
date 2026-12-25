@@ -9,8 +9,9 @@ export interface RowMenuHandle {
 
 interface Props {
   ref?: Ref<RowMenuHandle>;
-  /** The first and the last row that are selected, by their numbers in the sheet. Null when it is all of them. */
+  /** The first and the last row that are selected, by their numbers in the sheet. Null when it is all of them, or when only a part of the list is shown. */
   rows: { first: number; last: number } | null;
+  isPart: boolean;
   /** What is in the first of them. */
   about: string;
   onInsert: (isBelow: boolean) => void;
@@ -20,7 +21,7 @@ interface Props {
 /** About how big it is, to keep it in the window. */
 const [WIDE, HIGH] = [270, 175];
 
-export function RowMenu({ ref, rows, about, onInsert, onRemove }: Props) {
+export function RowMenu({ ref, rows, isPart, about, onInsert, onRemove }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   useImperativeHandle(ref, () => ({
@@ -39,7 +40,7 @@ export function RowMenu({ ref, rows, about, onInsert, onRemove }: Props) {
   ];
   return (
     <span className="actions">
-      <button className="adds" popoverTarget="tab-rows" disabled={!rows} title="Insert or remove rows here. A right-click on a row does that too.">
+      <button className="adds" popoverTarget="tab-rows" disabled={!rows} title={isPart ? 'Show the whole list to put rows in or take them out' : 'Insert or remove rows here. A right-click on a row does that too.'}>
         Rows <span aria-hidden="true">▾</span>
       </button>
       <div
