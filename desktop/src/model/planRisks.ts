@@ -13,7 +13,8 @@ import { columnOf, planByAge, planIn, runsOut, type PlanByAge } from './graphs';
 import { calcOf, sheetTime } from './tabCalc';
 import type { Tab } from './tabs';
 import { enterCells } from './tabEdit';
-import { inFormula, reachOf, spendingIn, withColumn, withSpending, type Knob } from './tryOut';
+import { inFormula, reachOf, spendingIn, withColumn, withSpending } from './tryOut';
+import type { Variable } from './variables';
 
 /** The plan's formulas in a book, for a column with what everything is worth. */
 export function pathOf(book: Book, name: string, headers: Record<string, string>, col: number, now: Date): PlanByAge | null {
@@ -103,9 +104,8 @@ export function chanceOf({ ages, now: worth }: Pick<PlanByAge, 'ages' | 'now'>, 
 const NOTHING = 100;
 
 /** Whether the plan comes to something else when this is another way. Not everything that a formula looks at counts. */
-export function makesADifference(book: Book, tab: Tab, headers: Record<string, string>, plan: PlanByAge, { row, col, step, options }: Knob, now: Date): boolean {
-  const { v } = tab.cells[row - 1][col - 1]!;
-  const others = options ? options.filter((o) => o !== v) : [Number(v) + step!];
+export function makesADifference(book: Book, tab: Tab, headers: Record<string, string>, plan: PlanByAge, { row, col, value, step, options }: Pick<Variable, 'row' | 'col' | 'value' | 'step' | 'options'>, now: Date): boolean {
+  const others = options ? options.filter((o) => o !== value) : typeof value === 'number' ? [value + (step ?? 1)] : [];
   return others.some((to) => pathOf(enterCells(book, tab.name, [{ row, col, to: { v: to } }]), tab.name, headers, plan.col, now)?.now.some((n, i) => !(Math.abs(n - plan.now[i]) < NOTHING)));
 }
 

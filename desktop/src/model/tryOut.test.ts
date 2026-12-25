@@ -6,11 +6,11 @@ import { emptyBook, type Book } from './book';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { planByAge, planIn } from './graphs';
-import { makesADifference, pathOf } from './planRisks';
+import { pathOf } from './planRisks';
 import { calcOf, sheetTime } from './tabCalc';
 import { enterCells, placeOf, readTyped } from './tabEdit';
 import { cellIn } from './tabs';
-import { differencesIn, inFormula, knobsIn, reachOf, spendingIn, spendingRows, withColumn, withSpending } from './tryOut';
+import { differencesIn, inFormula, reachOf, spendingIn, spendingRows, withColumn, withSpending } from './tryOut';
 import { openWorkbook } from './xlsx';
 
 const NOW = new Date(TODAY);
@@ -26,56 +26,11 @@ const read = (b: Book) => {
   const place = planIn(tab, HEADERS)!;
   return { tab, place, plan: planByAge(tab, place, calcOf(b, sheetTime(NOW)), null, { row: 0, col: 3 }, 2026)! };
 };
-const knobs = (b: Book) => {
-  const { tab, place, plan } = read(b);
-  return knobsIn(tab, place, plan);
-};
 const path = (b: Book) => pathOf(b, PLAN, HEADERS, 3, NOW)!.now;
 const close = (a: number[], b: number[]) => {
   expect(a).toHaveLength(b.length);
   a.forEach((n, i) => expect(n).toBeCloseTo(b[i], 4));
 };
-
-describe('what there is to try out', () => {
-  it('is what the plan goes by, and not how old someone is or what is worked out', () => {
-    expect(knobs(mine)).toEqual([
-      { cell: 'B4', row: 4, col: 2, name: 'Return a year', says: '5%', step: 0.005, isPercent: true },
-      { cell: 'B7', row: 7, col: 2, name: 'Put in a year', says: '12000', step: 500 },
-      { cell: 'B8', row: 8, col: 2, name: 'Stop at age', says: '59', step: 1 },
-    ]);
-    // Something typed beside it doesn't count until a formula of the plan looks at it.
-    const noted = type(mine, { C7: 'Slower', D7: '7' });
-    expect(knobs(noted).map((k) => k.cell)).toEqual(['B4', 'B7', 'B8']);
-    expect(knobs(type(noted, { B5: '=40000+D7' })).map((k) => k.cell)).toEqual(['B4', 'B7', 'B8', 'D7']);
-  });
-
-  it('has the words that the formulas ask for', () => {
-    const b = type(mine, { D4: 'Y', D5: 'Mid', D6: 'Anything', B5: '=IF(D4="Y",1000,0)+IF($D$5="Low",30000,IF("High"=D5,50000,40000))+LEN(D6)' });
-    expect(knobs(b).filter((k) => k.col === 4).map((k) => [k.cell, k.options, k.step])).toEqual([
-      ['D4', ['Y', 'N'], undefined],
-      ['D5', ['Low', 'High', 'Mid'], undefined],
-    ]);
-  });
-
-  it('knows what is only about one column', () => {
-    const b = type(mine, { E8: '2%', E11: '=IF(A11<$B$8,0,$B$5*(1+$E$8)^(B11-$B$11))' });
-    expect(knobs(b).at(-1)).toMatchObject({ cell: 'E8', name: 'Spent', isDetail: true, step: 0.005 });
-    expect(knobs(b).filter((k) => k.isDetail)).toHaveLength(1);
-  });
-
-  it('takes steps that fit the number', () => {
-    const steps = ['30%', '6%', '1%', '0.3', '45', '2.5', '450', '9000', '1800000', '-9000'].map((says) => knobs(type(mine, { B7: '', D7: says, B5: '=40000+D7' })).find((k) => k.cell === 'D7')!.step);
-    expect(steps).toEqual([0.05, 0.005, 0.001, 0.05, 1, 0.1, 20, 200, 50000, 200]);
-  });
-
-  it('only shows what changes the plan', () => {
-    // A formula looks at D7, and nothing comes of it.
-    const b = type(mine, { D7: '7', D8: 'N', B5: '=40000+D7*0+IF(D8="Y",5000,0)' });
-    const { tab, plan } = read(b);
-    const counts = (cell: string) => makesADifference(b, tab, HEADERS, plan, knobs(b).find((k) => k.cell === cell)!, NOW);
-    expect(['B4', 'B7', 'B8', 'D7', 'D8'].map(counts)).toEqual([true, true, true, false, true]);
-  });
-});
 
 describe('looking for what a cell goes by', () => {
   it('follows formulas, areas and names of the tab itself, and ends when they go round', () => {

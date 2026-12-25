@@ -160,15 +160,33 @@ was kept, here and in the app, from the last month that was over then.
   now, and the spreadsheet copy has them side by side.
 - As long as the plan was never reset, *On track?* goes by it as it is now.
 
+### The variables of a plan
+
+What is typed in above a plan by age, such as the return and the age to stop at, stands at the top of its screen by name, and formulas have
+those names in place of the cells: `=IF(A12<[Stop at age],0,…)`.
+
+- Another value there changes the plan, the same as typing it into the cell, and Undo takes it back. What the formulas compare with words,
+  such as `Y`, is a choice. What a formula works out above the plan is there as well, without a box.
+- At the top are the ones with which the plan comes to something else now. A choice that is set to Yes can bring others along. **Show …
+  more** has the rest: those that make no difference now, those about one column, such as how much dearer it gets in a year, and those for
+  other figures in the table.
+- A click on a name shows which columns go by it, and is where it gets a name of your own or goes to the top or away from there. Names are in
+  the master file (`variables`), by what the sheet calls the cell, so they stay when rows come in. Google never sees them.
+- While you type a formula, a click on a variable puts its name in. A name can be typed as well, between square brackets.
+- The table starts with its headings, and those stay in view. The row above them is there too when it says what columns have in common.
+  **Show their rows in the table** brings back everything above it.
+
+The cells stay where they are, and a formula is kept with `$B$8` and not with the name. So what goes to Google, the spreadsheet copy and the
+app are the same with names or without. A name that only comes from the heading of a column isn't used in formulas, because it would look
+like the column. Once it has a name of your own, it is. The code is in `src/model/variables.ts`.
+
 ### Trying things out
 
 A tab with a plan by age, such as FIRE, can be tried out in other ways. Your plan stays as it is all the while, and so do the master file,
 the app's copy and what goes to Google.
 
-- **Try it out**, beside the table, has everything typed in above the plan that makes a difference to it, such as the return and the ages, with
-  a button to make it more or less. What the formulas compare with words, such as `Y`, is a choice. What is only about one column, such as how
-  much dearer it gets in a year, is behind **Show … more**. The first line is for spending more or less in each year ahead.
-- **Try things out**, above the table, does the same for typing: anything that you type in the table is only tried then.
+- **Try things out** begins it. From then on the variables have buttons to make them more or less, with one more for spending more or less in
+  each year ahead, and anything that you type there or in the table is only tried.
 - What is different has the colour of its line in the graph, and your plan is the dashed line beside it. The bar below the table says what
   comes of it, and has **Undo**, **Keep these changes** and **Back to my plan**. Spending more or less has no cell in the plan, so it isn't kept.
 - **Plan check** has the plan that the app goes by with one thing changed at a time: no inheritances, spending like the last years, costs that

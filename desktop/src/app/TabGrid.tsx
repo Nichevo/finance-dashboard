@@ -30,6 +30,8 @@ export interface TabGridHandle {
   focus(): void;
   /** Scrolls no further than it takes to have this cell in view. */
   reveal(c: Cell): void;
+  /** Puts this name into the formula that is being typed in the table. False when none is. */
+  take(name: string): boolean;
 }
 
 /** Rows and columns are counted by what is shown, from 0. `rows` and `columns` have their numbers in the sheet. */
@@ -164,7 +166,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (right > el.scrollLeft) el.scrollLeft = Math.min(left, right);
   };
-  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal }));
+  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, take: (name) => !!editor.current?.take(name) }));
 
   const select = (to: Cell, extend = false) => {
     const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };

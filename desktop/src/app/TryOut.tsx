@@ -1,12 +1,10 @@
-/** Trying things out with a plan by age, without changing it: what there is to change, and what was tried. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { asShown } from '../model/asShown';
+/** Trying things out with a plan by age, without changing it: what was tried, and what comes of it. */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Book } from '../model/book';
-import type { PlanByAge, PlanPlace } from '../model/graphs';
-import { makesADifference } from '../model/planRisks';
-import { enterCells, readTyped, typedText } from '../model/tabEdit';
-import { cellIn, sameTyped, sizeOf, valueOf, type Tab } from '../model/tabs';
-import { knobsIn, type Knob } from '../model/tryOut';
+import type { PlanByAge } from '../model/graphs';
+import { cellName } from '../model/sheetFormula';
+import { enterCells, readTyped } from '../model/tabEdit';
+import { cellIn, sizeOf, type Tab } from '../model/tabs';
 import { dollars, plural } from './format';
 import type { Session } from './session';
 import { whatComes } from './tryWords';
@@ -47,7 +45,8 @@ export interface Trying {
   canUndo: boolean;
   begin: () => void;
   undo: () => void;
-  enter: (row: number, col: number, text: string) => void;
+  /** Types into a cell. It changes the plan itself when nothing is being tried out, and then `says` tells what. */
+  enter: (row: number, col: number, text: string, says: string) => void;
   spend: (more: number) => void;
   stop: () => void;
 }
@@ -88,18 +87,19 @@ export function useTrial(session: Session, book: Book, plan: Tab): Trying {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [isTrying, canUndo]);
+  const keeper: Keeper = now ? { get: () => ({ book: typed }), plan: step, tell: (text, more) => session.tell(text, more) } : session;
   return {
     now,
     book: typed,
-    keeper: now ? { get: () => ({ book: typed }), plan: step, tell: (text, more) => session.tell(text, more) } : session,
+    keeper,
     canUndo,
     begin: () => setAll([FRESH]),
     undo,
-    enter: (row, col, text) => step((b) => {
+    enter: (row, col, text, says) => keeper.plan((b) => {
       const its = b.tabs.find((t) => t.name === tab)!;
       const { look, ...to } = readTyped(text, its.looks[cellIn(its, row, col)?.s ?? 0]);
       return enterCells(b, tab, [{ row, col, to: Object.keys(to).length ? to : null, ...(look ? { look } : {}) }]);
-    }),
+    }, `typing ${cellName(row, col)} in ${tab}`, says),
     spend: (more) => add({ more }),
     stop: () => setAll([]),
   };
@@ -114,7 +114,7 @@ export function TrialBand({ trying, changed, plan, tried, onKeep }: { trying: Tr
       <p>
         <strong>You are trying things out. Your plan stays the way it is.</strong>
         <br />
-        {parts.length ? `Different now: ${parts.join(', and ')}. ${tried ? whatComes(plan, tried) : ''}` : 'Change anything in the table, and see here what becomes of it.'}
+        {parts.length ? `Different now: ${parts.join(', and ')}. ${tried ? whatComes(plan, tried) : ''}` : 'Change anything above the table or in it, and see here what becomes of it.'}
       </p>
       <div className="actions">
         <button onClick={trying.undo} disabled={!trying.canUndo} title="Ctrl+Z">
@@ -131,134 +131,20 @@ export function TrialBand({ trying, changed, plan, tried, onKeep }: { trying: Tr
   );
 }
 
-const SPEND = 1000;
-
-interface CardProps {
-  /** The plan as it is, and where that is. */
-  book: Book;
-  tab: Tab;
-  place: PlanPlace;
-  plan: PlanByAge;
-  headers: Record<string, string>;
-  clock: () => Date;
-  /** The tab with what was tried in it. */
-  tried: Tab;
-  trying: Trying;
-  /** Whether the plan has a column for what is spent. */
-  canSpend: boolean;
-}
-
-/** Which of these make a difference to the plan. It takes a moment to find out, so that goes one by one. */
-function useCounting({ book, tab, headers, plan, clock }: CardProps, knobs: Knob[]): Set<string> | null {
-  const [found, set] = useState<{ of: Knob[]; cells: Set<string> } | null>(null);
-  useEffect(() => {
-    const cells = new Set<string>();
-    let i = 0;
-    let timer = setTimeout(function next() {
-      if (i >= knobs.length) return set({ of: knobs, cells });
-      if (makesADifference(book, tab, headers, plan, knobs[i], clock())) cells.add(knobs[i].cell);
-      i++;
-      timer = setTimeout(next);
-    }, 300);
-    return () => clearTimeout(timer);
-    // The knobs are new when anything about the plan is.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [knobs]);
-  return found && found.cells;
-}
-
-export function TryOutCard(props: CardProps) {
-  const { tab, place, plan, tried, trying, canSpend } = props;
-  const [isAll, setAll] = useState(false);
-  const knobs = useMemo(() => knobsIn(tab, place, plan), [tab, place, plan]);
-  const counting = useCounting(props, knobs);
-  const those = knobs.filter((k) => counting?.has(k.cell));
-  const details = those.filter((k) => k.isDetail).length;
-  const more = trying.now?.more ?? 0;
-  if (!canSpend && !(counting ? those : knobs).length) return null;
-  return (
-    <section className="card graph try-out">
-      <h2>Try it out</h2>
-      <p>Change something, and see what becomes of your plan. The plan itself stays as it is.</p>
-      {!counting && <p className="small muted">Looking for what makes a difference…</p>}
-      <ul>
-        {canSpend && (
-          <Row name="Spend more (+) or less (−) a year" isChanged={!!more} was="$0" onBack={() => trying.spend(0)}>
-            <Stepper name="Spending" text={`${more > 0 ? '+' : ''}${dollars(more)}`} onStep={(by) => trying.spend(more + by * SPEND)} onType={(text) => {
-              const n = Number(text.replace(/[$,\s+]/g, '').replace('−', '-'));
-              if (Number.isFinite(n)) trying.spend(n);
-            }} />
-          </Row>
-        )}
-        {those.filter((k) => isAll || !k.isDetail).map((k) => {
-          const cell = cellIn(tried, k.row, k.col);
-          const look = tried.looks[cell?.s ?? 0];
-          const text = typedText(cell, look);
-          const was = cellIn(tab, k.row, k.col);
-          const enter = (to: string) => trying.enter(k.row, k.col, to);
-          return (
-            <Row key={k.cell} name={k.name} cell={k.cell} isChanged={!sameTyped(cell, was)} was={k.options ? k.says : asShown(valueOf(was?.v ?? null), look?.format)} onBack={() => enter(k.says)}>
-              {k.options ? (
-                <select aria-label={k.name} value={text} onChange={(e) => enter(e.target.value)}>
-                  {k.options.map((o) => (
-                    <option key={o} value={o}>
-                      {o === 'Y' ? 'Yes' : o === 'N' ? 'No' : o}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <Stepper
-                  name={k.name}
-                  text={asShown(valueOf(cell?.v ?? null), look?.format)}
-                  onStep={(by) => {
-                    const n = Number((Number(cell?.v ?? 0) + by * k.step!).toPrecision(12));
-                    enter(typedText({ v: n }, look));
-                  }}
-                  onType={(to) => !to.trim().startsWith('=') && typeof readTyped(to, look).v === 'number' && enter(to)}
-                />
-              )}
-            </Row>
-          );
-        })}
-      </ul>
-      {details > 0 && (
-        <button className="link small" onClick={() => setAll(!isAll)}>
-          {isAll ? 'Only the main ones' : `Show ${details} more, by column`}
-        </button>
-      )}
-    </section>
-  );
-}
-
-function Row({ name, cell, isChanged, was, onBack, children }: { name: string; cell?: string; isChanged: boolean; was: string; onBack: () => void; children: ReactNode }) {
-  const before = was === 'Y' ? 'Yes' : was === 'N' ? 'No' : was;
-  return (
-    <li className={isChanged ? 'tried' : undefined}>
-      <span title={name}>
-        {name} {cell && <small className="muted">{cell}</small>}
-        {isChanged && (
-          <button className="link small" onClick={onBack} title="Back to that" aria-label={`${name}, back to ${before}`}>
-            was {before} ↺
-          </button>
-        )}
-      </span>
-      {children}
-    </li>
-  );
-}
-
-/** A number with a button on both sides. It can be typed as well. */
-function Stepper({ name, text, onStep, onType }: { name: string; text: string; onStep: (by: 1 | -1) => void; onType: (text: string) => void }) {
+/** A number in a box, with a button on both sides of it when `onStep` is there. */
+export function Stepper({ name, text, onStep, onType }: { name: string; text: string; onStep?: (by: 1 | -1) => void; onType: (text: string) => void }) {
   const [typing, setTyping] = useState<string | null>(null);
   const done = () => {
     if (typing !== null && typing.trim() !== text) onType(typing);
     setTyping(null);
   };
   return (
-    <span className="stepper">
-      <button aria-label={`${name}, less`} onClick={() => onStep(-1)}>
-        −
-      </button>
+    <span className={onStep ? 'stepper' : 'stepper bare'}>
+      {onStep && (
+        <button aria-label={`${name}, less`} onClick={() => onStep(-1)}>
+          −
+        </button>
+      )}
       <input
         aria-label={name}
         value={typing ?? text}
@@ -270,12 +156,14 @@ function Stepper({ name, text, onStep, onType }: { name: string; text: string; o
         onKeyDown={(e) => {
           if (e.key === 'Enter') done();
           else if (e.key === 'Escape') setTyping(null);
-          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') (e.preventDefault(), setTyping(null), onStep(e.key === 'ArrowUp' ? 1 : -1));
+          else if (onStep && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) (e.preventDefault(), setTyping(null), onStep(e.key === 'ArrowUp' ? 1 : -1));
         }}
       />
-      <button aria-label={`${name}, more`} onClick={() => onStep(1)}>
-        +
-      </button>
+      {onStep && (
+        <button aria-label={`${name}, more`} onClick={() => onStep(1)}>
+          +
+        </button>
+      )}
     </span>
   );
 }
