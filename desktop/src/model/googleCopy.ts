@@ -13,6 +13,7 @@ import { catKey, squash } from './text';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
 import { makeTxn, rowMonth, type Double, type Role, type SheetBlock, type Txn } from './book';
 import { bankTables, isPlanned, planPlaces } from './ownCells';
+import { tabsNamed } from './tabList';
 import { readBehind, readTab, type Tab } from './tabs';
 import { colNumber, type Grid, type Workbook } from './xlsx';
 
@@ -28,10 +29,12 @@ export interface GoogleCopy {
   /** The other tabs, and what this one and the planning tab have besides what the tool has figures for. */
   tabs: Tab[];
   behind: Tab[];
+  /** Which of the other tabs those two look at. */
+  looksAt: Record<string, string[]>;
 }
 
 /** What is read before the other tabs. */
-type Banks = Omit<GoogleCopy, 'planning' | 'tabs' | 'behind'>;
+type Banks = Omit<GoogleCopy, 'planning' | 'tabs' | 'behind' | 'looksAt'>;
 
 /** Columns whose cells are dates in the sheet and text in the statement files. */
 const DATE_COLUMNS: Record<Kind, number[]> = { card: [0, 1], account: [0], wise: [1, 2] };
@@ -125,6 +128,13 @@ function findBankTab(wb: Workbook): { tab: string; grid: Grid; blocks: FoundBloc
   return null;
 }
 
+/** The names of the other tabs that the formulas of a tab have. */
+function namedIn(grid: Grid, others: string[]): string[] {
+  const names = new Set<string>();
+  for (const [, , cell] of grid.cells()) if (cell.f) for (const name of tabsNamed(cell.f)) names.add(name.toLowerCase());
+  return others.filter((n) => names.has(n.toLowerCase()));
+}
+
 /** `today` is an ISO date, or a time on that day. */
 export function readGoogleCopy(wb: Workbook, today: string): GoogleCopy {
   const found = findBankTab(wb);
@@ -138,10 +148,12 @@ export function readGoogleCopy(wb: Workbook, today: string): GoogleCopy {
   const { place } = planning;
   const places = planPlaces(place);
   const isBank = bankTables(out.blocks, out.rows);
+  const others = wb.names.filter((n) => n !== tab && n !== place?.tab);
   return {
     ...out,
     planning,
-    tabs: wb.names.filter((n) => n !== tab && n !== place?.tab).flatMap((n) => {
+    looksAt: Object.fromEntries([...(place ? [place.tab] : []), tab].map((n) => [n, namedIn(wb.sheet(n)!, others)])),
+    tabs: others.flatMap((n) => {
       const other = wb.sheet(n);
       return other ? [{ ...readTab(n, other, tab), ...(wb.hidden.has(n) ? { isHidden: true as const } : {}) }] : [];
     }),

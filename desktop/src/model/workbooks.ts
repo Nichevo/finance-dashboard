@@ -5,8 +5,8 @@
  */
 import { emptyBook, type Book } from './book';
 import { compareTabs, sheetTime, type TabComparison } from './tabCalc';
-import { keepTabs, type TabClash } from './tabEdit';
-import { redoSteps } from './tabRows';
+import type { TabClash } from './tabEdit';
+import { bringOver } from './tabList';
 import { readTab, type Tab } from './tabs';
 import { withOpenEnds } from './openEnds';
 import type { Workbook } from './xlsx';
@@ -19,6 +19,8 @@ export interface OtherWorkbook {
   file: string;
   made: string;
   tabs: Tab[];
+  /** The tabs that were removed here, by the names that Google still has them under. */
+  gone: string[];
   /** The tabs that you put away yourself, or brought back, by name. */
   away: Record<string, boolean>;
 }
@@ -45,7 +47,7 @@ export function titlesOf(all: OtherWorkbook[], taken: string[] = []): Map<string
 /** A book with only the tabs of this workbook. Undefined when the tool doesn't have it. */
 export function inside(book: Book, key: string): Book | undefined {
   const its = workbookIn(book, key);
-  return its && { ...emptyBook(), tabs: its.tabs, away: its.away, within: { key, settings: book.tabs.find((t) => t.name === CONFIG_TAB) } };
+  return its && { ...emptyBook(), tabs: its.tabs, gone: its.gone, away: its.away, within: { key, settings: book.tabs.find((t) => t.name === CONFIG_TAB) } };
 }
 
 /** Changes something in one of them. The same book comes back when nothing does. */
@@ -56,7 +58,7 @@ export function changeInside(book: Book, key: string, how: (book: Book) => Book)
   const settings = now.within?.settings;
   return {
     ...book,
-    workbooks: book.workbooks.map((w) => (w.key === key ? { ...w, tabs: now.tabs, away: now.away } : w)),
+    workbooks: book.workbooks.map((w) => (w.key === key ? { ...w, tabs: now.tabs, gone: now.gone, away: now.away } : w)),
     // Rows that come and go there move what the app reads.
     ...(settings && settings !== was.within!.settings ? { tabs: book.tabs.map((t) => (t.name === CONFIG_TAB ? settings : t)) } : {}),
   };
@@ -81,8 +83,8 @@ export function takeWorkbook(book: Book, key: string, wb: Workbook, file: { name
   const had = workbookIn(book, key);
   const theirs = tabsIn(wb);
   const made = new Date(file.modified);
-  const { tabs, clashes } = keepTabs(redoSteps({ tabs: theirs, behind: [] }, had?.tabs ?? []).tabs, had?.tabs ?? []);
-  const its: OtherWorkbook = { key, file: file.name, made: made.toISOString(), tabs, away: had?.away ?? {} };
+  const { tabs, gone, clashes } = bringOver({ tabs: theirs, behind: [] }, had ?? { tabs: [], gone: [] });
+  const its: OtherWorkbook = { key, file: file.name, made: made.toISOString(), tabs, gone, away: had?.away ?? {} };
   return {
     book: { ...book, workbooks: had ? book.workbooks.map((w) => (w === had ? its : w)) : [...book.workbooks, its] },
     check: { file: file.name, tabs: compareTabs({ ...emptyBook(), tabs: theirs }, wb, sheetTime(made)), clashes },

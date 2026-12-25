@@ -115,8 +115,8 @@ there are is typed there, and Holdings goes by it.
 ## The other tabs
 
 The plan by age that the app goes by has a button of its own in the menu, **FIRE**, and so has the list of what you bought for your
-home. `AppConfig` names both, as `plan` and `assets`. **Move it to the menu**, below any other tab, gives that one a button too, and
-**Move it to Other tabs** takes it away again. They are the same tabs in either place.
+home. `AppConfig` names both, as `plan` and `assets`. The ▾ behind the name of a tab is what can be done with it. **Move it to the menu**
+gives any other tab a button too, and **Move it to Other tabs** takes it away again. They are the same tabs in either place.
 
 Every other tab of the Google sheet looks here the way that it does there, with the same columns, rows, colours and widths,
 and its first rows and columns stay in view. Its formulas are the sheet's own. They look at the figures of this tool, so a
@@ -130,26 +130,34 @@ forecast that you change in the planning table goes on into them straight away.
   says what Google still has.
 - What only Google can fetch, such as `GOOGLEFINANCE`, is purple and keeps the figure of the last copy. A formula that looks
   at a part of the bank tab that the tool doesn't have does so too.
-- **Rows**, above the table, puts rows in and takes them out, and so does a right-click on a row, or Ctrl with + or −. See below.
-- Columns and tabs are added in the Google sheet for now. A fresh copy brings them along.
-- **Put this tab away**, below a table, takes a tab out of the list. Formulas that look at it keep working, and **Put away** at the
+- What was copied in one tab can be pasted in another, with its formulas and its looks. From another workbook it is only the text.
+- **Rows** and **Columns**, above the table, put them in and take them out, and so does the right mouse button, or Ctrl with + or −. See below.
+- **+ New tab**, behind the names, adds one that is empty or a copy of another. The ▾ behind a name can rename, copy and remove it.
+- **Put it away**, there too, takes a tab out of the list. Formulas that look at it keep working, and **Put away** at the
   end of the list has it. Only one plan by age stays in the list by itself, the one that `AppConfig` names, so older plans and
   scenarios are put away to begin with, and so are the tabs that are hidden in the Google sheet. Nothing changes in the Google
   sheet, and the spreadsheet copy has them as hidden sheets.
 
-### Rows of a list
+### Rows, columns and tabs of your own
 
-A list such as the things at home, with when they were bought and how long they last, is kept here like in a sheet.
+A list such as the things at home, with when they were bought and how long they last, is kept here like in a sheet, and so is a plan
+that needs a column or a tab more.
 
+- A click on a number or a letter selects the whole row or column, and with Shift all of them from the one before. The menus are about
+  what is selected: two columns put in two more.
 - A new row looks like the one that was picked. The formulas that the row above it and the row below it have in common go on in it, so
-  only what is different has to be typed.
-- Every formula follows along, in this tab and in the others, and so do the rows that `AppConfig` has the app read. After rows
+  only what is different has to be typed. Columns do the same with the ones left and right of them.
+- Every formula follows along, in this tab and in the others, and so do the rows and columns that `AppConfig` has the app read. After some
   were taken out, the tool says what was in them and how many formulas looked at nothing else. Undo brings them back.
-- To move a row, cut it, insert a row where it has to go, and paste it there. Formulas that looked at it go on doing so.
-- The Google screen says which rows to insert and delete in the sheet, in the words of its own menu, and in which order. Do that
-  first, and then paste the cells below it.
-- An orange corner on a row's number is a row that Google doesn't have yet. A fresh copy without it doesn't take it away, and once the
-  sheet has it, the tool knows.
+- To move a row or a column, cut it, insert an empty one where it has to go, and paste it there. Formulas that looked at it go on doing so.
+- Drag the right side of a letter to make its column wider or narrower. A double click there fits it to what is in it, and when more columns
+  are selected, all of them get that width. Widths are the tool's own: Google never hears of them, and a fresh copy leaves them alone.
+- When a tab gets another name, the formulas that look at it have the new one, and so does `AppConfig`. Before a tab goes that a formula or the
+  app looks at, the tool says so. `AppConfig` itself keeps its name, because the app finds everything else through it.
+- The Google screen says what to do in the sheet first, in the words of its own menus and in which order: tabs, and then rows and columns.
+  After that, paste the cells below it.
+- An orange corner on a number, a letter or a name is a row, a column or a tab that Google doesn't have yet. A fresh copy without it doesn't
+  take it away, and once the sheet has it, the tool knows.
 
 ### Resetting the plan
 
@@ -222,8 +230,8 @@ The app can read more than one Google workbook: `AppConfig` has the links of the
 Load a copy of one on the **Google** screen. From then on it has a button of its own in the menu, with all of its tabs. The button is
 called what the file is, up to the first dash: **Investments** for "Investments - 2026.xlsx".
 
-- Its tabs work like the other tabs: typing, formulas, copying, rows, undo, and what isn't in Google yet. Its formulas only look at
-  its own tabs.
+- Its tabs work like the other tabs: typing, formulas, copying, rows, columns, new tabs, undo, and what isn't in Google yet. Its
+  formulas only look at its own tabs.
 - `GOOGLEFINANCE("NZE:ABC")` and `GOOGLEFINANCE("CURRENCY:USDNZD")` get the price from MarketMonitor, once that has a newer one than
   the last copy. Prices with a day or a period, and what Google imports from a website, stay as they were in the last copy.
 - Shares are typed once. When the workbook has a line for each of them, such as `=12.5*GOOGLEFINANCE("NZE:ABC")`, Holdings goes by
@@ -282,8 +290,9 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     comparing (`compare.ts`)
   - the other tabs: reading a formula (`sheetFormula.ts`), what values do (`sheetValues.ts`), the functions
     (`sheetFunctions.ts`), working out cells that look at each other (`sheetCalc.ts`), the tabs themselves (`tabs.ts`) with the
-    tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), and
-    how the master file has them (`tabFile.ts`)
+    tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), rows and
+    columns that come and go (`tabRows.ts`) with every formula after that (`rowSteps.ts`), whole tabs and what a fresh copy leaves
+    of all this (`tabList.ts`), and how the master file has them (`tabFile.ts`)
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
@@ -294,7 +303,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
-  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it.
+  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx` and `TabMenu.tsx`
+  are its menus.
   `Things.tsx` has what goes with the list of what you bought. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
@@ -315,6 +325,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - What is typed into the planning table stays until a fresh copy of the sheet has it. When the same cell was
   changed in the sheet as well, the sheet's version stays, and the tool says so.
 - The same goes for the cells of the other tabs. What a formula there comes to is compared with every fresh copy.
+- Rows, columns and tabs that came, went or got another name here stay that way until a fresh copy has the same. When only some of it is
+  done in the sheet, the Google screen has the rest.
 - A formula in another tab gives what Google gives, down to its habits: an empty cell is 0 in a sum, texts are the same
   whatever their capitals, and `-2^2` is 4.
 - Google's download ends an open range, such as `C2:C`, at the last row of the tab that the formula is in, which can be too soon. In

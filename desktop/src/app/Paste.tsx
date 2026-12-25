@@ -89,12 +89,13 @@ export function ToEmpty({ cells }: { cells: PlanCell[] }) {
   );
 }
 
-/** How many cells aren't in the sheet yet, and rows, and what to do about that. */
-export function NotThereYet({ cells, rows = 0, screen }: { cells: number; rows?: number; screen: string }) {
-  const [isnt, it] = cells + rows === 1 ? ['isn’t', 'it'] : ['aren’t', 'them'];
+/** How many cells aren't in the sheet yet, and what else, such as rows, and what to do about that. `screen` is where that was, if that has to be said. */
+export function NotThereYet({ cells, more = [], screen }: { cells: number; more?: [n: number, what: string][]; screen?: string }) {
+  const all = [...more, [cells, 'cell'] as const].filter(([n]) => n);
+  const [isnt, it] = all.reduce((sum, [n]) => sum + n, 0) === 1 ? ['isn’t', 'it'] : ['aren’t', 'them'];
   return (
     <p>
-      <strong>{[...(rows ? [plural(rows, 'row')] : []), ...(cells ? [plural(cells, 'cell')] : [])].join(' and ')}</strong> that you changed in {screen} {isnt} in your sheet yet. The tool keeps {it} either way, so copy {it} when you want your sheet to have {it} too.
+      <strong>{list(all.map(([n, what]) => plural(n, what)))}</strong> that you changed{screen && ` in ${screen}`} {isnt} in your sheet yet. The tool keeps {it} either way, so copy {it} when you want your sheet to have {it} too.
     </p>
   );
 }

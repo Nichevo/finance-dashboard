@@ -162,7 +162,7 @@ describe('its copy as a spreadsheet', () => {
 });
 
 describe('what it is called', () => {
-  const of = (...files: string[]) => files.map((file, i): OtherWorkbook => ({ key: `k${i}`, file, made: TODAY, tabs: [], away: {} }));
+  const of = (...files: string[]) => files.map((file, i): OtherWorkbook => ({ key: `k${i}`, file, made: TODAY, tabs: [], gone: [], away: {} }));
   it.each<[string[], string[], string[]]>([
     [['Investments - 2026.xlsx'], [], ['Investments']],
     [['Investments - 2026 (2).xlsx'], ['investments'], ['Investments - 2026']],

@@ -144,7 +144,7 @@ const thousands = (n: number) => `$${Math.round(Math.abs(n) / 100) * 100}`.repla
  * `more` is what someone tries out to spend on top of the plan in each year. It is in the book already.
  */
 export function* risksIn(book: Book, part: AppPart, now: Date, more = 0): Generator<void, Risks | null> {
-  const name = planTabIn(part);
+  const name = planTabIn(book, part);
   const headers = planHeadersIn(part);
   const tab = book.tabs.find((t) => t.name === name);
   const place = tab && planIn(tab, headers);

@@ -11,8 +11,8 @@ import { keepHoldings } from './holdingEdit';
 import { keepChanges, type Clash } from './planEdit';
 import { googleNames, reshape, withOurNames } from './shape';
 import type { Kind } from './statements';
-import { keepTabs, type TabClash } from './tabEdit';
-import { redoSteps } from './tabRows';
+import type { TabClash } from './tabEdit';
+import { bringOver, looksHere } from './tabList';
 import { catKey } from './text';
 import { nextNzd, rateKey, type WiseRates } from './wise';
 import { colLetters } from './xlsx';
@@ -90,10 +90,9 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
   // Without a planning tab in the copy, the plan is still the one from before, with everything done to it.
   const planned = keepChanges(planning.plan.length ? reshape(read, shape) : read, book);
   const held = keepHoldings(planned.book, book);
-  const again = redoSteps(copy, book.tabs);
-  const { tabs, clashes: tabClashes } = keepTabs(again.tabs, book.tabs);
+  const { clashes: tabClashes, ...others } = bringOver(copy, book);
   return {
-    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements, tabs, behind: again.behind }),
+    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements, ...others, google: { ...google, looksAt: looksHere(copy.looksAt, others.tabs) } }),
     added, changed, gone, clashes: [...planned.clashes, ...held.clashes], tabClashes, copy, asGoogle: withForecasts(read),
   };
 }

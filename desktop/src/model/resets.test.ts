@@ -12,10 +12,11 @@ import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { planIn } from './graphs';
 import { enterWorth } from './holdingEdit';
-import { awayIn, changesIn, forgetReset, inBar, inputsIn, type PlanInput, planNow, type PlanReset, putAway, putInBar, resetPlan, usedBy } from './resets';
+import { awayIn, changesIn, forgetReset, inBar, inputsIn, type PlanInput, planNow, type PlanReset, putAway, putInBar, resetPlan } from './resets';
 import { resetsTab } from './resetsCopy';
 import { spreadsheetOf } from './spreadsheet';
 import { calcOf, sheetTime } from './tabCalc';
+import { usedBy } from './tabList';
 import { enterCells } from './tabEdit';
 import type { Tab } from './tabs';
 import { openWorkbook } from './xlsx';
@@ -37,7 +38,7 @@ beforeAll(async () => {
 
 describe('resetting the plan', () => {
   it('keeps the plan as it is on that day', () => {
-    expect(planTabIn(part)).toBe('Stop early');
+    expect(planTabIn(book, part)).toBe('Stop early');
     expect([first.tab, first.on, first.from.year, first.from.month]).toEqual(['Stop early', '2026-12-01', 2026, 11]);
     expect(first.from.worth).toBeCloseTo(onTrackIn(book, part, NOW)!.actual, 6);
     expect(first.path[0][0]).toBe(45);

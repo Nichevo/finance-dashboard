@@ -173,7 +173,8 @@ describe('typing into them', () => {
   it('gives blocks of changed cells to paste, and those to empty', () => {
     const changed = type(book, 'Stop early', { B3: '46', B4: '4.5%', B5: '=40000*1.1', C4: 'less', D20: '1', A1: '' });
     expect(tabsForGoogle(changed)).toEqual({
-      rows: [],
+      tabs: [],
+      lines: [],
       blocks: [
         { tab: 'Stop early', from: 'B3', to: 'B5', cells: 3, text: '46\n4.5%\n=40000*1.1' },
         { tab: 'Stop early', from: 'C4', to: 'C4', cells: 1, text: 'less' },

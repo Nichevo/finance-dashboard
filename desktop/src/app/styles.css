@@ -241,7 +241,7 @@ small,
 }
 .variables .others {
   margin-top: 4px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--grid);
 }
 .variable {
   display: flex;
@@ -1084,6 +1084,11 @@ select {
 }
 .menu-list button:hover:not(:disabled) {
   background: var(--accent-soft);
+}
+.menu-list > [role='group'] + [role='group'] {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--grid);
 }
 
 .cell-bar {
@@ -2319,7 +2324,13 @@ dialog::backdrop {
   flex-wrap: wrap;
   gap: 2px;
 }
-.tab-names button {
+.tab-name {
+  display: flex;
+  align-items: center;
+}
+.tab-names > button,
+.tab-name > button,
+.tab-names .tab-menu {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -2329,20 +2340,39 @@ dialog::backdrop {
   background: none;
   font-size: 13px;
 }
-.tab-names button:hover {
+.tab-names > button:hover,
+.tab-name > button:hover,
+.tab-names .tab-menu:hover {
   background: var(--accent-soft);
 }
-.tab-names button[aria-current='page'] {
+.tab-name > button[aria-current='page'] {
   background: var(--accent);
   color: #fff;
 }
 .tab-names .swatch {
   margin: 0;
 }
-.tab-names .more {
+.tab-names > .more {
   color: var(--muted);
 }
-.tab-names .away:not([aria-current='page']) {
+.tab-names > .actions,
+.tab-name > .actions {
+  display: contents;
+}
+/* Behind the name that is open, or behind the title of the screen. */
+.tab-names .tab-menu {
+  padding: 2px 7px;
+  color: var(--muted);
+}
+.tab-names .menu-list {
+  inset: calc(anchor(bottom) + 4px) auto auto anchor(left);
+  position-try-fallbacks: flip-inline;
+}
+.tab-names.own {
+  flex: none;
+  margin: 0 auto 0 -10px;
+}
+.tab-name > .away:not([aria-current='page']) {
   color: var(--muted);
   font-style: italic;
 }
@@ -2415,10 +2445,35 @@ dialog::backdrop {
   line-height: var(--row);
   text-align: center;
 }
+.tab-letter {
+  position: relative;
+}
 .tab-number {
   position: sticky;
   z-index: 3;
   left: 0;
+}
+/* Its right side, to make the column wider or narrower. */
+.tab-letter > .side {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 100%;
+  cursor: col-resize;
+}
+.tab-letter > .side:hover {
+  background: var(--accent);
+  opacity: 0.45;
+}
+.new-side {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
 :is(.tab-letter, .tab-number).on {
   background: #d5e8ee;
@@ -2490,6 +2545,7 @@ dialog::backdrop {
   font-weight: 400 !important;
 }
 .tab-cell.changed::after,
+.tab-letter.new::after,
 .tab-number.new::after {
   content: '';
   position: absolute;
@@ -2590,6 +2646,12 @@ dialog::backdrop {
 @media (max-width: 1100px) {
   .other-tabs .screen-head .find {
     width: 120px;
+  }
+  .other-tabs .cell-bar > input {
+    min-width: 190px;
+  }
+  .other-tabs .cell-bar .says {
+    min-width: 110px;
   }
 }
 /* Then what is in the table goes on a line of its own, and what it has rows and columns for stays beside the heading. */

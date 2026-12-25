@@ -3,14 +3,14 @@
  * The list is a tab like the others, and stays the way that it is in the sheet. What the columns are called, and how long
  * things of a kind last, comes from the settings of the finance app, and so do the sums, so that both say the same.
  */
-import { CONFIG_TAB, parseConfig, type AppConfig } from '../../../src/config/appConfig';
+import { parseConfig, type AppConfig } from '../../../src/config/appConfig';
 import { parseRange } from '../../../src/data/a1';
 import { ASSET_DEFS, costNow, groupLives, groupOf, groupRules, groupSummaries, lifeOf, replacements, replacementsByYear, roomRules, skippedGroups } from '../../../src/model/assetGroups';
 import { assetColumns, assetRows, readAssets, type Asset, type AssetRow } from '../../../src/model/extras';
 import { defaultsOf } from '../../../src/model/scenario';
 import { asShown } from './asShown';
 import type { Book } from './book';
-import type { AppPart } from './forApp';
+import { settingsIn, type AppPart } from './forApp';
 import { partsFor, type Calc } from './sheetCalc';
 import { Fault, partsOf } from './sheetFormula';
 import { enterCells, readTyped, type TabEntry } from './tabEdit';
@@ -211,8 +211,7 @@ function reachOf(book: Book, tab: Tab, { head, last, all }: Things): number {
       }
     }
   }
-  const settings = book.tabs.find((t) => t.name === CONFIG_TAB);
-  for (const d of settings ? parseConfig(settings.cells.map((line) => Array.from(line, (c) => String(c?.v ?? '')))).datasets : []) {
+  for (const d of settingsIn(book).datasets) {
     if (d.key !== 'assets' || d.tab !== tab.name) continue;
     const { r0 = 0, r1 = Infinity } = parseRange(`${d.tab}!${d.range}`);
     if (r0 + 1 <= head) take(all[0].row, r1 + 1);

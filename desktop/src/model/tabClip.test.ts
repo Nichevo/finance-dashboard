@@ -3,7 +3,7 @@ import { cellName } from './sheetFormula';
 import { emptyBook, type Book } from './book';
 import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea } from './tabClip';
 import { enterCells, enterTab, placeOf, readTyped } from './tabEdit';
-import { insertRows, removeRows } from './tabRows';
+import { insertColumns, insertRows, removeColumns, removeRows } from './tabRows';
 import { cellIn, type Tab } from './tabs';
 
 const EMPTY: Tab = { name: 'What if', cells: [], looks: [{}, { format: '0.0%' }, { fill: 'FFF7CC', bold: true }], widths: {}, hidden: { rows: [], cols: [] }, frozen: { rows: 0, cols: 0 } };
@@ -93,6 +93,31 @@ describe('moving cells of a tab', () => {
     expect(clipAfter(clip, tabOf(less), { at: 1, n: 1, isOut: true })).toBeNull();
     const below = clipAfter(copyArea(start, area('A2:B2'), text(start)), tabOf(less), { at: 1, n: 1, isOut: true })!;
     expect(all(enterTab(tabOf(less), paste(tabOf(less), 'A4', below.text, below).entries))).toMatchObject({ A4: 200, B4: '=A4*2+#REF!' });
+  });
+
+  it('moves a column to a new one, and forgets it once that is taken out', () => {
+    const { b, clip } = cut(book, 'A1:B2');
+    const step = { at: 1, n: 2, cols: true } as const;
+    const wider = insertColumns(b, NAME, step.at, step.n, 1);
+    const now = clipAfter(clip, tabOf(wider), step)!;
+    expect(all(tabOf(pasteCut(wider, 'A1', now)))).toEqual({ A1: 100, A2: 200, B1: '=A1*2', B2: '=A2*2+A1', E1: '=SUM(A1:A2)', E2: '=SUM(C1:C9)', E3: '=$A2' });
+    const less = removeColumns(book, NAME, 2, 1).book;
+    expect(clipAfter(copyArea(start, area('A1:C1'), text(start)), tabOf(less), { at: 2, n: 1, isOut: true, cols: true })).toBeNull();
+  });
+
+  it('copies them to another tab, with their formulas and their looks', () => {
+    const { b, clip } = cut(book, 'A1:B2');
+    const wider = insertRows(b, NAME, 1, 1, 1);
+    // Rows that came in where they were copied don't matter in another tab.
+    const now = clipAfter(clip, tabOf(wider), { at: 1, n: 1 })!;
+    expect(clipAfter(now, tabOf(wider, 'Other'), { at: 1, n: 1, isOut: true })).toBe(now);
+    const next = pasteInto(wider, 'Other', paste(tabOf(wider, 'Other'), 'C3', now.text, now));
+    expect(all(tabOf(next, 'Other'))).toMatchObject({ C3: 100, C4: 200, D3: '=C3*2', D4: '=C4*2+C3' });
+    // What looked at them where they were still does.
+    expect(all(tabOf(next))).toEqual(all(tabOf(wider)));
+    const rates: Tab = { ...EMPTY, name: 'Rates', cells: [[{ v: 0.05, s: 2 }]] };
+    const pasted = enterTab(tabOf(book), paste(tabOf(book), 'E1', '5%', copyArea(rates, area('A1:A1'), () => '5%')).entries);
+    expect(pasted.looks[cellIn(pasted, 1, 5)!.s!]).toEqual(EMPTY.looks[2]);
   });
 });
 
