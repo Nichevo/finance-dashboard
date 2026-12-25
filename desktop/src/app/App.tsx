@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
+import { titlesOf } from '../model/workbooks';
 import { Breakdowns } from './Breakdowns';
 import type { Place } from './chosen';
 import { clock } from './format';
@@ -14,8 +15,9 @@ import { Statements } from './Statements';
 import { OwnTab, Tabs } from './Tabs';
 import { isUndo } from './undoKey';
 import { Welcome } from './Welcome';
+import { WorkbookScreen } from './Workbook';
 
-type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings' | `tab ${string}`;
+type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings' | `tab ${string}` | `workbook ${string}`;
 /** The screen of a tab with a button of its own. */
 const screenOf = (tab: string): Screen => `tab ${tab}`;
 
@@ -134,6 +136,8 @@ export function App({ session }: { session: Session }) {
   const left = waiting(state.book).length;
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
   const own = bar.find((b) => screenOf(b.tab) === screen);
+  const titles = titlesOf(book.workbooks, ['Statements', 'Planning', 'Breakdowns', 'Holdings', 'Other tabs', 'Google', ...bar.map((b) => b.label)]);
+  const workbook = book.workbooks.find((w) => screen === `workbook ${w.key}`);
   /** A tab whose button is gone, such as by an undo, is among the others. */
   const isOther = screen === 'tabs' || (screen.startsWith('tab ') && !own);
   const menu: [Screen, string, number, boolean][] = [
@@ -141,6 +145,7 @@ export function App({ session }: { session: Session }) {
     ['planning', 'Planning', 0, false],
     ['breakdowns', 'Breakdowns', 0, false],
     ['holdings', 'Holdings', 0, false],
+    ...[...titles].map(([key, title]): [Screen, string, number, boolean] => [`workbook ${key}`, title, 0, false]),
     ...bar.map((b): [Screen, string, number, boolean] => [screenOf(b.tab), b.label, 0, false]),
     ['tabs', 'Other tabs', 0, false],
     ['google', 'Google', ready, false],
@@ -173,7 +178,8 @@ export function App({ session }: { session: Session }) {
         )}
         {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
         {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
-        {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} />}
+        {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} toWorkbook={(key) => go(`workbook ${key}`)} />}
+        {workbook && <WorkbookScreen key={workbook.key} state={state} session={session} id={workbook.key} title={titles.get(workbook.key)!} />}
         {own && <OwnTab key={own.tab} state={state} session={session} own={own} onMove={() => go(screenOf(own.tab))} />}
         {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}

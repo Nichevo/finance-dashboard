@@ -28,6 +28,11 @@ export function Settings({ state, session }: { state: State; session: Session })
         <p className="path">
           {settings.folder}\{copy.name}
         </p>
+        {copy.more.map((name) => (
+          <p key={name} className="path">
+            {settings.folder}\{name}
+          </p>
+        ))}
         <p className="muted">
           Everything in here as a normal spreadsheet: every bank row, your planning table with what is behind it, and your holdings, with their totals and forecasts as simple formulas. It opens in LibreOffice, Excel and Google Sheets, so you can always carry on without this tool. After a change it is made again
           when you leave or close the tool. If you change it yourself, it stays as it is and the next copy gets another name.

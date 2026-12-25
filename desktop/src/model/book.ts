@@ -17,6 +17,7 @@ import type { Tab } from './tabs';
 import { catKey, cents, squash } from './text';
 import type { OwnWay } from './variables';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
+import type { OtherWorkbook } from './workbooks';
 
 export interface Txn extends Facts {
   kind: Kind;
@@ -180,6 +181,10 @@ export interface Book {
   priced?: ByMonth<Priced>;
   /** The workbook's other tabs, in its order. */
   tabs: Tab[];
+  /** The other workbooks that the app reads, with all of their tabs. */
+  workbooks: OtherWorkbook[];
+  /** Set when this stands for one of those workbooks, and never saved: which one, and the tab that says what the app reads. */
+  within?: { key: string; settings?: Tab };
   /** What the planning and the bank tab have besides the figures that the tool has itself, because other tabs can look at it. */
   behind: Tab[];
   /** The tabs that you put away yourself, or brought back, by name. Older plans by age are away on their own. */
@@ -198,7 +203,7 @@ export interface Book {
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [], away: {}, bar: {}, variables: {}, resets: [] });
+export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], workbooks: [], behind: [], away: {}, bar: {}, variables: {}, resets: [] });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 
@@ -337,10 +342,10 @@ export function checkWise(book: Book): BalanceCheck[] {
 
 /** The master file as text, with one line for each row and each month, so that it can be read and compared. */
 export function writeBook(book: Book): string {
-  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, behind, resets, ...rest } = book;
+  const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, workbooks, behind, resets, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it.',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). So are the tabs of the other workbooks that the app reads (workbooks), each with the setting of the app that has its link. Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it.',
     columns: COLUMNS,
   };
   const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
@@ -348,6 +353,7 @@ export function writeBook(book: Book): string {
     return ` "${name}": {${each.join(',')}\n },\n`;
   });
   const sheets = Object.entries({ tabs, behind }).map(([name, some]) => ` "${name}": ${writeTabs(some)},\n`);
+  sheets.push(` "workbooks": [${workbooks.map(({ tabs: its, ...w }) => `\n ${JSON.stringify(w).slice(0, -1)},"tabs":${writeTabs(its)}}`).join(',')}\n ],\n`);
   sheets.push(` "resets": [${resets.map((r) => `\n  ${JSON.stringify(r)}`).join(',')}\n ],\n`);
   return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n${byMonth.join('')}${sheets.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
 }
@@ -373,8 +379,8 @@ export function readBook(text: string): Book {
     if (sheetRow) t.sheetRow = sheetRow;
     return t;
   });
-  const { about: _a, columns: _c, tabs, behind, ...rest } = j;
-  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows, tabs: readTabs(tabs), behind: readTabs(behind) };
+  const { about: _a, columns: _c, tabs, behind, workbooks, ...rest } = j;
+  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows, tabs: readTabs(tabs), behind: readTabs(behind), workbooks: ((workbooks ?? []) as OtherWorkbook[]).map((w) => ({ ...w, tabs: readTabs(w.tabs) })) };
   // The first version only had columns of bank rows, by name.
   return { ...book, plan: withOverallTotals(book.plan.map((c) => ({ ...c, key: c.key ?? catKey(c.name) }))) };
 }

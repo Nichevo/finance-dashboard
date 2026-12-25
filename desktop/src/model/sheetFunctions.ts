@@ -11,6 +11,8 @@ export interface Call {
   value(i: number): Value;
   /** The value of any part of a formula, with these names in it. */
   work(p: Part, names?: Record<string, Value>): Value;
+  /** The formula in the cell that a part is, without its "=". */
+  formula(p: Part): string | undefined;
   /** The day and the time, as a sheet has them. */
   now(): number;
   /** The cell that the formula is in. */
@@ -66,6 +68,15 @@ const rounded = (n: number, digits: number, how: (x: number) => number) => {
   const x = Number((Math.abs(n) * by).toPrecision(15));
   return (Math.sign(n) * how(x)) / by || 0;
 };
+
+/** What to look for in a text. Google and a browser write it the same way, but for a few things that hardly anyone uses. */
+function pattern(c: Call): RegExp {
+  try {
+    return new RegExp(text(c, 1));
+  } catch (e) {
+    throw e instanceof Fault ? e : REF;
+  }
+}
 
 /** Which cells are what the criteria ask for. They come in pairs: a range, and what to look for in it. */
 function chosen(c: Call, from: number): boolean[] {
@@ -370,6 +381,16 @@ export const FUNCTIONS: Record<string, (c: Call) => Value> = {
   SUBSTITUTE: (c) => text(c, 0).split(text(c, 1)).join(text(c, 2)),
   FIND: (c) => text(c, 1).indexOf(text(c, 0), num(c, 2, 1) - 1) + 1 || VALUE,
   SEARCH: (c) => text(c, 1).toLowerCase().indexOf(text(c, 0).toLowerCase(), num(c, 2, 1) - 1) + 1 || VALUE,
+  REGEXMATCH: (c) => pattern(c).test(text(c, 0)),
+  REGEXEXTRACT: (c) => {
+    const [whole, ...groups] = pattern(c).exec(text(c, 0)) ?? fail(NA);
+    return groups.length > 1 ? { rows: 1, cols: groups.length, cells: groups } : (groups[0] ?? whole);
+  },
+  REGEXREPLACE: (c) => text(c, 0).replace(new RegExp(pattern(c), 'g'), text(c, 2)),
+  FORMULATEXT: (c) => {
+    const f = c.formula(c.parts[0]);
+    return f === undefined ? NA : `=${f}`;
+  },
   // ---- what something is ----
   ISBLANK: isA((v) => v === null),
   ISNUMBER: isA((v) => typeof v === 'number'),

@@ -46,7 +46,7 @@ const figureName = (c: HoldingColumn) => (c.is !== 'one' && c.is !== 'total' ? '
 const HEAD = 158;
 const FOOT = (Object.keys(BOTTOM) as Summary[]).map((is) => ({ is, when: is === 'expected' ? GROWTH : '' }));
 
-export function Holdings({ state, session, toGoogle }: { state: State; session: Session; toGoogle: () => void }) {
+export function Holdings({ state, session, toGoogle, toWorkbook }: { state: State; session: Session; toGoogle: () => void; toWorkbook: (key: string) => void }) {
   const { book } = state;
   const figures = useMemo(() => figuresOf(book), [book]);
   const w = useMemo(() => worthsOf(book, figures), [book, figures]);
@@ -200,6 +200,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     <SharesDialog
       state={state}
       session={session}
+      toWorkbook={toWorkbook}
       onClose={() => {
         setHasShares(false);
         grid.current?.focus();

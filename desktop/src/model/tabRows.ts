@@ -42,20 +42,18 @@ export function tabsAfter(tabs: Tab[], name: string, step: RowStep): Tab[] {
   });
 }
 
-/** The app reads some tabs from one row to another, as its settings say. Those rows move as well. */
-function settingsAfter(tabs: Tab[], name: string, step: RowStep): Tab[] {
-  const config = tabs.find((t) => t.name === CONFIG_TAB);
-  if (!config || name === CONFIG_TAB) return tabs;
+/** The app reads some tabs from one row to another, as its settings say. Those rows move as well. `key` is the workbook that the tab is in. */
+function settingsAfter(config: Tab, key: string, name: string, step: RowStep): Tab {
   const text = (row: number, col: number) => String(cellIn(config, row, col)?.v ?? '').trim();
   const head = Array.from(config.cells[0] ?? [], (_, i) => text(1, i + 1).toLowerCase());
   const [type, tab, range, workbook] = ['type', 'tab', 'header', 'value'].map((h) => head.indexOf(h) + 1);
   const entries = config.cells.flatMap((_, i): TabEntry[] => {
     const [row, was] = [i + 1, text(i + 1, range)];
-    if (text(row, type).toLowerCase() !== 'dataset' || text(row, tab) !== name || text(row, workbook)) return [];
+    if (text(row, type).toLowerCase() !== 'dataset' || text(row, tab) !== name || text(row, workbook) !== key) return [];
     const next = formulaAfter(was, name, step, true);
     return next === was || next === '#REF!' ? [] : [{ row, col: range, to: { v: next } }];
   });
-  return tabs.map((t) => (t === config ? enterTab(t, entries) : t));
+  return enterTab(config, entries);
 }
 
 /** Does a step in the whole book, and remembers it for Google. */
@@ -65,7 +63,10 @@ function doStep(book: Book, tab: Tab, step: RowStep): Book {
     const now = t.name === tab.name ? steps : had;
     return now?.length ? { ...t, steps: now } : t;
   });
-  return { ...book, tabs: settingsAfter(tabs, tab.name, step), behind: tabsAfter(book.behind, tab.name, step) };
+  const next = { ...book, tabs, behind: tabsAfter(book.behind, tab.name, step) };
+  const { within } = book;
+  if (within) return within.settings ? { ...next, within: { ...within, settings: settingsAfter(within.settings, within.key, tab.name, step) } } : next;
+  return { ...next, tabs: tabs.map((t) => (t.name === CONFIG_TAB && tab.name !== CONFIG_TAB ? settingsAfter(t, '', tab.name, step) : t)) };
 }
 
 /**

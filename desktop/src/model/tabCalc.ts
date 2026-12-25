@@ -3,7 +3,7 @@ import type { Book } from './book';
 import type { Figures } from './figures';
 import type { Worths } from './holdings';
 import { bankTables, ownCells } from './ownCells';
-import { Calc, CantTell, type Cells } from './sheetCalc';
+import { Calc, CantTell, type Cells, type PriceOf } from './sheetCalc';
 import { cellName, Fault, type One } from './sheetFormula';
 import { cellIn, sizeOf, type Tab } from './tabs';
 import type { Workbook } from './xlsx';
@@ -11,8 +11,8 @@ import type { Workbook } from './xlsx';
 /** A day and time as a sheet has them, by the clock on this PC. */
 export const sheetTime = (d: Date) => (d.getTime() - d.getTimezoneOffset() * 60_000) / 86_400_000 + 25569;
 
-/** Everything that the formulas of the other tabs can look at. `now` is what TODAY and NOW say. */
-export function calcOf(book: Book, now: number, f?: Figures, w?: Worths): Calc {
+/** Everything that the formulas of the other tabs can look at. `now` is what TODAY and NOW say. Without prices, the last ones that Google had stay. */
+export function calcOf(book: Book, now: number, f?: Figures, w?: Worths, priceOf?: PriceOf): Calc {
   const { google } = book;
   const own = ownCells(book, f, w);
   const isBank = google ? bankTables(google.blocks, book.rows) : () => false;
@@ -36,7 +36,7 @@ export function calcOf(book: Book, now: number, f?: Figures, w?: Worths): Calc {
       return a || b ? { rows: Math.max(a?.rows ?? 0, b?.rows ?? 0), cols: Math.max(a?.cols ?? 0, b?.cols ?? 0) } : null;
     },
   };
-  return new Calc(cells, now);
+  return new Calc(cells, now, priceOf);
 }
 
 /** A cell that the tool works out otherwise than Google. */

@@ -9,15 +9,17 @@ import type { Figures } from './figures';
 import type { Worths } from './holdings';
 import type { OutCell, OutTab } from './makeXlsx';
 import { ownCells, planPlaces } from './ownCells';
-import { partsFor } from './sheetCalc';
-import { Fault, partsOf, type One } from './sheetFormula';
+import { partsFor, PRICE, type PriceOf } from './sheetCalc';
+import { Fault, partsOf, type One, type Part } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { calcOf } from './tabCalc';
 import { cellIn, looksIn, sizeOf, USUAL_WIDTH } from './tabs';
 
 /** Functions that a file has under another name, and those that other programs work out in a way of their own. */
 const NEWER = new Set(['IFS', 'SWITCH', 'XLOOKUP', 'CONCAT', 'TEXTJOIN', 'MINIFS', 'MAXIFS', 'XOR', 'IFNA', 'DAYS']);
-const OTHERWISE = new Set(['LET', 'FILTER']);
+const OTHERWISE = new Set(['LET', 'FILTER', 'FORMULATEXT', 'REGEXMATCH', 'REGEXEXTRACT', 'REGEXREPLACE']);
+/** Whether Google fills the cells around it as well. The copy has the values of those, and Google wouldn't write over them. */
+const spreads = (p: Part) => p.is === 'call' && (/^IMPORT(DATA|RANGE|HTML|XML|FEED)$/.test(p.name) || (p.name === PRICE && p.parts.length > 2));
 /** The most that a file can have: letters in the name of a tab, and rows in it. */
 const [LONGEST, LAST_ROW] = [31, 1_048_576];
 
@@ -78,7 +80,7 @@ const OPEN = /(\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3})(?![\w$(])/g;
 /** The formula as the copy can have it, with the names that the tabs have there. Null when only its value can be there. */
 function written(f: string, v: One, names: Names): string | null {
   const parts = partsFor(f);
-  if (!parts) return null;
+  if (!parts || spreads(parts)) return null;
   const [functions, tabs] = [new Set<string>(), new Set<string>()];
   let isOpen = false;
   for (const p of partsOf(parts)) {
@@ -99,13 +101,17 @@ function written(f: string, v: One, names: Names): string | null {
   return outside(text, (part) => part.replace(/\b[A-Za-z]+(?=\()/g, (name) => (NEWER.has(name.toUpperCase()) ? `_xlfn.${name.toUpperCase()}` : name)));
 }
 
-/**
- * `at` says where the copy has a figure of a month, such as "Planning!K17". `taken` are the names that the copy's own
- * tabs have.
- */
-export function tabsCopy(book: Book, now: number, figures: Figures, worths: Worths, at: (key: string, month: string) => string | undefined, taken: string[]): TabsCopy {
+/** Where the copy has its own figures: `at` says it for one of a month, such as "Planning!K17". */
+export interface OwnFigures {
+  figures: Figures;
+  worths: Worths;
+  at: (key: string, month: string) => string | undefined;
+}
+
+/** `taken` are the names that the copy's own tabs have. Another workbook has no figures of the tool in it. */
+export function tabsCopy(book: Book, now: number, taken: string[], ours?: OwnFigures, priceOf?: PriceOf): TabsCopy {
   if (!book.tabs.length) return { tabs: [], noRows: 0 };
-  const calc = calcOf(book, now, figures, worths);
+  const calc = calcOf(book, now, ours?.figures, ours?.worths, priceOf);
   const place = book.google?.plan;
   const bankTab = book.google?.tab;
   const names = new Names(taken);
@@ -139,16 +145,16 @@ export function tabsCopy(book: Book, now: number, figures: Figures, worths: Wort
       ),
     };
   });
-  if (!place || !plan) return { tabs, noRows };
+  if (!place || !plan || !ours) return { tabs, noRows };
 
-  const own = ownCells(book, figures, worths);
+  const own = ownCells(book, ours.figures, ours.worths);
   const behind = book.behind.find((t) => t.name === place.tab);
   const { keyIn, aheadIn, whenIn } = planPlaces(place);
   const size = { rows: Math.max(sizeOf(behind?.cells ?? []).rows, ...whenIn.keys()), cols: Math.max(sizeOf(behind?.cells ?? []).cols, ...keyIn.keys(), ...Object.values(place.ahead ?? {})) };
   /** Where the copy's own tabs have this figure. A budget only has its value. */
   const linked = (row: number, col: number): string | undefined => {
     const [key, when] = [keyIn.get(col) ?? aheadIn.get(col), whenIn.get(row)];
-    return key !== undefined && when?.length === 7 ? at(key, when) : undefined;
+    return key !== undefined && when?.length === 7 ? ours.at(key, when) : undefined;
   };
   const rows: (OutCell | undefined)[][] = [];
   const done = new Set<number>();

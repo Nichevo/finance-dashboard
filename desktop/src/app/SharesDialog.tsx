@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Book } from '../model/book';
 import { addDays, dateLabel } from '../model/dates';
 import { worthAt } from '../model/holdingEdit';
+import { linkedShares } from '../model/linkedShares';
 import { VALUE_DAY, valueDate, worthsOf, type Holding } from '../model/holdings';
 import { lastDue, pricedAt, worthOn } from '../model/priced';
 import { codeOf, localDay, quoteOn, rateOn, type Prices } from '../model/prices';
 import { canHold, moneyIn, readSymbol, type Share } from '../model/shares';
 import { placeShares } from '../model/sharesTab';
 import { toAmount } from '../model/text';
+import { titlesOf } from '../model/workbooks';
 import { list, money, plural, when } from './format';
 import { Dialog, Mark } from './parts';
 import type { Session, State } from './session';
@@ -58,7 +60,7 @@ function lastValue(book: Book, prices: Prices, h: Holding, today: string): strin
 }
 
 /** The shares that your investments are made of, with their prices. */
-export function SharesDialog({ state, session, onClose }: { state: State; session: Session; onClose: () => void }) {
+export function SharesDialog({ state, session, toWorkbook, onClose }: { state: State; session: Session; toWorkbook: (key: string) => void; onClose: () => void }) {
   const { book, prices, noPrices } = state;
   const today = session.today();
   const [lines, setLines] = useState<Line[]>(() => (book.shares ?? []).map(lineOf));
@@ -67,6 +69,10 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
   const [typing, setTyping] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const newest = useRef<HTMLInputElement>(null);
+  /** The holdings whose shares a workbook has a line for. Those are typed there. */
+  const linked = useMemo(() => linkedShares(book, session.time()), [book, session]);
+  const isLinked = (key: string) => !!linked?.shares.some((s) => s.in === key);
+  const title = linked && titlesOf(book.workbooks).get(linked.key);
 
   const shares = sharesFrom(lines);
   const asked = useRef(shares);
@@ -86,6 +92,13 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
     const its = await session.sharesFrom();
     if (!its) return;
     if (!its.found.length) return setNote(`${its.file} has no shares with a price from Google in it.`);
+    // The tool has that workbook now, and the shares that are in it.
+    if (its.isKept) {
+      const now = session.get().book.shares ?? [];
+      const theirs = new Set(linkedShares(session.get().book, session.time())?.shares.map((s) => s.in));
+      setLines([...lines.filter((l) => !theirs.has(l.in)), ...now.filter((s) => theirs.has(s.in)).map(lineOf)]);
+      return setNote(`${its.file} is in the tool now. Your shares go by the lines that it has for them.`);
+    }
     const { shares: placed, lost } = placeShares(book, its.found);
     const replaced = new Set(placed.map((s) => s.in));
     setLines([...lines.filter((l) => !replaced.has(l.in)), ...placed.map(lineOf)]);
@@ -109,6 +122,7 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
   });
 
   const line = (l: Line) => {
+    const isFixed = isLinked(l.in);
     const symbol = readSymbol(l.symbol);
     const quote = prices && symbol ? quoteOn(prices, symbol, today) : undefined;
     const n = toAmount(l.units);
@@ -117,22 +131,24 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
     return (
       <tr key={l.id}>
         <td>
-          <input ref={l.id === last ? newest : undefined} aria-label="Name" value={l.name} onChange={(e) => change(l.id, { name: e.target.value })} />
+          <input ref={l.id === last ? newest : undefined} aria-label="Name" disabled={isFixed} value={l.name} onChange={(e) => change(l.id, { name: e.target.value })} />
         </td>
         <td>
-          <input aria-label="Symbol" className="symbol" aria-invalid={isUnknown || (bad && !symbol)} value={l.symbol} onChange={(e) => change(l.id, { symbol: e.target.value })} onFocus={() => setTyping(l.id)} onBlur={() => setTyping(null)} />
+          <input aria-label="Symbol" disabled={isFixed} className="symbol" aria-invalid={isUnknown || (bad && !symbol)} value={l.symbol} onChange={(e) => change(l.id, { symbol: e.target.value })} onFocus={() => setTyping(l.id)} onBlur={() => setTyping(null)} />
         </td>
         <td>
-          <input aria-label="Units" className="number" inputMode="decimal" aria-invalid={bad && n === null} value={l.units} onChange={(e) => change(l.id, { units: e.target.value })} />
+          <input aria-label="Units" disabled={isFixed} className="number" inputMode="decimal" aria-invalid={bad && n === null} value={l.units} onChange={(e) => change(l.id, { units: e.target.value })} />
         </td>
         <td className="number">
           {quote ? moneyIn(symbol!) ? <span className="muted">1 {quote.code} = {money(1 / quote.rate)}</span> : <>{priceText(quote.price)} <small className="muted">{quote.code}</small></> : isUnknown ? <span className="bad">Yahoo doesn’t have it</span> : symbol && prices && <span className="muted">Looking it up…</span>}
         </td>
         <td className="number">{quote && n !== null && money((n * quote.price) / quote.rate)}</td>
         <td>
-          <button type="button" className="plain" aria-label={`Remove ${l.name || 'this line'}`} title="Remove this one" onClick={() => setLines(lines.filter((x) => x !== l))}>
-            ✕
-          </button>
+          {!isFixed && (
+            <button type="button" className="plain" aria-label={`Remove ${l.name || 'this line'}`} title="Remove this one" onClick={() => setLines(lines.filter((x) => x !== l))}>
+              ✕
+            </button>
+          )}
         </td>
       </tr>
     );
@@ -149,6 +165,14 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
       >
         <p className="muted">From the {VALUE_DAY}st of each month, the table fills in what these were worth on that day, and the exchange rates. What you type there yourself always stays.</p>
         <Status prices={prices} noPrices={noPrices} today={today} />
+        {linked && (
+          <p>
+            What is grey comes from your {title} tabs, so that you type how many you have in one place.{' '}
+            <button type="button" className="link" onClick={() => toWorkbook(linked.key)}>
+              Go to {title}
+            </button>
+          </p>
+        )}
         {lines.length > 0 && (
           <div className="shares">
             <table>
@@ -174,9 +198,11 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
                       </th>
                       <td className="number">{isWhole && money(worth.reduce<number>((n, v) => n + v!, 0))}</td>
                       <td>
-                        <button type="button" className="plain" aria-label={`Add one to ${h.name}`} title="Add one" onClick={() => add(h.key)}>
-                          +
-                        </button>
+                        {!isLinked(h.key) && (
+                          <button type="button" className="plain" aria-label={`Add one to ${h.name}`} title="Add one" onClick={() => add(h.key)}>
+                            +
+                          </button>
+                        )}
                       </td>
                     </tr>
                     {lines.filter((l) => l.in === h.key).map(line)}
@@ -190,7 +216,7 @@ export function SharesDialog({ state, session, onClose }: { state: State; sessio
         <div className="ways">
           <select aria-label="Add shares to" value="" onChange={(e) => add(e.target.value)}>
             <option value="">+ Add shares to…</option>
-            {[...groups, ...others].map((h) => (
+            {[...groups, ...others].filter((h) => !isLinked(h.key)).map((h) => (
               <option key={h.key} value={h.key}>
                 {h.name}
               </option>

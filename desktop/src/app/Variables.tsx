@@ -10,7 +10,8 @@ import { isAtTop, usersOf, wrongWith, type OwnWay, type Variable } from '../mode
 import { dollars, list, plural } from './format';
 import { Dialog } from './parts';
 import { readOver, useSaved } from './tableView';
-import { Stepper, type Keeper, type Trying } from './TryOut';
+import type { Keeper } from './session';
+import { Stepper, type Trying } from './TryOut';
 
 /** How much a click adds to what is spent in a year. */
 const SPEND = 1000;

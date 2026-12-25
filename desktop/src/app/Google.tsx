@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { FileInfo } from '../files/computer';
 import type { Book } from '../model/book';
 import type { Difference } from '../model/compare';
@@ -10,7 +10,9 @@ import type { Clash } from '../model/planEdit';
 import { planForGoogle, planNews } from '../model/planToGoogle';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { tabsForGoogle } from '../model/tabEdit';
+import { inside, plainName, titlesOf, workbookIn } from '../model/workbooks';
 import { colLetters } from '../model/xlsx';
+import { workbookWords } from './AppCopyCard';
 import { categoryLabel } from './categories';
 import { apart, inDigits, plural, when } from './format';
 import { typedAs } from './formulaWords';
@@ -226,27 +228,63 @@ function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
   );
 }
 
-/** A name without the number that a browser puts behind it when there is a file with that name already. */
-const plainName = (file: string) => file.replace(/( ?\(\d+\))?\.xlsx$/i, '').toLowerCase();
+const sameName = (a: string, b: string) => plainName(a).toLowerCase() === plainName(b).toLowerCase();
 
-export function Google({ state, session, toStatements }: { state: State; session: Session; toStatements: () => void }) {
-  const { book, check, busy } = state;
+/** How long ago a file can have been downloaded to be offered for a workbook whose name the tool doesn't know yet. */
+const A_DAY = 86_400_000;
+
+/**
+ * One of the workbooks to load a copy of. The newest one in Downloads is offered when it is newer than the one in use.
+ * `file` is what its last copy was called. Without one, it can be any but these `others`.
+ */
+function FreshCopy({ state, session, file, made, question, about, others }: { state: State; session: Session; file?: string; made: number; question: string; about: ReactNode; others: string[] }) {
   const [newest, setNewest] = useState<FileInfo | null>(null);
-  const last = book.google?.file;
   useEffect(() => {
-    // Another sheet can have been downloaded since, such as the one with your shares.
-    const find = () => session.computer.downloads().then((all) => setNewest((last ? all.find((f) => plainName(f.name) === plainName(last)) : all[0]) ?? null), () => setNewest(null));
+    // Another sheet can have been downloaded since.
+    const isIt = (f: FileInfo) => (file ? sameName(f.name, file) : f.modified > Date.now() - A_DAY && !others.some((o) => sameName(f.name, o)));
+    const find = () => session.computer.downloads().then((all) => setNewest(all.find(isIt) ?? null), () => setNewest(null));
     void find();
     window.addEventListener('focus', find);
     return () => window.removeEventListener('focus', find);
-  }, [session, last]);
+  }, [session, file, others]);
+  const isNew = newest && newest.modified > made;
+  return (
+    <>
+      <p>{about}</p>
+      <div className="actions">
+        {isNew && (
+          <button className="primary" disabled={!!state.busy} onClick={() => void session.loadSheet(newest)}>
+            Load {newest.name}, saved {when(newest.modified)}
+          </button>
+        )}
+        <button
+          disabled={!!state.busy}
+          onClick={async () => {
+            const f = await session.computer.chooseFile(question, 'spreadsheet');
+            if (f) await session.loadSheet(f);
+          }}
+        >
+          {isNew ? 'Choose another file' : 'Choose the file'}
+        </button>
+      </div>
+    </>
+  );
+}
+
+export function Google({ state, session, toStatements }: { state: State; session: Session; toStatements: () => void }) {
+  const { book, check, busy } = state;
   const loaded = book.google ? Date.parse(book.google.loaded) : 0;
-  const isNew = newest && newest.modified > loaded;
   const paste = useMemo(() => planForGoogle(book), [book]);
   const worth = useMemo(() => holdingsForGoogle(book), [book]);
   const tabs = useMemo(() => tabsForGoogle(book), [book]);
   const news = useMemo(() => planNews(book), [book]);
-  const numberOf = (is: 'worth' | 'tabs' | 'fresh') => 2 + (paste ? 1 : 0) + (is !== 'worth' && worth ? 1 : 0) + (is === 'fresh' && tabs ? 1 : 0);
+  const titles = useMemo(() => titlesOf(book.workbooks), [book.workbooks]);
+  const others = useMemo(() => book.workbooks.flatMap((w) => {
+    const changes = tabsForGoogle(inside(book, w.key)!);
+    return changes ? [{ key: w.key, changes }] : [];
+  }), [book]);
+  const files = useMemo(() => [book.google?.file, ...book.workbooks.map((w) => w.file)].filter((f) => f !== undefined), [book.google?.file, book.workbooks]);
+  const numberOf = (is: 'worth' | 'tabs' | 'others' | 'fresh') => 2 + (paste ? 1 : 0) + (is !== 'worth' && worth ? 1 : 0) + ((is === 'others' || is === 'fresh') && tabs ? 1 : 0) + (is === 'fresh' ? others.length : 0);
 
   return (
     <div className="screen google">
@@ -287,31 +325,68 @@ export function Google({ state, session, toStatements }: { state: State; session
         </>
       )}
 
+      {others.map(({ key, changes }, i) => (
+        <Fragment key={key}>
+          <h2 className="section">
+            {numberOf('others') + i}. Copy your changes in {titles.get(key)}
+          </h2>
+          <TabChanges paste={changes} session={session} />
+        </Fragment>
+      ))}
+
       <h2 className="section">{numberOf('fresh')}. Load a fresh copy and compare</h2>
       <section className="card">
-        <p>
-          In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.
-          {book.google && <span className="muted"> The copy in use is {book.google.file}, loaded {when(loaded)}.</span>}
-        </p>
-        <div className="actions">
-          {isNew && (
-            <button className="primary" disabled={!!busy} onClick={() => void session.loadSheet(newest)}>
-              Load {newest.name}, saved {when(newest.modified)}
-            </button>
-          )}
-          <button
-            disabled={!!busy}
-            onClick={async () => {
-              const f = await session.computer.chooseFile('Choose a copy of your Google sheet', 'spreadsheet');
-              if (f) await session.loadSheet(f);
-            }}
-          >
-            {isNew ? 'Choose another file' : 'Choose the file'}
-          </button>
-          {busy && <span className="muted">{busy}</span>}
-        </div>
+        <FreshCopy
+          state={state}
+          session={session}
+          file={book.google?.file}
+          made={loaded}
+          question="Choose a copy of your Google sheet"
+          others={files}
+          about={
+            <>
+              In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.
+              {book.google && <span className="muted"> The copy in use is {book.google.file}, loaded {when(loaded)}.</span>}
+            </>
+          }
+        />
+        {busy && <p className="muted">{busy}</p>}
         {check && <CheckResult book={book} check={check} />}
       </section>
+      {state.app.workbooks.filter((w) => w.key).map((w) => {
+        const its = workbookIn(book, w.key);
+        const result = state.checks[w.key];
+        const title = titles.get(w.key) ?? 'Another workbook';
+        return (
+          <section key={w.key} className="card" aria-label={title}>
+            <h2>{title}</h2>
+            <FreshCopy
+              state={state}
+              session={session}
+              file={its?.file ?? w.from?.file}
+              made={its ? Date.parse(its.made) : 0}
+              question="Choose a copy of the workbook"
+              others={files}
+              about={
+                its ? (
+                  <>
+                    Your app reads this workbook too. <span className="muted">The copy in use is {its.file}, saved {when(Date.parse(its.made))}.</span>
+                  </>
+                ) : (
+                  <>
+                    Your app also reads {workbookWords(w)}. Load a copy of it, and it gets its own button in the menu, with all of its tabs.
+                  </>
+                )
+              }
+            />
+            {result && (
+              <div className="check">
+                <TabResult tabs={result.tabs} clashes={result.clashes} where={title} />
+              </div>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

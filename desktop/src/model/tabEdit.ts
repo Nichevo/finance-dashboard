@@ -2,6 +2,7 @@
 import type { Book } from './book';
 import { fromDmy, fromSerial, fromYmd } from './dates';
 import { newRows, type RowStep } from './rowSteps';
+import { PRICE } from './sheetCalc';
 import { NotAFormula, partsOf, readFormula, cellName } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { numberIn } from './sheetValues';
@@ -48,14 +49,14 @@ function tidy(f: string): string {
 
 /**
  * What was typed into a cell, and what it looks like then when that says more than the cell did. Throws `NotAFormula`
- * with what is wrong with a formula.
+ * with what is wrong with a formula. `hasPrices` is for tabs where the tool has prices for Google's function.
  */
-export function readTyped(text: string, look?: Look): { v?: Exclude<TabCell['v'], undefined>; f?: string; look?: Look } {
+export function readTyped(text: string, look?: Look, hasPrices = false): { v?: Exclude<TabCell['v'], undefined>; f?: string; look?: Look } {
   const t = text.trim();
   if (t.startsWith('=') && t.length > 1) {
     const f = tidy(t.slice(1).trim());
     for (const p of partsOf(readFormula(f))) {
-      if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name)) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
+      if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name) && !(hasPrices && p.name === PRICE)) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
     }
     return { f };
   }

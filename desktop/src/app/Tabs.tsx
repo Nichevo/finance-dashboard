@@ -3,6 +3,7 @@ import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, use
 import type { AssetRow } from '../../../src/model/extras';
 import { asShown } from '../model/asShown';
 import { planHeadersIn, planTabIn, thingsTabIn } from '../model/forApp';
+import { needsPrices } from '../model/googlePrices';
 import { planByAge, planIn } from '../model/graphs';
 import { awayIn, cellId, putAway, putInBar, usedBy, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
@@ -10,7 +11,7 @@ import { calcOf } from '../model/tabCalc';
 import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, kindOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
 import { newRows, type RowStep } from '../model/rowSteps';
-import type { Calc } from '../model/sheetCalc';
+import { PRICE, type Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
 import { insertRows, removeRows, wordsIn } from '../model/tabRows';
 import { cellIn, sameTyped, sizeOf, unknownIn, USUAL_WIDTH, valueOf, type Tab, type Typed } from '../model/tabs';
@@ -20,19 +21,19 @@ import { cellNames, isAtTop, setVariable, variablesIn, withNames, withoutNames, 
 import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
 import type { EntryBoxHandle } from './EntryBox';
-import { list, plural } from './format';
+import { list, plural, when } from './format';
 import { AgeGraph, Beside, useGraphs } from './Graphs';
 import { blockOf, type Cell, type Selection } from './Grid';
 import { RiskCards } from './PlanRisks';
 import { ResetDialog } from './ResetDialog';
 import { RowMenu, type RowMenuHandle } from './RowMenu';
-import type { Session, State } from './session';
+import type { Keeper, Session, State } from './session';
 import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
 import { SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
 import { PurchaseDialog, ThingsPanel, ThingsTools, useNarrowed } from './Things';
 import { ageMarks, type Mark } from './thingWords';
-import { TrialBand, useTrial, type Keeper } from './TryOut';
+import { TrialBand, useTrial } from './TryOut';
 import { useCounting, VariableDialog, Variables } from './Variables';
 
 /** Empty rows and columns behind the last ones, to go on in. A small tab has as many as it takes to look like a sheet. */
@@ -101,12 +102,6 @@ export function Tabs({ state, session, bar, first, toGoogle, toOwn }: Props) {
       </div>
     );
   }
-  const nameOf = (t: Tab) => (
-    <button key={t.name} className={away.has(t.name) ? 'away' : undefined} aria-current={t === tab ? 'page' : undefined} onClick={() => setView({ tab: t.name })}>
-      {t.name}
-      {(t.changed || t.steps) && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
-    </button>
-  );
   const isAway = away.has(tab.name);
   const put = (isOut: boolean) => session.plan((b) => putAway(b, tab.name, isOut), `${isOut ? 'putting away' : 'bringing back'} ${tab.name}`, isOut ? `Put ${tab.name} away. Formulas that look at it keep working.` : `${tab.name} is back in the list.`);
   return (
@@ -118,17 +113,7 @@ export function Tabs({ state, session, bar, first, toGoogle, toOwn }: Props) {
       title="Other tabs"
       view={view}
       onView={setView}
-      names={
-        <nav className="tab-names" aria-label="Tabs">
-          {listed.map(nameOf)}
-          {away.size > 0 && (
-            <button className="more" aria-expanded={view.away} onClick={() => setView({ away: !view.away })} title="Tabs that are out of the list. Formulas that look at them keep working.">
-              {view.away ? 'Put away:' : `Put away (${away.size})`} <span aria-hidden="true">{view.away ? '◂' : '▸'}</span>
-            </button>
-          )}
-          {view.away && others.filter((t) => away.has(t.name)).map(nameOf)}
-        </nav>
-      }
+      names={<TabNames all={others} away={away} open={tab} isWhole={view.away} onOpen={setView} />}
       about={
         <>
           {!isAway && (
@@ -147,6 +132,27 @@ export function Tabs({ state, session, bar, first, toGoogle, toOwn }: Props) {
         </>
       }
     />
+  );
+}
+
+/** The names of the tabs, to choose one. Those that are put away come after the others, once you ask for them. */
+export function TabNames({ all, away, open, isWhole, onOpen }: { all: Tab[]; away: ReadonlySet<string>; open: Tab; isWhole: boolean; onOpen: (to: { tab?: string; away?: boolean }) => void }) {
+  const nameOf = (t: Tab) => (
+    <button key={t.name} className={away.has(t.name) ? 'away' : undefined} aria-current={t === open ? 'page' : undefined} onClick={() => onOpen({ tab: t.name })}>
+      {t.name}
+      {(t.changed || t.steps) && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
+    </button>
+  );
+  return (
+    <nav className="tab-names" aria-label="Tabs">
+      {all.filter((t) => !away.has(t.name)).map(nameOf)}
+      {away.size > 0 && (
+        <button className="more" aria-expanded={isWhole} onClick={() => onOpen({ away: !isWhole })} title="Tabs that are out of the list. Formulas that look at them keep working.">
+          {isWhole ? 'Put away:' : `Put away (${away.size})`} <span aria-hidden="true">{isWhole ? '◂' : '▸'}</span>
+        </button>
+      )}
+      {isWhole && all.filter((t) => away.has(t.name)).map(nameOf)}
+    </nav>
   );
 }
 
@@ -331,7 +337,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, about }: S
 }
 
 /** Takes a tab out of the list, or brings it back. */
-function Away({ tab, book, isAway, onPut }: { tab: Tab; book: Book; isAway: boolean; onPut: (isAway: boolean) => void }) {
+export function Away({ tab, book, isAway, onPut }: { tab: Tab; book: Book; isAway: boolean; onPut: (isAway: boolean) => void }) {
   const users = useMemo(() => (isAway ? usedBy(book, tab.name) : []), [book, tab.name, isAway]);
   return (
     <>
@@ -393,9 +399,11 @@ interface TabProps {
   only: { head: number; rows: ReadonlySet<number> } | null;
   /** What there is to say about cells in this column, by row. */
   marks: { col: number | undefined; by: Map<number, Mark> } | null;
+  /** Set for a tab of another workbook: which one, and when the prices in it were saved. Missing when they are Google's own. */
+  within?: { key: string; prices?: string };
 }
 
-function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, about, above, called, only, marks }: TabProps) {
+export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, about, above, called, only, marks, within }: TabProps) {
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<TabClip>(null);
@@ -404,7 +412,7 @@ function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, abo
   const from = above?.from ?? 1;
   const { rows, columns } = useMemo(() => shownIn(tab, size, asked ? (row) => row <= head! || asked.has(row) : (row) => row >= from), [tab, size, head, asked, from]);
   const isNew = useMemo(() => newRows(tab.steps), [tab.steps]);
-  const { selection, setSelection, setPlace } = useSelection(tab.name, rows, columns);
+  const { selection, setSelection, setPlace } = useSelection(within ? `${within.key} ${tab.name}` : tab.name, rows, columns);
   /** Set when the selected cell has to be gone to, once it is there. */
   const follow = useRef(true);
   useLayoutEffect(() => {
@@ -480,7 +488,7 @@ function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, abo
       return done.get(id)!;
     };
   }, [tab, plan, calc, rows, columns, size, valueAt, marks, above]);
-  const hasKept = useMemo(() => tab.cells.some((line) => line.some((c) => c?.f !== undefined && c.v !== undefined && unknownIn(c.f)?.length !== 0)), [tab]);
+  const hasKept = useMemo(() => tab.cells.some((line, r) => line.some((c, i) => c?.f !== undefined && unknownIn(c.f)?.length !== 0 && calc.kept(tab.name, r + 1, i + 1) !== undefined)), [tab, calc]);
 
   // ---- typing, copying, filling ----
   const placeAt = (c: Cell) => ({ row: rows[c.row], col: columns[c.col].col });
@@ -503,7 +511,7 @@ function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, abo
     const { row, col } = placeAt(c);
     try {
       const had = lookOf(row, col);
-      const { look, ...to } = readTyped(withoutNames(text, called, cellIn(tab, row, col)?.f), had);
+      const { look, ...to } = readTyped(withoutNames(text, called, cellIn(tab, row, col)?.f), had, !!within);
       const format = to.f === undefined || had?.format ? undefined : formatOf(to.f, tabs, tab.name);
       const next = format ? { ...had, format } : look;
       put([{ row, col, to: Object.keys(to).length ? to : null, ...(next ? { look: next } : {}) }], 'typing');
@@ -600,9 +608,12 @@ function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, abo
     })));
   }, [selection, rows, columns, tab, valueAt]);
   const format = lookOf(row, col)?.format;
-  const says = kept !== undefined
-    ? unknownIn(has!.f!)?.length ? 'Only Google can fetch this, so it is what your last copy had.' : `The tool doesn’t have ${kept}, so this is what your last copy had.`
+  const hasPrice = has?.f !== undefined && has.f.toUpperCase().includes(PRICE);
+  const says = kept !== undefined && v instanceof Fault ? 'MarketMonitor hasn’t found a price for this yet.'
+    : kept !== undefined && within && needsPrices(has!.f!) ? 'The price is from your last copy, until MarketMonitor has a newer one.'
+    : kept !== undefined ? unknownIn(has!.f!)?.length ? 'Only Google can fetch this, so it is what your last copy had.' : `The tool doesn’t have ${kept}, so this is what your last copy had.`
     : v instanceof Fault ? (FAULTS[v.name] ?? 'It can’t be worked out.')
+    : hasPrice && within?.prices ? `With MarketMonitor’s prices, saved ${when(Date.parse(within.prices))}`
     : has?.f !== undefined ? 'Worked out by this formula'
     : v === null ? 'Empty' : 'Typed in';
   const kinds = new Set(picked.map((p) => kindOf(p.format)));
@@ -666,7 +677,7 @@ function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, abo
         )}
         {hasKept && (
           <>
-            <span className="kept">123</span> only Google can fetch it, so it is from your last copy
+            <span className="kept">123</span> {within ? 'from your last copy' : 'only Google can fetch it, so it is from your last copy'}
           </>
         )}
         {about}

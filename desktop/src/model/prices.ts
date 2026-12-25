@@ -68,8 +68,11 @@ const guessed = (symbol: string) => {
   return at < 0 ? 'USD' : BY_EXCHANGE[symbol.slice(at + 1)];
 };
 
-/** Everything that needs a price: the shares, their currencies and the exchange rates of the table. In the order of the alphabet. */
-export function wantedPrices(book: Pick<Book, 'shares' | 'holdings'>, prices: Prices | null): string[] {
+/**
+ * Everything that needs a price: the shares, their currencies and the exchange rates of the table. `asked` is what the
+ * formulas of other workbooks ask for. In the order of the alphabet.
+ */
+export function wantedPrices(book: Pick<Book, 'shares' | 'holdings'>, prices: Prices | null, asked: { symbols: string[]; codes: string[] } = { symbols: [], codes: [] }): string[] {
   const symbols = (book.shares ?? []).map((s) => s.symbol);
   const shares = symbols.filter((s) => !moneyIn(s));
   const known = (s: string) => prices?.all.get(s)?.currency;
@@ -77,8 +80,9 @@ export function wantedPrices(book: Pick<Book, 'shares' | 'holdings'>, prices: Pr
     ...book.holdings.flatMap((h) => (h.is === 'rate' ? (codeOf(h.name) ?? []) : [])),
     ...symbols.flatMap((s) => moneyIn(s) ?? []),
     ...shares.flatMap((s) => (known(s) ? unitOf(known(s)!).code : (guessed(s) ?? []))),
+    ...asked.codes,
   ].filter((c) => c !== HOME);
-  return [...new Set([...shares, ...codes.map(rateSymbol)])].sort();
+  return [...new Set([...shares, ...asked.symbols, ...codes.map(rateSymbol)])].sort();
 }
 
 // ---- what something cost on a day ----

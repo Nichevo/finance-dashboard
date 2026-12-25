@@ -1,6 +1,6 @@
 /**
  * Tries the built Windows app on made-up files, the way a person would: first use, new rows, choices, planning,
- * breakdowns, holdings, prices, the other tabs, the graphs, copying for Google, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
+ * breakdowns, holdings, prices, the other tabs, the graphs, copying for Google, another workbook, the copy for the app, closing and opening again. GitHub runs it after every Windows build.
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
@@ -17,6 +17,7 @@ import { readBook } from '../src/model/book';
 import { spreadsheetOf } from '../src/model/spreadsheet';
 import { appSheet } from '../src/sample/app';
 import { statementFolder } from '../src/sample/files';
+import { investmentsCopy, LIST } from '../src/sample/investments';
 import { fakePrices } from '../src/sample/shares';
 import { fakeRows } from '../src/sample/world';
 import { openWorkbook } from '../src/model/xlsx';
@@ -30,6 +31,7 @@ const root = mkdtempSync(join(tmpdir(), 'finance-tool-'));
 const money = join(root, 'Dropbox', 'Money');
 const master = join(money, 'Finance master.json');
 const spreadsheet = join(money, 'Finance spreadsheet.xlsx');
+const investments = join(money, 'Finance spreadsheet (Investments).xlsx');
 /** The folder that the finance app has in Dropbox, with the file that it syncs. */
 const appFolder = join(root, 'Dropbox', 'Apps', 'Finance app');
 /** Where MarketMonitor and the tool leave each other files. */
@@ -73,6 +75,10 @@ function putFiles() {
   });
   const sheet = appSheet(rows);
   writeFileSync(join(homedir(), 'Downloads', sheet.name), sheet.bytes);
+  const other = investmentsCopy();
+  writeFileSync(join(homedir(), 'Downloads', other.name), other.bytes);
+  const anHourAgo = Date.now() / 1000 - 3600;
+  utimesSync(join(homedir(), 'Downloads', other.name), anHourAgo, anHourAgo);
   writeFileSync(join(appFolder, 'sync.json'), '{"version": 1, "stores": {}}');
   writeFileSync(join(root, 'appdata', 'Dropbox', 'info.json'), JSON.stringify({ personal: { path: join(root, 'Dropbox') } }));
 }
@@ -431,8 +437,25 @@ try {
     await card.getByText('Every row is in Google.').waitFor();
   }
 
-  // The last click was a moment ago, so this has to be saved on the way out.
+  // The other workbook that the app reads, with prices in its formulas, and with the number of shares that Holdings goes by.
+  await page.getByRole('region', { name: 'Another workbook' }).getByRole('button', { name: /^Load Investments - sample\.xlsx/ }).click();
+  await page.getByText(/^All \d+ formulas in Investments come to the same as in Google\.$/).waitFor();
+  await until('the workbook is saved, and the tool asks for its prices', () => bookInFile().workbooks.length === 1 && wanted().symbols.includes('ZZKL.NZ'));
+  writeFileSync(join(prices, 'finance-tool.prices.json'), fakePrices(wanted().symbols, new Date()));
+  await screens.getByRole('button', { name: 'Investments' }).click();
+  await inTab(8, 3).click();
+  await page.getByText('With MarketMonitor’s prices, saved').waitFor();
+  await page.keyboard.type('=25*GOOGLEFINANCE("NASDAQ:ZZZQ")*GOOGLEFINANCE("CURRENCY:USDNZD")');
+  await page.keyboard.press('Enter');
+  await until('the number of shares that was typed there is the one in Holdings', () => bookInFile().workbooks[0].tabs.find((t) => t.name === LIST)!.cells[7][2]?.f?.startsWith('25*') === true && bookInFile().shares?.find((s) => s.name === 'Zedcorp')?.units === 25);
+  if ((await inTab(8, 5).textContent()) !== '25') throw new Error(`Beside it there are ${await inTab(8, 5).textContent()} units.`);
+  await picture(page, '22 another workbook');
+  // The last change was a moment ago, so this has to be saved on the way out.
+  await inTab(2, 3).click();
+  await page.keyboard.type('8100');
+  await page.keyboard.press('Enter');
   await close(app);
+  if (bookInFile().workbooks[0].tabs.find((t) => t.name === LIST)!.cells[1][2]?.v !== 8100) throw new Error('What was typed last wasn’t saved when the window closed.');
   if (!rowsInFile().every((r) => r.sheetRow && r.category !== undefined)) throw new Error('The last change wasn’t saved when the window closed.');
   console.log('ok  the last change was saved on closing');
   const made = openWorkbook(readFileSync(spreadsheet));
@@ -440,6 +463,8 @@ try {
   if (rows !== rowsInFile().length) throw new Error(`The spreadsheet copy has ${rows} rows.`);
   for (const tab of ['Planning', 'Breakdowns', 'Holdings', 'Returns', 'Shares', 'Stop early', 'Loan faster', 'Plan in Google', 'Kept plans']) if (!made.sheet(tab)) throw new Error(`The spreadsheet copy has no tab ${tab}.`);
   console.log(`ok  the spreadsheet copy was made on closing, with all ${rows} rows, the plan, the breakdowns, the holdings, the returns, the shares and the other tabs`);
+  if (openWorkbook(readFileSync(investments)).sheet(LIST)?.number(2, 3) !== 8100) throw new Error('The other workbook has no spreadsheet copy with the last change.');
+  console.log('ok  so was the one of the other workbook');
 
   // Choosing the folder for spare backups takes a window of Windows itself, so this chooses it.
   const spare = join(root, 'NAS');
@@ -451,9 +476,9 @@ try {
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
   console.log('ok  it opens again without questions');
-  await until('the spare backup is made', () => readdirSync(spare).length === 3);
-  const [appToo, first, sheetToo] = readdirSync(spare).map((name) => join(spare, name));
-  if (readFileSync(first, 'utf8') !== readFileSync(master, 'utf8') || !readFileSync(sheetToo).equals(readFileSync(spreadsheet)) || basename(appToo) !== 'Finance app data.json') throw new Error('The spare backup isn’t the same as the files.');
+  await until('the spare backup is made', () => readdirSync(spare).length === 4);
+  const [appToo, first, investmentsToo, sheetToo] = readdirSync(spare).sort().map((name) => join(spare, name));
+  if (readFileSync(first, 'utf8') !== readFileSync(master, 'utf8') || !readFileSync(sheetToo).equals(readFileSync(spreadsheet)) || !readFileSync(investmentsToo).equals(readFileSync(investments)) || basename(appToo) !== 'Finance app data.json') throw new Error('The spare backup isn’t the same as the files.');
 
   // An older copy that is open in Excel, which lets nobody else change it.
   writeFileSync(spreadsheet, spreadsheetOf(bookInFile(), 'an older version', new Date().toISOString()));

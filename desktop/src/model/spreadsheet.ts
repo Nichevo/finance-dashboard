@@ -17,6 +17,9 @@ import { entryAt } from './planEdit';
 import { hiddenColumns, type Hidden } from './planHide';
 import { blocksOf, cellAt, colourOf, lastTwelve, nextTwelve, sumAt, yearsOf, type TableColumn, type TableRow } from './planTable';
 import type { Prices } from './prices';
+import { pricesIn } from './googlePrices';
+import { awayIn } from './resets';
+import { inside, plainName, workbookIn } from './workbooks';
 import { KEPT, resetsTab } from './resetsCopy';
 import { SHARES, sharesTab } from './sharesCopy';
 import { COLUMNS, TABLE_NAMES } from './statements';
@@ -201,8 +204,10 @@ function aboutTab(now: string, has: Has, others: TabsCopy): OutTab {
     '',
     'If you change this file, the tool leaves it alone and makes its next copy under another name.',
   ];
-  return { name: ABOUT, widths: [120], rows: lines.map((v, i) => [{ v, look: i ? 'plain' : 'head' }]) };
+  return wordsTab(lines);
 }
+
+const wordsTab = (lines: string[]): OutTab => ({ name: ABOUT, widths: [120], rows: lines.map((v, i) => [{ v, look: i ? 'plain' : 'head' }]) });
 
 /** The whole book as an .xlsx file. `from` says which version of the master file it was made from, and `away` which of the other tabs are out of the list. */
 export function spreadsheetOf(book: Book, from: string, now: string, prices: Prices | null = null, away: Set<string> = new Set()): Uint8Array {
@@ -234,9 +239,26 @@ export function spreadsheetOf(book: Book, from: string, now: string, prices: Pri
     ...(kept ? [kept] : []),
     rowsTab(book.rows, (c) => names.get(catKey(c)) ?? c),
   ];
-  const others = tabsCopy(book, sheetTime(new Date(now)), figures, worthsOf(book, figures), (key, month) => at(key, month) ?? holdings.cellOf(key, month), [...mine.map((t) => t.name), ABOUT]);
+  const others = tabsCopy(book, sheetTime(new Date(now)), [...mine.map((t) => t.name), ABOUT], { figures, worths: worthsOf(book, figures), at: (key, month) => at(key, month) ?? holdings.cellOf(key, month) });
   const theirs = others.tabs.map((t, i) => (away.has(book.tabs[i]?.name) ? { ...t, isHidden: true } : t));
   return makeXlsx([...mine, ...theirs, aboutTab(now, { details: details.length > 0, holdings: holdings.tabs.length > 0, shares: !!shares, kept: !!kept, away: theirs.some((t) => t.isHidden) }, others)], { program: PROGRAM, from });
+}
+
+/** One of the other workbooks as an .xlsx file of its own, with all of its tabs as they are. */
+export function workbookCopy(book: Book, key: string, from: string, now: string, prices: Prices | null = null): Uint8Array {
+  const [w, its] = [workbookIn(book, key)!, inside(book, key)!];
+  const away = awayIn(its, null);
+  const { tabs } = tabsCopy(its, sheetTime(new Date(now)), [ABOUT], undefined, pricesIn(w, prices));
+  const lines = [
+    `A copy of ${plainName(w.file)} in your Finance Tool, made on ${dateLabel(now.slice(0, 10))}.`,
+    '',
+    'The tabs have the same names, cells and formulas as in your Google sheet. What only Google can work out, such as live prices, has the last value that the tool had.',
+    ...(away.size ? ['The ones that are put away in the tool are hidden here. Right-click the name of any tab and choose Unhide to see them.'] : []),
+    '',
+    'If you change this file, the tool leaves it alone and makes its next copy under another name.',
+  ];
+  const theirs = tabs.map((t, i) => (away.has(its.tabs[i].name) ? { ...t, isHidden: true } : t));
+  return makeXlsx([...theirs, wordsTab(lines)], { program: PROGRAM, from });
 }
 
 /** Which version of the master file this copy was made from. Null when something other than the tool saved it last. */

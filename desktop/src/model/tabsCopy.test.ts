@@ -19,7 +19,7 @@ const type = (b: Book, tab: string, cells: Record<string, string>) => enterCells
 const wb = openWorkbook(spreadsheetOf(book, 'v7', TODAY));
 const cell = (tab: string, at: string, from = wb): Cell | undefined => from.sheet(tab)!.get(placeOf(at).row, placeOf(at).col);
 /** The tabs of the copy, without the rest of it. */
-const made = (b: Book, taken: string[] = []) => tabsCopy(b, 46357.4, figuresOf(b), worthsOf(b, figuresOf(b)), (key, month) => `Planning!${key.length}${month}`, taken);
+const made = (b: Book, taken: string[] = []) => tabsCopy(b, 46357.4, taken, { figures: figuresOf(b), worths: worthsOf(b, figuresOf(b)), at: (key, month) => `Planning!${key.length}${month}` });
 
 describe('the other tabs in the spreadsheet copy', () => {
   it('are all there, behind the tool’s own', () => {
