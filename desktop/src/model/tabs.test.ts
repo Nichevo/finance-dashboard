@@ -161,13 +161,13 @@ describe('typing into them', () => {
   it('remembers what Google has until the cell is that again', () => {
     const one = type(book, 'Stop early', { B8: '55' });
     const two = type(one, 'Stop early', { B8: '50', H1: 'mine' });
-    expect(tabOf(two, 'Stop early').changed).toEqual({ B8: { v: 60 }, H1: null });
-    const back = type(two, 'Stop early', { B8: '60', H1: '' });
+    expect(tabOf(two, 'Stop early').changed).toEqual({ B8: { v: 59 }, H1: null });
+    const back = type(two, 'Stop early', { B8: '59', H1: '' });
     expect(tabOf(back, 'Stop early').changed).toBeUndefined();
     expect(at(tabOf(back, 'Stop early'), 'H1')).toBeUndefined();
     expect(at(tabOf(back, 'Stop early'), 'B8')).toEqual(at(tabOf(book, 'Stop early'), 'B8'));
     // Nothing happens when it is the same.
-    expect(type(book, 'Stop early', { B8: '60' })).toBe(book);
+    expect(type(book, 'Stop early', { B8: '59' })).toBe(book);
   });
 
   it('gives blocks of changed cells to paste, and those to empty', () => {
@@ -190,7 +190,7 @@ describe('typing into them', () => {
     const mine = type(book, 'Stop early', { B8: '55', B3: '46' });
     const again = load(mine);
     expect(again.tabClashes).toEqual([]);
-    expect(tabOf(again.book, 'Stop early').changed).toEqual({ B8: { v: 60 }, B3: { v: 45 } });
+    expect(tabOf(again.book, 'Stop early').changed).toEqual({ B8: { v: 59 }, B3: { v: 45 } });
     expect(value(again.book, 'Stop early', 'B8')).toBe(55);
 
     const theirs = type(book, 'Stop early', { B8: '58', B3: '46' }).tabs.map(({ changed: _, ...t }): Tab => t);

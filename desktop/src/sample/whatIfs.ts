@@ -13,7 +13,7 @@ export interface FakePlanned {
 }
 
 export const FAKE_AGE = 45;
-export const FAKE_STOP = 60;
+export const FAKE_STOP = 59;
 const [RETURN, PUT_IN, INFLATION, OWED] = [0.05, 12000, 0.02, 138000];
 const [HEAD, NOTE, INPUT] = ['33547F', 'FFF7CC', 'E6F2F6'];
 

@@ -45,7 +45,7 @@ describe('resetting the plan', () => {
     // At the end of this year, there is what the plan starts the next one with.
     expect(first.years[0]).toMatchObject({ year: 2026, age: 45 });
     expect(first.years[0].worth).toBeCloseTo(first.path[1][1], -1);
-    expect(first.inputs.map((i) => `${i.cell} ${i.name}: ${i.says}`)).toEqual(['B3 Age now: 45', 'B4 Return a year: 5%', 'B7 Put in a year: 12000', 'B8 Stop at age: 60', 'B11 Year at 45: 2026']);
+    expect(first.inputs.map((i) => `${i.cell} ${i.name}: ${i.says}`)).toEqual(['B3 Age now: 45', 'B4 Return a year: 5%', 'B7 Put in a year: 12000', 'B8 Stop at age: 59', 'B11 Year at 45: 2026']);
   });
 
   it('is what “On track?” goes by from there on, here and in the app', () => {
@@ -95,7 +95,7 @@ describe('what was typed in differently', () => {
     const now = planNow(typed(typed(book, 8, 58), 4, 0.045), part, NOW, '2027-01-01')!;
     expect(changesIn(first.inputs, now.inputs)).toEqual([
       { name: 'Return a year', cell: 'B4', was: '5%', now: '4.5%' },
-      { name: 'Stop at age', cell: 'B8', was: '60', now: '58' },
+      { name: 'Stop at age', cell: 'B8', was: '59', now: '58' },
     ]);
     expect([first.rules === now.rules, first.rules === planNow(enterCells(book, 'Stop early', [{ row: 30, col: 4, to: { v: 5 } }]), part, NOW, '2027-01-01')!.rules]).toEqual([true, false]);
     const moved = first.inputs.map((i): PlanInput => ({ ...i, cell: i.cell.replace(/\d+/, (n) => String(Number(n) + 1)) }));
