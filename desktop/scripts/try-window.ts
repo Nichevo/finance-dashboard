@@ -476,9 +476,14 @@ try {
   ({ app, page } = await open());
   await page.getByText('Saved').waitFor();
   console.log('ok  it opens again without questions');
-  await until('the spare backup is made', () => readdirSync(spare).length === 4);
-  const [appToo, first, investmentsToo, sheetToo] = readdirSync(spare).sort().map((name) => join(spare, name));
-  if (readFileSync(first, 'utf8') !== readFileSync(master, 'utf8') || !readFileSync(sheetToo).equals(readFileSync(spreadsheet)) || !readFileSync(investmentsToo).equals(readFileSync(investments)) || basename(appToo) !== 'Finance app data.json') throw new Error('The spare backup isn’t the same as the files.');
+  // A file has its own name once all of it is there. Until then it starts with ~.
+  const kept = () => readdirSync(spare).filter((name) => !name.startsWith('~')).sort();
+  await until('the spare backup is made', () => kept().length === 4);
+  const originals = [join(money, 'Finance app data.json'), master, investments, spreadsheet];
+  for (const [i, name] of kept().entries()) {
+    const isRight = originals[i] === master ? name.startsWith('Finance master ') : name === basename(originals[i]);
+    if (!isRight || !readFileSync(join(spare, name)).equals(readFileSync(originals[i]))) throw new Error(`In the spare backup, ${name} isn’t the same as ${basename(originals[i])}.`);
+  }
 
   // An older copy that is open in Excel, which lets nobody else change it.
   writeFileSync(spreadsheet, spreadsheetOf(bookInFile(), 'an older version', new Date().toISOString()));

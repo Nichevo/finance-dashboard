@@ -71,6 +71,8 @@ interface Edit {
   text: string;
   /** It was started by typing: then the arrow keys move on. */
   quick: boolean;
+  /** How far the table was scrolled to the side then. */
+  left: number;
   why?: string;
 }
 
@@ -175,15 +177,20 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   };
   const start = (c: Cell, typed?: string) => {
     reveal(c);
-    setEdit({ cell: c, text: typed ?? entry(c), quick: typed !== undefined });
+    setEdit({ cell: c, text: typed ?? entry(c), quick: typed !== undefined, left: box.current!.scrollLeft });
   };
+  /** A long formula scrolls the table to the side while it is typed. */
+  const scrollBack = () => void (box.current!.scrollLeft = edit!.left);
   /** Takes what was typed, and moves on when it can be that. */
   const finish = (down: number, across: number) => {
     if (!edit) return;
     const why = onType(edit.cell, edit.text);
     if (why !== null) return setEdit({ ...edit, why });
     setEdit(null);
-    if (down || across) select({ row: edit.cell.row + down, col: edit.cell.col + across });
+    if (down || across) {
+      scrollBack();
+      select({ row: edit.cell.row + down, col: edit.cell.col + across });
+    }
     box.current?.focus({ preventScroll: true });
   };
 
@@ -286,6 +293,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
           const moves: Record<string, [number, number]> = { Enter: [e.shiftKey ? -1 : 1, 0], Tab: [0, e.shiftKey ? -1 : 1], ...(edit.quick ? { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] } : {}) };
           e.stopPropagation();
           if (e.key === 'Escape') {
+            scrollBack();
             setEdit(null);
             box.current!.focus({ preventScroll: true });
           } else if (moves[e.key]) finish(...moves[e.key]);
