@@ -6,7 +6,7 @@ import { cellName } from '../model/sheetFormula';
 import { enterCells, readTyped } from '../model/tabEdit';
 import { cellIn, sizeOf, type Tab } from '../model/tabs';
 import { dollars, plural } from './format';
-import type { Session } from './session';
+import type { Keeper, Session } from './session';
 import { whatComes } from './tryWords';
 import { isUndo } from './undoKey';
 
@@ -28,13 +28,6 @@ interface Trials {
 }
 const NONE: Trials = { all: [], size: '' };
 const FRESH: Trial = { steps: [], more: 0 };
-
-/** What a table needs to change something: the session itself, or something in between that keeps it to itself. */
-export interface Keeper {
-  get: () => { book: Book };
-  plan: (how: Step, label: string, toast?: string) => void;
-  tell: Session['tell'];
-}
 
 export interface Trying {
   /** Null when nothing is being tried out. */

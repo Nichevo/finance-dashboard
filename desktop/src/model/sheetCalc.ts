@@ -4,7 +4,7 @@
  */
 import { Fault, readFormula, type One, type Part, type Sign } from './sheetFormula';
 import { CELL_BY_CELL, FUNCTIONS, type Call } from './sheetFunctions';
-import { asNumber, asText, DIV, isBlock, NAME, NUM, order, REF, VALUE, type Block, type Value } from './sheetValues';
+import { asNumber, asText, DIV, isBlock, NA, NAME, NUM, order, REF, VALUE, type Block, type Value } from './sheetValues';
 import type { CellValue } from './xlsx';
 
 /** What is in a cell: a value, or a formula without its "=", with the value that it had last. */
@@ -29,6 +29,11 @@ export class CantTell {
 class First {
   constructor(readonly tab: string, readonly row: number, readonly col: number) {}
 }
+
+/** Google's function for prices. It isn't among the others, because the tool can't always say what it comes to. */
+export const PRICE = 'GOOGLEFINANCE';
+/** What the price of something is now, by what a formula asks for: "NZE:ABC", or "CURRENCY:USDNZD". */
+export type PriceOf = (asked: string) => number | undefined;
 
 const DEEP = 120;
 const CIRCLE = new Fault('#REF!');
@@ -126,7 +131,7 @@ export class Calc {
   private daily = false;
 
   /** `now` is the day and the time as a sheet has them: a day number, with the time behind the point. */
-  constructor(private readonly cells: Cells, private readonly now: number) {}
+  constructor(private readonly cells: Cells, private readonly now: number, private readonly priceOf?: PriceOf) {}
 
   /** What the cell comes to. */
   value(tab: string, row: number, col: number): One {
@@ -193,7 +198,8 @@ export class Calc {
       return this.keep(tab, row, col, this.daily ? { v, daily: true } : { v });
     } catch (e) {
       if (!(e instanceof CantTell)) throw e;
-      return this.keep(tab, row, col, { v: input.v ?? null, kept: e.what });
+      // A price that was never there isn't nothing. What adds it up would be too low, and nobody could tell.
+      return this.keep(tab, row, col, { v: input.v ?? (e.what === PRICE ? NA : null), kept: e.what });
     } finally {
       this.depth--;
       this.daily ||= before;
@@ -273,7 +279,11 @@ export class Calc {
 
   private call({ name, parts }: Part & { is: 'call' }, from: { tab: string; row: number; col: number }, names: Record<string, Value>): Value {
     const f = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
-    if (!f) throw new CantTell(name);
+    if (!f) {
+      const price = name === PRICE ? this.price(parts.map((p) => this.part(p, from, names))) : undefined;
+      if (price === undefined) throw new CantTell(name);
+      return price;
+    }
     const had: Value[] = [];
     const call: Call = {
       parts,
@@ -283,8 +293,9 @@ export class Calc {
         this.daily = true;
         return this.now;
       },
-      value: (i) => (had[i] !== undefined ? had[i] : (had[i] = i < parts.length ? this.part(parts[i], from, names) : NA_PART)),
+      value: (i) => (had[i] !== undefined ? had[i] : (had[i] = i < parts.length ? this.part(parts[i], from, names) : NA)),
       work: (part, more) => this.part(part, from, { ...names, ...more }),
+      formula: (p) => (p.is === 'cell' ? this.cells.at(p.tab ?? from.tab, p.row, p.col)?.f : undefined),
     };
     try {
       if (CELL_BY_CELL.has(name) && parts.length) {
@@ -303,6 +314,11 @@ export class Calc {
     }
   }
 
+  /** The price now. What it was on a day, only Google knows. */
+  private price([asked, what = 'price', ...more]: Value[]): number | undefined {
+    return typeof asked === 'string' && typeof what === 'string' && what.toLowerCase() === 'price' && !more.length ? this.priceOf?.(asked) : undefined;
+  }
+
   /** What a function throws because of its parts is what it comes to. */
   private guard(f: () => Value): Value {
     try {
@@ -314,6 +330,3 @@ export class Calc {
     }
   }
 }
-
-/** Something that a function needs isn't there. */
-const NA_PART = new Fault('#N/A');

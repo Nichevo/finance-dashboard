@@ -68,8 +68,8 @@ function Step({ step: { at, n, isOut, had } }: { step: RowStep }) {
 const shown = (v: One) => asShown(valueOf(v)) || 'Empty';
 const typed = (t: Typed) => (t?.f !== undefined ? `=${t.f}` : asShown(t?.v) || 'nothing');
 
-/** Whether the formulas come to the same as in Google. */
-export function TabResult({ tabs, clashes }: { tabs: TabComparison; clashes: TabClash[] }) {
+/** Whether the formulas come to the same as in Google. `where` is what they are in. */
+export function TabResult({ tabs, clashes, where = 'your other tabs' }: { tabs: TabComparison; clashes: TabClash[]; where?: string }) {
   const { checked, kept, differences } = tabs;
   if (!checked && !kept && !clashes.length) return null;
   const all = checked.toLocaleString('en-NZ');
@@ -78,10 +78,10 @@ export function TabResult({ tabs, clashes }: { tabs: TabComparison; clashes: Tab
       <p>
         {differences.length ? (
           <Mark ok={false}>
-            {plural(differences.length, 'formula')} of {all} in your other tabs {differences.length === 1 ? 'comes' : 'come'} to something else in Google.
+            {plural(differences.length, 'formula')} of {all} in {where} {differences.length === 1 ? 'comes' : 'come'} to something else in Google.
           </Mark>
         ) : (
-          <Mark ok>All {all} formulas in your other tabs come to the same as in Google.</Mark>
+          <Mark ok>All {all} formulas in {where} come to the same as in Google.</Mark>
         )}
         {kept > 0 && <small className="muted"> {kept.toLocaleString('en-NZ')} more only Google can work out, such as live prices, so {kept === 1 ? 'that has' : 'those have'} what this copy has.</small>}
       </p>
@@ -110,7 +110,7 @@ export function TabResult({ tabs, clashes }: { tabs: TabComparison; clashes: Tab
       {differences.length > 50 && <p className="muted">Those are the first 50.</p>}
       {clashes.length > 0 && (
         <>
-          <p>{plural(clashes.length, 'cell')} of your other tabs {clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
+          <p>{plural(clashes.length, 'cell')} of {where} {clashes.length === 1 ? 'was' : 'were'} changed here and in Google. The tool uses Google’s now.</p>
           <ul className="changes">
             {clashes.slice(0, 100).map((c) => (
               <li key={`${c.tab}!${c.cell}`}>

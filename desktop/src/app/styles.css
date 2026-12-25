@@ -1145,6 +1145,9 @@ select {
 .cell-bar small strong.bad {
   color: var(--bad);
 }
+.cell-bar button {
+  white-space: nowrap;
+}
 .cell-bar .says .link {
   color: var(--accent);
 }
@@ -1967,6 +1970,9 @@ select {
   gap: 12px;
   min-height: 0;
 }
+.types-form p .link {
+  color: var(--accent);
+}
 .types-form > footer {
   display: flex;
   align-items: center;
@@ -2144,6 +2150,11 @@ select {
 }
 .shares input[aria-invalid='true'] {
   border-color: var(--bad);
+}
+.shares input:disabled {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
 }
 /* Inside the cell, so that the edge of the table doesn't cut it off. */
 .shares :is(input, button):focus-visible {
@@ -2347,8 +2358,12 @@ dialog::backdrop {
 }
 /* Formulas can be long here. */
 .other-tabs .cell-bar > input {
+  flex: 0 1 auto;
   min-width: 260px;
   max-width: 62%;
+}
+.other-tabs .cell-bar .says {
+  min-width: 200px;
 }
 .other-tabs .key .size {
   margin-left: auto;

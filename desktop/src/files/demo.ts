@@ -1,6 +1,7 @@
 /** A pretend computer for the browser demo and the tests: made-up files, kept in memory only. */
-import { appSheet, fundsCopy } from '../sample/app';
+import { appSheet } from '../sample/app';
 import { statementFolder } from '../sample/files';
+import { investmentsCopy } from '../sample/investments';
 import { fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type SavedBook, type Settings } from './computer';
@@ -43,7 +44,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
   const statements = statementFolder(rows).map((f, i, all) => ({ ...f, path: `${STATEMENTS}\\${f.name}`, modified: started - (all.length - i) * 60 * MINUTE }));
   const sheet = { ...appSheet(rows, { from }), path: 'C:\\Downloads\\Sample finances.xlsx', modified: started - 2 * MINUTE };
   const shares = { ...sharesCopy(), path: 'C:\\Downloads\\Sample investments.xlsx', modified: started - 90 * MINUTE };
-  const funds = { ...fundsCopy(), path: 'C:\\Downloads\\Sample funds.xlsx', modified: started - 95 * MINUTE };
+  const investments = { ...investmentsCopy(), path: 'C:\\Downloads\\Investments - sample.xlsx', modified: started - 60 * MINUTE };
   const info = ({ path, name, modified }: FileInfo): FileInfo => ({ path, name, modified });
   let settings: Settings | null = null;
   const me: DemoComputer = {
@@ -62,14 +63,14 @@ export function demoComputer(options: Options = {}): DemoComputer {
     dropbox: async () => 'C:\\Dropbox',
     findStatements: async () => [{ path: STATEMENTS, files: statements.length, newest: statements[statements.length - 1].modified }],
     statementFiles: async (folder) => (folder === STATEMENTS ? statements.map(info) : []),
-    downloads: async () => [info(sheet), info(shares), info(funds)],
+    downloads: async () => [info(sheet), info(investments), info(shares)],
     read: async (path) => {
-      const f = [...statements, sheet, shares, funds].find((x) => x.path === path);
+      const f = [...statements, sheet, shares, investments].find((x) => x.path === path);
       if (!f) throw new Error(`${path} isn’t there any more.`);
       return f.bytes;
     },
     chooseFolder: async (title) => (/spare/.test(title) ? SPARE : /app/.test(title) ? APP : ROOT),
-    chooseFile: async (title, kind) => info(kind === 'statement' ? statements[statements.length - 1] : /shares/.test(title) ? shares : /app/.test(title) ? funds : sheet),
+    chooseFile: async (title, kind) => info(kind === 'statement' ? statements[statements.length - 1] : /shares/.test(title) ? shares : /app|workbook/.test(title) ? investments : sheet),
     readBook: async () => me.saved,
     stamp: async () => me.saved?.stamp ?? null,
     writeBook: async (_folder, text, was) => {

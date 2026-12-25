@@ -2,16 +2,18 @@ import { useEffect, useState } from 'react';
 import { cleanKey, newKey } from '../../../src/data/locked';
 import { LOCKED_NAME } from '../../../src/data/toolCopy';
 import type { AppWorkbook } from '../model/forApp';
+import { workbookIn } from '../model/workbooks';
 import { list, plural, when } from './format';
 import { Mark } from './parts';
 import type { Session, State } from './session';
 
-/** "Your Google sheet", or what else the app reads, by some of its tabs. */
-function nameOf({ key, tabs }: AppWorkbook): string {
-  if (!key) return 'Your Google sheet';
+/** "your Google sheet", or what else the app reads, by some of its tabs. */
+export function workbookWords({ key, tabs }: AppWorkbook): string {
+  if (!key) return 'your Google sheet';
   const more = tabs.length - 2;
-  return `The one with ${list([...tabs.slice(0, 2), ...(more > 0 ? [plural(more, 'more tab')] : [])])}`;
+  return `the one with ${list([...tabs.slice(0, 2), ...(more > 0 ? [plural(more, 'more tab')] : [])])}`;
 }
+const upper = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
 
 /** The box for another key: one that the app has already, or a new one when a phone was lost. */
 function OtherKey({ was, onUse, onClose }: { was: string; onUse: (key: string) => void; onClose: () => void }) {
@@ -47,6 +49,7 @@ export function AppCopyCard({ state, session }: { state: State; session: Session
   const [found, setFound] = useState<string | null>(null);
   const [key, setKey] = useState<'hidden' | 'shown' | 'changing'>('hidden');
   const isSet = !!app;
+  const others = workbooks.filter((w) => w.key && !workbookIn(state.book, w.key));
   useEffect(() => {
     if (!isSet) void session.computer.appFolder().then(setFound, () => {});
   }, [isSet, session]);
@@ -100,7 +103,7 @@ export function AppCopyCard({ state, session }: { state: State; session: Session
           <ul className="folders">
             {workbooks.map((w) => (
               <li key={w.key}>
-                <span>{nameOf(w)}</span>
+                <span>{upper(workbookWords(w))}</span>
                 {w.from ? (
                   <span className="muted">
                     {w.from.file}, from {when(Date.parse(w.from.at))}
@@ -112,7 +115,7 @@ export function AppCopyCard({ state, session }: { state: State; session: Session
             ))}
           </ul>
           <p className="muted">
-            Bank rows, planning, breakdowns and holdings in the copy come from this tool. Everything else that the app shows is as it was in these {plural(workbooks.length, 'workbook')}, so load a fresh copy when something in one changed.
+            Everything in the copy comes from this tool{others.length > 0 && `, but for what is in ${list(others.map(workbookWords))}. That is as it was in its last copy, until you load a new one on the Google screen`}.
           </p>
         </>
       )}

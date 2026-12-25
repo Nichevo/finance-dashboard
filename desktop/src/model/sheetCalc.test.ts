@@ -120,6 +120,11 @@ describe('working out a formula', () => {
     ['ISNUMBER(A1)', false],
     ['ISBLANK(A1)', true],
     ['ISERROR(1/0)', true],
+    ['REGEXMATCH("Fund (ABC, NZE)","\\([A-Z]+,")', true],
+    ['REGEXEXTRACT("12 of 30","[0-9]+")', '12'],
+    ['REGEXEXTRACT("none","[0-9]+")', '#N/A'],
+    ['REGEXEXTRACT("a","(")', '#REF!'],
+    ['REGEXREPLACE("1,234,567",",","")', '1234567'],
   ])('%s is %s', (f, is) => expect(works(f)).toBe(is));
 
   it.each<[string, unknown]>([
@@ -180,6 +185,20 @@ describe('working out a formula', () => {
     expect([c.value('Here', 1, 3), c.kept('Here', 1, 3)]).toEqual([3, undefined]);
     const missing = new Calc({ at: (_, row) => (row === 1 ? { f: 'A2+1', v: 8 } : (() => { throw new CantTell('Bank!A2'); })()), size: () => ({ rows: 2, cols: 1 }) }, 0);
     expect([missing.value('Here', 1, 1), missing.kept('Here', 1, 1)]).toEqual([8, 'Bank!A2']);
+  });
+
+  it('has a price when something else knows it, and says so when nothing ever did', () => {
+    const cells: Record<number, Input> = { 1: { f: 'GOOGLEFINANCE("X")', v: 3 }, 2: { f: 'GOOGLEFINANCE("Y","price")', v: 4 }, 3: { f: 'GOOGLEFINANCE("X","close",TODAY())', v: 5 }, 4: { f: '2*GOOGLEFINANCE("Y")' }, 5: { f: 'IFERROR(A4,0)' } };
+    const c = new Calc({ at: (_, row) => cells[row], size: () => ({ rows: 5, cols: 1 }) }, 0, (asked) => (asked === 'X' ? 7 : undefined));
+    expect([1, 2, 3, 4, 5].map((row) => shown(c.value('Here', row, 1)))).toEqual([7, 4, 5, '#N/A', 0]);
+    expect([1, 2, 3, 4].map((row) => c.kept('Here', row, 1))).toEqual([undefined, 'GOOGLEFINANCE', 'GOOGLEFINANCE', 'GOOGLEFINANCE']);
+  });
+
+  it('can look at the formula of a cell', () => {
+    const cells = { A1: '=4200*2', B1: 5 };
+    expect(works('FORMULATEXT(A1)', cells)).toBe('=4200*2');
+    expect(works('FORMULATEXT(B1)', cells)).toBe('#N/A');
+    expect(works('VALUE(REGEXEXTRACT(FORMULATEXT(A1),"^=([0-9.]+)\\*"))', cells)).toBe(4200);
   });
 
   it('knows what is different on another day', () => {

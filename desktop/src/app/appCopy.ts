@@ -6,6 +6,7 @@ import { lock, openKey } from '../../../src/data/locked';
 import type { Computer, FileInfo, Settings } from '../files/computer';
 import type { Book } from '../model/book';
 import { copyForApp, readForApp, workbooksOf, type AppPart, type AppWorkbook } from '../model/forApp';
+import { localDay, type Prices } from '../model/prices';
 import type { Workbook } from '../model/xlsx';
 
 export interface AppCopyState {
@@ -78,15 +79,16 @@ export class AppCopy {
   }
 
   /** Makes the locked copy, unless the one that is there was made from the same. `stamp` tells versions of the book apart. */
-  make(to: Settings['app'], book: Book, stamp: string): Promise<void> {
+  make(to: Settings['app'], book: Book, stamp: string, prices: Prices | null = null): Promise<void> {
     this.queue = this.queue.then(async () => {
       const { part } = this.state;
       if (!to || !part) return;
-      const from = [stamp, part.sheet.signature, to.folder, to.key].join('\n');
+      // Prices change all the time. Those of another day are worth another file, when a workbook goes by them.
+      const from = [stamp, part.sheet.signature, to.folder, to.key, book.workbooks.length && prices ? localDay(prices.saved) : ''].join('\n');
       if (from === this.madeFrom) return;
       this.set({ busy: true });
       try {
-        const copy = copyForApp(book, part, this.now().toISOString());
+        const copy = copyForApp(book, part, this.now().toISOString(), prices);
         await this.computer.writeLocked(await lock(JSON.stringify(copy), await openKey(to.key)));
         this.madeFrom = from;
         this.set({ busy: false, at: this.now().getTime(), why: null });

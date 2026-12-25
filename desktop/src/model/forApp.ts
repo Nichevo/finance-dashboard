@@ -1,7 +1,7 @@
 /**
  * What the finance app needs, in the way that it reads the Google sheet: which cells those are is in the sheet's own
- * settings tab. Everything that the tool works out itself is put in new. The rest, such as a plan for later or what is
- * known about funds, stays as it was in the last copy of the workbook that has it.
+ * settings tab. Everything that the tool works out itself is put in new. That is all there is, once it has a copy of each
+ * workbook that the app reads. What is in one that it only knows from before stays as it was then.
  */
 import { CONFIG_TAB, parseConfig, type AppConfig } from '../../../src/config/appConfig';
 import { parseRange, quoteTab } from '../../../src/data/a1';
@@ -21,7 +21,12 @@ import { planCells, planPlaces } from './ownCells';
 import { googleNames } from './shape';
 import { Fault } from './sheetFormula';
 import { KINDS } from './statements';
+import { pricesIn } from './googlePrices';
+import type { Prices } from './prices';
+import type { Calc } from './sheetCalc';
 import { calcOf, sheetTime } from './tabCalc';
+import type { Tab } from './tabs';
+import { inside, workbookIn } from './workbooks';
 import type { Workbook } from './xlsx';
 
 /** What the app reads, as it was in the last copies of the workbooks. */
@@ -70,6 +75,17 @@ export function workbooksOf({ from, sheet }: AppPart): AppWorkbook[] {
   return ['', ...others(config)].map((key) => ({ key, tabs: tabsOf(key), from: from[key] }));
 }
 
+/** Which of the other workbooks this is, by its tabs. Undefined when it is none of them. */
+export function workbookOf(part: AppPart | null, wb: Workbook): string | undefined {
+  if (!part || wb.names.includes(CONFIG_TAB)) return undefined;
+  const [best] = workbooksOf(part)
+    .filter((w) => w.key !== '')
+    .map((w) => ({ ...w, there: w.tabs.filter((t) => wb.names.includes(t)).length }))
+    .sort((a, b) => b.there / b.tabs.length - a.there / a.tabs.length);
+  // A tab that has another name now is reported as missing. With fewer than half of them it is some other workbook.
+  return best && best.there * 2 >= best.tabs.length ? best.key : undefined;
+}
+
 const sealed = (sheet: Omit<SheetCopy, 'signature'>): SheetCopy => ({ ...sheet, signature: fingerprint(JSON.stringify([sheet.configGrid, sheet.columns, sheet.datasets, sheet.missing])) });
 
 /** What is left out for the app's own list of what is missing. */
@@ -95,22 +111,17 @@ export async function readForApp(part: AppPart | null, wb: Workbook, of: CopyOf)
     const from = { ...Object.fromEntries(Object.entries(part?.from ?? {}).filter(([key]) => others(config).includes(key))), '': of };
     return { from, sheet: withMissing(config, { configGrid: configGrid!, headers: headers!, columns, found, missing, datasets: { ...datasets, ...Object.fromEntries(kept) }, signature: '' }, from) };
   }
-  if (!part) return null;
+  const key = workbookOf(part, wb);
+  if (!part || !key) return null;
   const config = parseConfig(part.sheet.configGrid);
-  const [best] = workbooksOf(part)
-    .filter((w) => w.key !== '')
-    .map((w) => ({ ...w, there: w.tabs.filter((t) => wb.names.includes(t)).length }))
-    .sort((a, b) => b.there / b.tabs.length - a.there / a.tabs.length);
-  // A tab that has another name now is reported as missing. With fewer than half of them it is some other workbook.
-  if (!best || best.there * 2 < best.tabs.length) return null;
-  const sets = config.datasets.filter((d) => d.workbook === best.key);
+  const sets = config.datasets.filter((d) => d.workbook === key);
   const grids = await source.batchGet(sets.map((d) => `${quoteTab(d.tab)}!${d.range}`), 'ROWS');
   const datasets = { ...part.sheet.datasets };
   sets.forEach((d, i) => {
     if (grids[i].length) datasets[d.key] = grids[i];
     else delete datasets[d.key];
   });
-  const from = { ...part.from, [best.key]: of };
+  const from = { ...part.from, [key]: of };
   return { from, sheet: withMissing(config, { ...part.sheet, datasets }, from) };
 }
 
@@ -232,19 +243,25 @@ function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
   return out;
 }
 
-/** What the app reads in the other tabs, worked out again with the figures that there are now. */
-function otherTabs(book: Book, config: AppConfig, now: number, only?: string[]): SheetCopy['datasets'] {
-  const calc = calcOf(book, now);
+/** What the app reads in the other tabs, and in the other workbooks, worked out again with the figures that there are now. */
+function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = null }: { only?: string[]; prices?: Prices | null } = {}): SheetCopy['datasets'] {
+  const calcs = new Map<string, { tabs: Tab[]; calc: Calc } | undefined>([['', { tabs: book.tabs, calc: calcOf(book, now) }]]);
+  const of = (key: string) => {
+    const its = inside(book, key);
+    if (its && !calcs.has(key)) calcs.set(key, { tabs: its.tabs, calc: calcOf(its, now, undefined, undefined, pricesIn(workbookIn(book, key)!, prices)) });
+    return calcs.get(key);
+  };
   // Rows that were put in here move what the app reads. That is in the tool's own copy of the settings straight away.
   const mine = parseConfig((book.tabs.find((t) => t.name === CONFIG_TAB)?.cells ?? []).map((line) => Array.from(line, (c) => String(c?.v ?? '')))).datasets;
   return Object.fromEntries(config.datasets.flatMap((d) => {
-    const tab = d.workbook === '' && (!only || only.includes(d.key)) && book.tabs.find((t) => t.name === d.tab);
-    if (!tab) return [];
-    const range = `${quoteTab(d.tab)}!${mine.find((m) => m.key === d.key && m.tab === d.tab)?.range ?? d.range}`;
+    const its = !only || only.includes(d.key) ? of(d.workbook) : undefined;
+    const tab = its?.tabs.find((t) => t.name === d.tab);
+    if (!its || !tab) return [];
+    const range = `${quoteTab(d.tab)}!${mine.find((m) => m.key === d.key && m.tab === d.tab && m.workbook === d.workbook)?.range ?? d.range}`;
     const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(range);
     const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
       if (!cell || c < c0 || c > c1) return '';
-      const v = cell.f === undefined ? cell.v : calc.value(tab.name, r + 1, c + 1);
+      const v = cell.f === undefined ? cell.v : its.calc.value(tab.name, r + 1, c + 1);
       return v === null || v instanceof Fault ? '' : asShown(v, tab.looks[cell.s ?? 0]?.format);
     })));
     const cells = sliceGrid(rows, range, 'ROWS');
@@ -269,7 +286,7 @@ export const thingsTabIn = (part: AppPart | null) => tabFor(part, 'assets');
 export function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
   const config = parseConfig(sheet.configGrid);
   const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
-  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), ['plan']) };
+  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), { only: ['plan'] }) };
   const ledger = buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() });
   const plan = planOf(ledger, now);
   return plan && { ledger, plan };
@@ -288,10 +305,10 @@ export function planToKeep(book: Book, part: AppPart, now: Date, on: string): Ke
 }
 
 /** What the app gets. */
-export function copyForApp(book: Book, { from, sheet }: AppPart, made: string): ToolCopy {
+export function copyForApp(book: Book, { from, sheet }: AppPart, made: string, prices: Prices | null = null): ToolCopy {
   const config = parseConfig(sheet.configGrid);
   const columns = trimmed({ ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) });
   const kept = book.resets.at(-1);
-  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(new Date(made))), ...(kept ? { [KEPT_PLAN]: writeKept(kept) } : {}) };
+  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(new Date(made)), { prices }), ...(kept ? { [KEPT_PLAN]: writeKept(kept) } : {}) };
   return { app: 'Finance Tool', version: 1, made, from, sheet: sealed({ ...sheet, columns, datasets }) };
 }

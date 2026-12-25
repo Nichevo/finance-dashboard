@@ -17,8 +17,8 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | --- | --- |
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
-| Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copy, and the app data below. The same number of days is kept. |
-| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, what you own and owe with its returns, and the other tabs of the sheet with their formulas. It is made again when you leave or close the tool after a change. |
+| Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copies, and the app data below. The same number of days is kept. |
+| Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, what you own and owe with its returns, and the other tabs of the sheet with their formulas. Another workbook has one of its own. They are made again when you leave or close the tool after a change. |
 | Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
 | App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
@@ -108,6 +108,9 @@ online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`
   `closes` (by the date on its own exchange) and `last` (`at` and `price`), and the symbols that are `unknown`.
 
 Without that program, everything works as before, and you type the values yourself.
+
+When the tool has the workbook with a line for each share (see "Another workbook" below), the window shows those in grey: how many
+there are is typed there, and Holdings goes by it.
 
 ## The other tabs
 
@@ -213,6 +216,21 @@ what the columns are called comes from `asset_columns`, and how long things of a
   as long as the totals and the app's range go past it. Before those run out it puts another row in, so that nothing is left out.
 - Rows further down with the same headings above them are what you mean to buy. **Bought it** moves one to the list, with what it cost in the end.
 
+## Another workbook
+
+The app can read more than one Google workbook: `AppConfig` has the links of the others, such as the one with your investments.
+Load a copy of one on the **Google** screen. From then on it has a button of its own in the menu, with all of its tabs. The button is
+called what the file is, up to the first dash: **Investments** for "Investments - 2026.xlsx".
+
+- Its tabs work like the other tabs: typing, formulas, copying, rows, undo, and what isn't in Google yet. Its formulas only look at
+  its own tabs.
+- `GOOGLEFINANCE("NZE:ABC")` and `GOOGLEFINANCE("CURRENCY:USDNZD")` get the price from MarketMonitor, once that has a newer one than
+  the last copy. Prices with a day or a period, and what Google imports from a website, stay as they were in the last copy.
+- Shares are typed once. When the workbook has a line for each of them, such as `=12.5*GOOGLEFINANCE("NZE:ABC")`, Holdings goes by
+  the number in there.
+- The app gets its figures from here, worked out with those prices.
+- It has a spreadsheet copy of its own, such as `Finance spreadsheet (Investments).xlsx`, and is in the master file and the backups.
+
 ## The graphs beside the tables
 
 A few graphs that the finance app has as well stand to the right of the tables. They go by the figures of this tool, so they
@@ -240,7 +258,7 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - What the app shows is in the sheet's `AppConfig` tab (see `docs/appconfig.md`), so the tool goes by that too. It reads it
   whenever a copy of the sheet is loaded. The other workbooks that the app reads are recognised by their tabs.
 - Bank rows, the planning table with its years and budgets, breakdowns, holdings and the other tabs of the sheet come from the
-  tool. What is in another workbook is as it was in the last copy of that.
+  tool, and so do the tabs of another workbook that the tool has a copy of.
 - The file is `FINLOCK1`, 4 bytes that tell which key, 12 random bytes, and the rest: JSON, gzipped, under AES-256-GCM.
   `src/data/locked.ts` and `src/data/toolCopy.ts`, in the app's own part of the repository, are what both of them use.
 
@@ -266,6 +284,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     (`sheetFunctions.ts`), working out cells that look at each other (`sheetCalc.ts`), the tabs themselves (`tabs.ts`) with the
     tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), and
     how the master file has them (`tabFile.ts`)
+  - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
+    prices for Google's own function (`googlePrices.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
   - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`)
@@ -297,6 +317,9 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - The same goes for the cells of the other tabs. What a formula there comes to is compared with every fresh copy.
 - A formula in another tab gives what Google gives, down to its habits: an empty cell is 0 in a sum, texts are the same
   whatever their capitals, and `-2^2` is 4.
+- Google's download ends an open range, such as `C2:C`, at the last row of the tab that the formula is in, which can be too soon. In
+  another workbook such a range goes on to the end again.
+- A price that nobody has found yet is `#N/A`, and so is every total with it, instead of a total that is too low.
 - In the spreadsheet copy, the other tabs look for the plan's figures where Google has them. A tab of its own has them there,
   taken from the copy's planning table, so a change in that comes through.
 - A plan that was kept never changes any more, whatever a fresh copy brings. Resetting twice on one day leaves the last one.

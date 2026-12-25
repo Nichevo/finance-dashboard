@@ -1,22 +1,33 @@
 //! The spreadsheet copies next to the master file, for when you want everything without the tool.
-use std::{fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path, time::SystemTime};
 
 use crate::files::{reason, swap_in};
 
-/// "Finance spreadsheet.xlsx", or the same with a number. Nothing else can be read or written as a copy.
-fn is_ours(name: &str) -> bool {
-    name.strip_prefix("Finance spreadsheet")
-        .and_then(|rest| rest.strip_suffix(".xlsx"))
-        .is_some_and(|number| {
-            number.is_empty()
-                || number
-                    .strip_prefix(' ')
-                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        })
+const NAME: &str = "Finance spreadsheet";
+
+/// A copy is called "Finance spreadsheet.xlsx", and one of another workbook "Finance spreadsheet (Investments).xlsx".
+/// Either can have a number behind it. This gives the name without that number, or nothing for any other file. Nothing
+/// else can be read or written as a copy.
+fn whole_name(name: &str) -> Option<String> {
+    let rest = name.strip_prefix(NAME)?.strip_suffix(".xlsx")?;
+    let (title, number) = match rest.strip_prefix(" (") {
+        Some(in_brackets) => {
+            let (title, number) = in_brackets.split_once(')')?;
+            let is_plain = |c: char| c.is_alphanumeric() || " _-".contains(c);
+            if title.trim().is_empty() || !title.chars().all(is_plain) {
+                return None;
+            }
+            (format!(" ({title})"), number)
+        }
+        None => (String::new(), rest),
+    };
+    let is_number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    (number.is_empty() || number.strip_prefix(' ').is_some_and(is_number))
+        .then(|| format!("{NAME}{title}.xlsx"))
 }
 
 fn check(name: &str) -> Result<(), String> {
-    if is_ours(name) {
+    if whole_name(name).is_some() {
         Ok(())
     } else {
         Err(format!("{name} isn’t the name of a spreadsheet copy."))
@@ -32,14 +43,21 @@ pub fn read(folder: &Path, name: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The one that was saved last.
-pub fn newest(folder: &Path) -> io::Result<Option<Vec<u8>>> {
-    fs::read_dir(folder)?
-        .flatten()
-        .filter(|e| e.file_name().to_str().is_some_and(is_ours))
-        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
-        .map(|e| fs::read(e.path()))
-        .transpose()
+/// The one of each workbook that was saved last, by its name without a number.
+pub fn newest(folder: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let mut last: BTreeMap<String, (Option<SystemTime>, fs::DirEntry)> = BTreeMap::new();
+    for file in fs::read_dir(folder)?.flatten() {
+        let Some(name) = file.file_name().to_str().and_then(whole_name) else {
+            continue;
+        };
+        let saved = file.metadata().and_then(|m| m.modified()).ok();
+        if last.get(&name).is_none_or(|(before, _)| *before < saved) {
+            last.insert(name, (saved, file));
+        }
+    }
+    last.into_iter()
+        .map(|(name, (_, file))| Ok((name, fs::read(file.path())?)))
+        .collect()
 }
 
 /// Doesn't wait long for another program that has the file open, because this also happens while the window closes.
@@ -67,10 +85,29 @@ mod tests {
 
     #[test]
     fn takes_no_other_names() {
-        for good in ["Finance spreadsheet.xlsx", "Finance spreadsheet 12.xlsx"] {
-            assert!(is_ours(good), "{good}");
+        for (good, whole) in [
+            ("Finance spreadsheet.xlsx", "Finance spreadsheet.xlsx"),
+            ("Finance spreadsheet 12.xlsx", "Finance spreadsheet.xlsx"),
+            (
+                "Finance spreadsheet (Māra - 2_b).xlsx",
+                "Finance spreadsheet (Māra - 2_b).xlsx",
+            ),
+            (
+                "Finance spreadsheet (Investments) 3.xlsx",
+                "Finance spreadsheet (Investments).xlsx",
+            ),
+        ] {
+            assert_eq!(whole_name(good).as_deref(), Some(whole));
         }
         for bad in [
+            "Finance spreadsheet ().xlsx",
+            "Finance spreadsheet ( ).xlsx",
+            "Finance spreadsheet (a.xlsx",
+            "Finance spreadsheet (a)b.xlsx",
+            "Finance spreadsheet (a) (b).xlsx",
+            "Finance spreadsheet (../a).xlsx",
+            "Finance spreadsheet (a:b).xlsx",
+            "Finance spreadsheet(a).xlsx",
             "Finance spreadsheet .xlsx",
             "Finance spreadsheet 2a.xlsx",
             "Finance spreadsheet/../x.xlsx",
@@ -78,7 +115,7 @@ mod tests {
             "Finance master.json",
             "",
         ] {
-            assert!(!is_ours(bad), "{bad}");
+            assert_eq!(whole_name(bad), None, "{bad}");
             assert!(write(Path::new("."), bad, b"").is_err());
             assert!(read(Path::new("."), bad).is_err());
         }

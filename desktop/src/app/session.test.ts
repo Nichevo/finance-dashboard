@@ -12,9 +12,11 @@ import { tick, typeTicks, typeChanges } from '../model/planTypes';
 import { addYear } from '../model/planYears';
 import { placeShares } from '../model/sharesTab';
 import { madeFrom } from '../model/spreadsheet';
-import { enterCells } from '../model/tabEdit';
+import { enterCells, placeOf, readTyped } from '../model/tabEdit';
 import { cellIn } from '../model/tabs';
+import { workbookIn } from '../model/workbooks';
 import { openWorkbook } from '../model/xlsx';
+import { LIST } from '../sample/investments';
 import { fakePrices } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { Session } from './session';
@@ -373,7 +375,7 @@ describe('the spreadsheet copy', () => {
     await s.finish();
     expect([...pc.spreadsheets.keys()]).toEqual([NAME]);
     expect(madeFrom(pc.spreadsheets.get(NAME)!)).toBe(pc.saved!.stamp);
-    expect(s.get().copy).toEqual({ name: NAME, at: expect.any(Number), why: null });
+    expect(s.get().copy).toEqual({ name: NAME, more: [], at: expect.any(Number), why: null });
     await s.finish();
     expect(write).toHaveBeenCalledTimes(1);
     pc.spreadsheets.clear();
@@ -406,7 +408,7 @@ describe('the spreadsheet copy', () => {
     const write = pc.writeSpreadsheet;
     pc.writeSpreadsheet = async () => Promise.reject(new Error('It is open in another program.'));
     await s.finish();
-    expect(s.get().copy).toEqual({ name: NAME, at: null, why: 'It is open in another program.' });
+    expect(s.get().copy).toEqual({ name: NAME, more: [], at: null, why: 'It is open in another program.' });
     // The master file is safe, so this isn't worth an alarm.
     expect(s.get()).toMatchObject({ save: { is: 'saved' }, toast: null });
     pc.writeSpreadsheet = write;
@@ -421,6 +423,74 @@ describe('the spreadsheet copy', () => {
     await s.finish();
     expect(s.get().save.is).toBe('elsewhere');
     expect(pc.spreadsheets.size).toBe(0);
+  });
+});
+
+describe('another workbook', () => {
+  const KEY = 'funds_workbook';
+  const list = (s: Session) => workbookIn(s.get().book, KEY)!.tabs.find((t) => t.name === LIST)!;
+  const units = (s: Session, name: string) => s.get().book.shares?.find((x) => x.name === name)?.units;
+  /** The finance sheet and the investments, on a day with prices. */
+  async function both() {
+    const clock = { now: new Date('2027-01-21T09:00:00+13:00') };
+    const pc = demoComputer();
+    pc.prices = async () => (pc.wanted.length ? fakePrices(pc.wanted, clock.now) : null);
+    const { s } = await begun(pc, () => clock.now);
+    const file = (await pc.downloads()).find((f) => f.name.startsWith('Investments'))!;
+    await s.loadSheet(file);
+    return { pc, s, file, clock };
+  }
+  const type = (s: Session, cell: string, text: string, label = 'typing') =>
+    s.inside(KEY).plan((b) => enterCells(b, LIST, [{ ...placeOf(cell), to: readTyped(text, undefined, true) }]), label);
+
+  it('comes in beside the finance sheet, with its shares, and can be undone', async () => {
+    const { pc, s, file } = await both();
+    expect(s.get()).toMatchObject({ busy: null, checks: { [KEY]: { file: file.name, tabs: { differences: [] } } } });
+    expect(s.get().book.google!.file).toBe('Sample finances.xlsx');
+    expect([units(s, 'Zedcorp'), units(s, 'US dollars')]).toEqual([22, 120]);
+    expect(pc.wanted).toEqual(['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ']);
+    s.undo();
+    expect([s.get().book.workbooks, s.get().book.shares]).toEqual([[], undefined]);
+  });
+
+  it('is saved with the rest, and has a spreadsheet copy of its own', async () => {
+    const { pc, s } = await both();
+    await s.finish();
+    expect([...pc.spreadsheets.keys()]).toEqual(['Finance spreadsheet.xlsx', 'Finance spreadsheet (Investments).xlsx']);
+    expect(s.get().copy).toMatchObject({ name: 'Finance spreadsheet.xlsx', more: ['Finance spreadsheet (Investments).xlsx'], why: null });
+    const write = vi.spyOn(pc, 'writeSpreadsheet');
+    const other = new Session(pc);
+    await other.start();
+    await other.finish();
+    expect(write).not.toHaveBeenCalled();
+    expect(list(other)).toEqual(list(s));
+  });
+
+  it('gives Holdings the number of shares that is typed there', async () => {
+    const { s } = await both();
+    const f = cellIn(list(s), 8, 3)!.f!;
+    type(s, 'C8', `=${f.replace(/^22\*/, '30*')}`);
+    expect(units(s, 'Zedcorp')).toBe(30);
+    s.undo();
+    expect(units(s, 'Zedcorp')).toBe(22);
+  });
+
+  it('asks for the price of something new', async () => {
+    const { pc, s } = await both();
+    type(s, 'C11', '=10*GOOGLEFINANCE("NYSE:ZZNW")');
+    await vi.waitFor(() => expect(pc.wanted).toContain('ZZNW'));
+    const want = vi.spyOn(pc, 'wantPrices');
+    type(s, 'C2', '8100');
+    expect(want).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed here when a fresh copy comes, also through the shares window', async () => {
+    const { pc, s, file } = await both();
+    type(s, 'C2', '8100');
+    pc.chooseFile = async () => ({ ...file, modified: file.modified + 1000 });
+    expect(await s.sharesFrom()).toMatchObject({ isKept: true });
+    expect(cellIn(list(s), 2, 3)!.v).toBe(8100);
+    expect(s.get().book.workbooks).toHaveLength(1);
   });
 });
 
@@ -534,15 +604,15 @@ describe('the copy for the app', () => {
     const { key } = s.get().settings!.app!;
     expect((await inApp(pc, key)).data.datasets.funds).toBeUndefined();
     await s.loadForApp();
-    expect(files(s)).toEqual(['Sample finances.xlsx', 'Sample funds.xlsx']);
+    expect(files(s)).toEqual(['Sample finances.xlsx', 'Investments - sample.xlsx']);
     expect((await inApp(pc, key)).data.datasets.funds.length).toBeGreaterThan(20);
     // Another session has them too, also after a fresh copy of the sheet.
     const other = new Session(pc);
     await other.start();
-    expect(files(other)).toEqual(['Sample finances.xlsx', 'Sample funds.xlsx']);
+    expect(files(other)).toEqual(['Sample finances.xlsx', 'Investments - sample.xlsx']);
     await other.loadSheet((await pc.downloads())[0]);
-    expect(files(other)).toEqual(['Sample finances.xlsx', 'Sample funds.xlsx']);
-    pc.chooseFile = async () => (await pc.downloads())[1];
+    expect(files(other)).toEqual(['Sample finances.xlsx', 'Investments - sample.xlsx']);
+    pc.chooseFile = async () => (await pc.downloads()).find((f) => f.name === 'Sample investments.xlsx')!;
     await other.loadForApp();
     expect(other.get().toast).toMatchObject({ bad: true, text: 'The app reads nothing in Sample investments.xlsx.' });
   });

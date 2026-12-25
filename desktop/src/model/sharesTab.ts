@@ -4,6 +4,9 @@
  */
 import type { Book } from './book';
 import { holdingCalled, readSymbol, type Share } from './shares';
+import type { Calc, Input } from './sheetCalc';
+import { Fault } from './sheetFormula';
+import { sizeOf, type Tab } from './tabs';
 import { squash } from './text';
 import type { Grid, Workbook } from './xlsx';
 
@@ -49,7 +52,12 @@ function shortName(name: string): string {
   return short.length > 1 ? short : squash(name);
 }
 
-function inGrid(grid: Grid): FoundShare[] {
+/** What a share is found by. */
+interface Lines extends Pick<Grid, 'lastCol' | 'number' | 'value' | 'text'> {
+  cells(): Iterable<[row: number, col: number, cell: Input]>;
+}
+
+function inGrid(grid: Lines): FoundShare[] {
   const found = new Map<number, { units: number; symbol: string }>();
   const rows = new Set<number>();
   for (const [row, , cell] of grid.cells()) {
@@ -80,6 +88,24 @@ function inGrid(grid: Grid): FoundShare[] {
 /** The shares in the tab that has the most of them. */
 export const findShares = (workbook: Workbook): FoundShare[] =>
   workbook.names.map((name) => inGrid(workbook.sheet(name)!)).reduce((most, some) => (some.length > most.length ? some : most), []);
+
+/** The same in the tabs that the tool has, with what their formulas come to. */
+export function sharesInTabs(tabs: Tab[], calc: Calc): FoundShare[] {
+  const all = tabs.filter((t) => t.cells.some((line) => line.some((c) => c?.f && fromFormula(c.f)))).map((tab) => {
+    const value = (row: number, col: number) => {
+      const v = calc.value(tab.name, row, col);
+      return v === null || v instanceof Fault ? undefined : v;
+    };
+    return inGrid({
+      cells: () => tab.cells.flatMap((line, r) => line.flatMap((c, i): [number, number, Input][] => (c ? [[r + 1, i + 1, c]] : []))),
+      lastCol: sizeOf(tab.cells).cols,
+      value,
+      number: (row, col) => (typeof value(row, col) === 'number' ? (value(row, col) as number) : null),
+      text: (row, col) => String(value(row, col) ?? ''),
+    });
+  });
+  return all.reduce((most, some) => (some.length > most.length ? some : most), []);
+}
 
 /** The same shares in the holdings that the sheet means. `lost` has what the others are in. */
 export function placeShares(book: Pick<Book, 'holdings'>, found: FoundShare[]): { shares: Share[]; lost: string[] } {

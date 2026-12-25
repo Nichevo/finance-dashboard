@@ -1,5 +1,5 @@
-//! A spare backup in another place, such as a NAS: the master file as it was at the end of each day, and the newest
-//! spreadsheet copy, and what the app reads.
+//! A spare backup in another place, such as a NAS: the master file as it was at the end of each day, the newest
+//! spreadsheet copy of each workbook, and what the app reads.
 use std::{fs, path::Path, time::SystemTime};
 
 use chrono::{DateTime, Local, NaiveDate};
@@ -10,8 +10,6 @@ use crate::{
     files::{reason, swap_in},
     for_app, master,
 };
-
-const SPREADSHEET: &str = "Finance spreadsheet.xlsx";
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Kept {
@@ -62,10 +60,10 @@ pub fn keep(folder: &Path, spare: &Path) -> Result<Kept, String> {
     let day = day(changed);
     copy(spare, &master::daily(day), &bytes)?;
     master::prune(spare);
-    if let Some(sheet) = copies::newest(folder)
+    for (name, sheet) in copies::newest(folder)
         .map_err(|e| format!("The spreadsheet copy couldn’t be read: {}", reason(&e)))?
     {
-        copy(spare, SPREADSHEET, &sheet)?;
+        copy(spare, &name, &sheet)?;
     }
     if let Some(part) = for_app::read_part(folder)? {
         copy(spare, for_app::PART, part.as_bytes())?;
@@ -154,6 +152,8 @@ mod tests {
             ("Finance spreadsheet.xlsx", 60),
             ("Finance spreadsheet 2.xlsx", 5),
             ("Finance spreadsheet mine.xlsx", 0),
+            ("Finance spreadsheet (Shares).xlsx", 20),
+            ("Finance spreadsheet (Shares) 2.xlsx", 90),
         ] {
             fs::write(money.join(name), name).unwrap();
             fs::File::options()
@@ -164,10 +164,19 @@ mod tests {
         }
         for_app::write_part(money, "{\"from\": {}}").unwrap();
         keep(money, spare).unwrap();
+        let kept = |name: &str| fs::read_to_string(spare.join(name)).unwrap();
         assert_eq!(
-            fs::read_to_string(spare.join(SPREADSHEET)).unwrap(),
+            kept("Finance spreadsheet.xlsx"),
             "Finance spreadsheet 2.xlsx"
         );
+        assert_eq!(
+            kept("Finance spreadsheet (Shares).xlsx"),
+            "Finance spreadsheet (Shares).xlsx"
+        );
+        let copies = names(spare)
+            .into_iter()
+            .filter(|n| n.contains("spreadsheet"));
+        assert_eq!(copies.count(), 2);
         assert_eq!(for_app::read_part(spare), Ok(Some("{\"from\": {}}".into())));
     }
 

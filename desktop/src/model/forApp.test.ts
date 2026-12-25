@@ -4,7 +4,8 @@ import { lock, newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
 import { onTrack } from '../../../src/model/onTrack';
 import { planOf } from '../../../src/model/planOf';
-import { appSheet, fieldOf, fundsCopy } from '../sample/app';
+import { appSheet, fieldOf } from '../sample/app';
+import { investmentsCopy } from '../sample/investments';
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
 import { emptyBook, makeTxn, type Book } from './book';
@@ -33,7 +34,7 @@ const ledgerOf = (b: Book, p: AppPart) => buildLedger(sheetDataOf(readToolCopy(J
 beforeAll(async () => {
   const wb = open(appSheet(fakeRows()).bytes);
   book = mergeGoogle(emptyBook(), readGoogleCopy(wb, TODAY), 'copy.xlsx', TODAY).book;
-  part = (await readForApp((await readForApp(null, wb, of('copy.xlsx')))!, open(fundsCopy().bytes), of('funds.xlsx')))!;
+  part = (await readForApp((await readForApp(null, wb, of('copy.xlsx')))!, open(investmentsCopy().bytes), of('funds.xlsx')))!;
   sheet = buildLedger(sheetDataOf({ app: 'Finance Tool', version: 1, made: LOADED, from: {}, sheet: part.sheet }));
   tool = ledgerOf(book, part);
 });
@@ -57,7 +58,7 @@ describe('what the app reads', () => {
 
   it('knows its workbooks by their tabs, and keeps what the others had', async () => {
     expect(workbooksOf(part).map((w) => [w.key, w.from?.file])).toEqual([['', 'copy.xlsx'], ['funds_workbook', 'funds.xlsx']]);
-    const newer = (await readForApp(part, open(fundsCopy(111).bytes), of('newer.xlsx')))!;
+    const newer = (await readForApp(part, open(investmentsCopy(111).bytes), of('newer.xlsx')))!;
     expect(newer.sheet.datasets.funds.at(-1)![2]).toBe('111.00');
     expect(newer.sheet.datasets.later).toEqual(part.sheet.datasets.later);
     expect(newer.sheet.signature).not.toBe(part.sheet.signature);
@@ -68,7 +69,7 @@ describe('what the app reads', () => {
 
   it('is nothing for another spreadsheet, or without the settings', async () => {
     expect(await readForApp(part, open(sharesCopy().bytes), of('shares.xlsx'))).toBeNull();
-    expect(await readForApp(null, open(fundsCopy().bytes), of('funds.xlsx'))).toBeNull();
+    expect(await readForApp(null, open(investmentsCopy().bytes), of('funds.xlsx'))).toBeNull();
   });
 });
 
