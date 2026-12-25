@@ -215,6 +215,8 @@ function readSheet(xml: string, strings: string[], looks: Look[]): Grid {
 
 export interface Workbook {
   names: string[];
+  /** The names of the sheets that are hidden. */
+  hidden: Set<string>;
   /** Read on first use, then kept. */
   sheet(name: string): Grid | null;
 }
@@ -236,16 +238,19 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
     if (id && to) target.set(id, to.startsWith('/') ? to.slice(1) : `xl/${to}`);
   }
   const sheets = new Map<string, string>();
+  const hidden = new Set<string>();
   for (const m of strFromU8(book).matchAll(/<sheet\s([^>]*?)\/?>/g)) {
     const name = attr(m[1], 'name');
     const path = target.get(attr(m[1], 'r:id') ?? '');
     if (name && path) sheets.set(name, path);
+    if (name && /hidden/i.test(attr(m[1], 'state') ?? '')) hidden.add(name);
   }
   let strings: string[] | undefined;
   const looks = files['xl/styles.xml'] ? readLooks(strFromU8(files['xl/styles.xml'])) : [];
   const done = new Map<string, Grid>();
   return {
     names: [...sheets.keys()],
+    hidden,
     sheet(name) {
       const had = done.get(name);
       if (had) return had;

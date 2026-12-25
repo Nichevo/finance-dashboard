@@ -6,10 +6,12 @@ import { planIn } from '../model/graphs';
 import { awayIn, putAway, usedBy } from '../model/resets';
 import type { Book } from '../model/book';
 import { calcOf } from '../model/tabCalc';
-import { copyArea, fillArea, pasteArea, type TabArea, type TabClip } from '../model/tabClip';
-import { enterCells, formatOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
+import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea, type TabClip } from '../model/tabClip';
+import { enterCells, formatOf, kindOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
+import { newRows, type RowStep } from '../model/rowSteps';
 import type { Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
+import { insertRows, removeRows, wordsIn } from '../model/tabRows';
 import { cellIn, sizeOf, unknownIn, USUAL_WIDTH, valueOf, type Tab } from '../model/tabs';
 import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
@@ -18,6 +20,7 @@ import { list, plural } from './format';
 import { AgeGraph, Beside, useGraphs } from './Graphs';
 import { blockOf, type Cell, type Selection } from './Grid';
 import { ResetDialog } from './ResetDialog';
+import { RowMenu, type RowMenuHandle } from './RowMenu';
 import type { Session, State } from './session';
 import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
 import { SizeButtons, Ticks } from './TableTools';
@@ -84,7 +87,7 @@ export function Tabs({ state, session, toGoogle }: Props) {
   const nameOf = (t: Tab) => (
     <button key={t.name} className={away.has(t.name) ? 'away' : undefined} aria-current={t === tab ? 'page' : undefined} onClick={() => setView({ tab: t.name })}>
       {t.name}
-      {t.changed && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
+      {(t.changed || t.steps) && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
     </button>
   );
   const isMain = tab.name === main;
@@ -158,7 +161,9 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<TabClip>(null);
+  const menu = useRef<RowMenuHandle>(null);
   const { rows, columns } = useMemo(() => shownIn(tab, size), [tab, size]);
+  const isNew = useMemo(() => newRows(tab.steps), [tab.steps]);
   const [selection, setSelection] = useSelection(tab.name, { row: rows.length - 1, col: columns.length - 1 });
   useLayoutEffect(() => {
     grid.current!.focus();
@@ -225,9 +230,9 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
     const b = blockOf(s);
     return { rows: rows.slice(b.top, b.bottom + 1), cols: columns.slice(b.left, b.right + 1).map((c) => c.col) };
   };
-  const put = (entries: TabEntry[], did: Did) => {
+  const put = (entries: TabEntry[], did: Did, how = (b: Book) => enterCells(b, tab.name, entries)) => {
     const what = entries.length === 1 ? cellName(entries[0].row, entries[0].col) : plural(entries.length, 'cell');
-    session.plan((b) => enterCells(b, tab.name, entries), `${did} ${what} in ${tab.name}`, entries.length > 1 ? `${DONE[did]} ${what}.` : undefined);
+    session.plan(how, `${did} ${what} in ${tab.name}`, entries.length > 1 ? `${DONE[did]} ${what}.` : undefined);
   };
   const entry = (c: Cell) => {
     const { row, col } = placeAt(c);
@@ -257,10 +262,11 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
   const onPaste = (s: Selection, text: string) => {
     const b = blockOf(s);
     const from: TabArea = { rows: rows.slice(b.top), cols: columns.slice(b.left).map((c) => c.col) };
-    const { entries, bad } = pasteArea(tab, from, { rows: b.bottom - b.top + 1, cols: b.right - b.left + 1 }, text, copied.current);
+    const pasted = pasteArea(tab, from, { rows: b.bottom - b.top + 1, cols: b.right - b.left + 1 }, text, copied.current);
     // What was cut out has moved now. Pasting it again makes a copy of it.
     if (copied.current?.isCut) copied.current = { ...copied.current, isCut: false };
-    put(entries, 'pasting');
+    const { entries, bad } = pasted;
+    put(entries, 'pasting', (b) => pasteInto(b, tab.name, pasted));
     if (bad) session.tell(`${plural(bad, 'cell')} had a formula that the tool can’t read, so ${bad === 1 ? 'it' : 'they'} stayed as before.`, { bad: true });
   };
   const onClear = (s: Selection) => {
@@ -270,6 +276,36 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
       return c?.f !== undefined || c?.v !== undefined ? [{ row, col, to: null }] : [];
     }));
     if (entries.length) put(entries, 'clearing');
+  };
+
+  // ---- putting rows in and taking them out ----
+  const chosen = blockOf(selection);
+  /** Null when all of them are selected, such as with a click on the letter of a column. */
+  const picks = chosen.top === 0 && chosen.bottom === rows.length - 1 ? null : { first: rows[chosen.top], last: rows[chosen.bottom] };
+  /** Does it, and selects these rows after it, by what is shown. */
+  const step = (how: (b: Book) => Book, s: RowStep, label: string, says: string | undefined, top: number, bottom: number) => {
+    let now: Book | undefined;
+    session.plan((b) => (now = how(b)), `${label} ${tab.name}`, says);
+    const next = now?.tabs.find((t) => t.name === tab.name);
+    if (!next || next === tab) return session.tell('There is nothing from here on, so you can type here straight away.');
+    copied.current = copied.current && clipAfter(copied.current, next, s);
+    setSelection({ at: { row: top, col: chosen.left }, to: { row: bottom, col: chosen.right } });
+    grid.current?.focus();
+  };
+  const onInsert = (isBelow: boolean) => {
+    if (!picks) return;
+    const [at, n, like] = [isBelow ? picks.last + 1 : picks.first, picks.last - picks.first + 1, isBelow ? picks.last : picks.first];
+    const top = isBelow ? chosen.bottom + 1 : chosen.top;
+    step((b) => insertRows(b, tab.name, at, n, like), { at, n }, `putting ${n === 1 ? 'a row' : plural(n, 'row')} into`, undefined, top, top + n - 1);
+  };
+  const onRemove = () => {
+    if (!picks) return;
+    const [at, n] = [picks.first, picks.last - picks.first + 1];
+    const { book: next, lost } = removeRows(session.get().book, tab.name, at, n);
+    const what = n === 1 ? `row ${at}` : `rows ${at} to ${picks.last}`;
+    const had = n === 1 && wordsIn(tab, at) ? ` (${wordsIn(tab, at)})` : '';
+    const about = lost.length ? ` ${plural(lost.length, 'formula')} looked at ${n === 1 ? 'it' : 'them'} and can’t be worked out now: ${list(lost.length > 4 ? [...lost.slice(0, 3), `${lost.length - 3} more`] : lost)}.` : '';
+    step(() => next, { at, n, isOut: true }, `removing ${what} from`, `Removed ${what}${had}.${about}`, chosen.top, chosen.top);
   };
 
   // ---- the line above the table ----
@@ -293,7 +329,9 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
     : v instanceof Fault ? (FAULTS[v.name] ?? 'It can’t be worked out.')
     : has?.f !== undefined ? 'Worked out by this formula'
     : v === null ? 'Empty' : 'Typed in';
-  const more = picked.length > 1 ? sumText(picked.map((p) => p.n), (n) => asShown(Number(n.toPrecision(12)), picked[0].format))
+  const kinds = new Set(picked.map((p) => kindOf(p.format)));
+  const more = picked.length > 1 && (kinds.size > 1 || kinds.has('date')) ? `${picked.length} cells with a number or a date`
+    : picked.length > 1 ? sumText(picked.map((p) => p.n), (n) => asShown(Number(n.toPrecision(12)), picked[0].format))
     : was !== undefined ? `Google still has ${was ? typedText(was, lookOf(row, col)) : 'nothing'} here.` : undefined;
   return (
     <>
@@ -308,7 +346,9 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
         figure={v === null ? undefined : asShown(valueOf(v), format)}
         says={says}
         more={more}
-      />
+      >
+        {() => <RowMenu ref={menu} rows={picks} about={picks ? wordsIn(tab, picks.first) : ''} onInsert={onInsert} onRemove={onRemove} />}
+      </Bar>
       <Beside graphs={graphs({ row, col })}>
         <TabGrid
           ref={grid}
@@ -316,6 +356,7 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
           size={size}
           rows={rows}
           columns={columns}
+          isNew={isNew}
           frozen={{ row: rows.filter((r) => r <= tab.frozen.rows).length, col: columns.filter((c) => c.col <= tab.frozen.cols).length }}
           cell={cell}
           selection={selection}
@@ -331,10 +372,12 @@ function OneTab({ tab, tabs, calc, session, size, onSize, graphs, about }: TabPr
           }}
           onPaste={onPaste}
           onFill={(from, to) => put(fillArea(tab, areaOf(from), areaOf(to)), 'filling')}
+          onRows={(isOut) => (isOut ? onRemove() : onInsert(false))}
+          onMenu={(x, y) => menu.current?.openAt(x, y)}
         />
       </Beside>
       <footer className="key small muted">
-        {tab.changed && (
+        {(tab.changed || tab.steps) && (
           <>
             <span className="swatch changed" /> not in Google yet
           </>

@@ -1,7 +1,9 @@
 /** The other tabs on the Google screen: what was changed in them here, and what a fresh copy turned up. */
+import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { asShown } from '../model/asShown';
 import type { TabComparison } from '../model/tabCalc';
-import type { TabClash, TabPaste } from '../model/tabEdit';
+import { spans, type TabClash, type TabPaste } from '../model/tabEdit';
+import type { RowStep } from '../model/rowSteps';
 import type { One } from '../model/sheetFormula';
 import { valueOf, type Typed } from '../model/tabs';
 import { list, plural } from './format';
@@ -10,18 +12,55 @@ import { NotThereYet, PasteTable, UntilThere } from './Paste';
 import type { Session } from './session';
 
 export function TabChanges({ paste, session }: { paste: TabPaste; session: Session }) {
+  const rows = paste.rows.flatMap((r) => r.steps).reduce((n, s) => n + s.n, 0);
   const cells = paste.blocks.reduce((n, b) => n + b.cells, 0) + paste.empty.reduce((n, e) => n + e.cells.length, 0);
   return (
     <section className="card plan-changes">
-      <NotThereYet cells={cells} screen="Other tabs" />
-      <PasteTable blocks={paste.blocks.map(({ tab, from, to, text, cells: n }) => ({ tab, cell: from, text, cells: n, what: `${tab}, ${from === to ? from : `${from} to ${to}`}` }))} session={session} />
+      <NotThereYet cells={cells} rows={rows} screen="Other tabs" />
+      {paste.rows.map(({ tab, steps }) => (
+        <div key={tab} className="row-steps">
+          <p>
+            In <strong>{tab}</strong>, {steps.length > 1 ? 'do this first, in this order' : 'do this first'}:
+          </p>
+          <ol>
+            {steps.map((s, i) => (
+              <li key={i}>
+                <Step step={s} />
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      <PasteTable blocks={paste.blocks.map(({ tab, from, to, text, cells: n }) => ({ tab, cell: from, text, cells: n, what: `${tab}, ${from === to ? from : `${from} to ${to}`}${tab === CONFIG_TAB && paste.rows.length ? ', with the rows that the app reads' : ''}` }))} session={session} />
       {paste.empty.map((e) => (
         <p key={e.tab}>
-          You emptied {e.cells.length === 1 ? 'a cell' : plural(e.cells.length, 'cell')} of <strong>{e.tab}</strong> here, so empty {e.cells.length === 1 ? 'it' : 'them'} there as well: {list(e.cells)}.
+          You emptied {e.cells.length === 1 ? 'a cell' : plural(e.cells.length, 'cell')} of <strong>{e.tab}</strong> here, so empty {e.cells.length === 1 ? 'it' : 'them'} there as well: {list(spans(e.cells))}.
         </p>
       ))}
       <UntilThere />
     </section>
+  );
+}
+
+/** What to do in Google for it, in the words of its own menu. */
+function Step({ step: { at, n, isOut, had } }: { step: RowStep }) {
+  const last = at + n - 1;
+  const about = had && ` (${n > 1 ? 'from ' : ''}${had})`;
+  return (
+    <>
+      {n > 1 ? (
+        <>
+          Select rows <strong>{at}</strong> to <strong>{last}</strong>
+          {about}, right-click one of their numbers
+        </>
+      ) : (
+        <>
+          Right-click the number of row <strong>{at}</strong>
+          {about}
+        </>
+      )}{' '}
+      and choose <strong>{isOut ? (n > 1 ? `Delete rows ${at} - ${last}` : 'Delete row') : `Insert ${plural(n, 'row')} above`}</strong>.
+    </>
   );
 }
 

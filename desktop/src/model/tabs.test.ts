@@ -11,7 +11,7 @@ import { mergeGoogle } from './googleSync';
 import { enter } from './planEdit';
 import { Fault } from './sheetFormula';
 import { calcOf, compareTabs } from './tabCalc';
-import { enterCells, formatOf, keepTabs, placeOf, readTyped, tabsForGoogle, typedText } from './tabEdit';
+import { enterCells, formatOf, keepTabs, kindOf, placeOf, readTyped, spans, tabsForGoogle, typedText } from './tabEdit';
 import { cellIn, type Tab } from './tabs';
 import { openWorkbook } from './xlsx';
 
@@ -35,7 +35,7 @@ const type = (b: Book, tab: string, cells: Record<string, string>) =>
 
 describe('the other tabs of the workbook', () => {
   it('has all of them but the planning and the bank tab, in their order', () => {
-    expect(book.tabs.map((t) => t.name)).toEqual(['Notes', 'AppConfig', 'Later', 'Stop early', 'Loan faster', 'Rates now']);
+    expect(book.tabs.map((t) => t.name)).toEqual(['Notes', 'AppConfig', 'Later', 'Stop early', 'Loan faster', 'Rates now', 'Things at home']);
     expect(book.behind.map((t) => t.name)).toEqual(['Plan', 'Bank']);
   });
 
@@ -112,11 +112,31 @@ describe('typing into them', () => {
     expect(readTyped('true')).toEqual({ v: true });
     expect(readTyped("'5")).toEqual({ v: '5' });
     expect(readTyped('  ')).toEqual({});
-    expect(readTyped('=b4*2')).toEqual({ f: 'b4*2' });
+    // In capitals, as Google writes it, or else it wouldn’t move along when it is copied.
+    expect(readTyped(`=sum(b4:c$10)*b4+'Stop b4'!k7-count(c:c)&"b4"`)).toEqual({ f: `SUM(B4:C$10)*B4+'Stop b4'!K7-COUNT(C:C)&"b4"` });
     // What is still open at the end is closed, as Google does it.
     expect(readTyped('=SUM(B4;ROUND(C4,1')).toEqual({ f: 'SUM(B4;ROUND(C4,1))' });
     expect(() => readTyped('=(SUM(B4)*2,')).toThrow('A bracket isn’t closed.');
     expect(() => readTyped('=GOOGLEFINANCE("X")')).toThrow('The tool can’t work out GOOGLEFINANCE.');
+  });
+
+  it('writes a formula in capitals, but not its words or the names of tabs', () => {
+    const f = (text: string) => readTyped(text).f;
+    expect(f('=sum(b4:b9)*$c$2')).toBe('SUM(B4:B9)*$C$2');
+    expect(f('=sumif(a:a,"kitchen b4",d:d)')).toBe('SUMIF(A:A,"kitchen b4",D:D)');
+    expect(f("='Stop early'!b4+Rates!c5")).toBe("'Stop early'!B4+Rates!C5");
+    expect(f('=if(a1>0,round(a1/2,1),"")')).toBe('IF(A1>0,ROUND(A1/2,1),"")');
+  });
+
+  it('knows which numbers can be added up', () => {
+    expect([undefined, '"$"#,##0', '0.0%', 'd mmm yyyy', '"days" 0'].map(kindOf)).toEqual(['number', 'number', 'percent', 'date', 'number']);
+  });
+
+  it('says cells beside or under each other as one', () => {
+    expect(spans(['B5', 'A5', 'C5'])).toEqual(['A5 to C5']);
+    expect(spans(['A5', 'B5', 'A6', 'B6', 'D6', 'A7'])).toEqual(['A5 to B6', 'D6', 'A7']);
+    expect(spans(['Z9', 'AA9', 'A10'])).toEqual(['Z9 to AA9', 'A10']);
+    expect(spans([])).toEqual([]);
   });
 
   it('shows a cell the way that it would be typed', () => {
@@ -153,6 +173,7 @@ describe('typing into them', () => {
   it('gives blocks of changed cells to paste, and those to empty', () => {
     const changed = type(book, 'Stop early', { B3: '46', B4: '4.5%', B5: '=40000*1.1', C4: 'less', D20: '1', A1: '' });
     expect(tabsForGoogle(changed)).toEqual({
+      rows: [],
       blocks: [
         { tab: 'Stop early', from: 'B3', to: 'B5', cells: 3, text: '46\n4.5%\n=40000*1.1' },
         { tab: 'Stop early', from: 'C4', to: 'C4', cells: 1, text: 'less' },

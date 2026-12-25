@@ -1840,6 +1840,12 @@ select {
   gap: 8px;
 }
 
+/* ---- rows to put into the sheet before anything is pasted there ---- */
+.row-steps ol {
+  padding-left: 22px;
+  list-style: decimal;
+}
+
 /* ---- resetting the plan by age ---- */
 .reset-plan {
   overflow-y: auto;
@@ -2127,7 +2133,8 @@ dialog::backdrop {
   box-shadow: inset 0 0 0 1px var(--accent);
   background: rgb(15 110 140 / 6%);
 }
-.tab-cell.changed::after {
+.tab-cell.changed::after,
+.tab-number.new::after {
   content: '';
   position: absolute;
   top: 0;

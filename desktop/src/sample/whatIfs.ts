@@ -1,4 +1,4 @@
-/** Made-up tabs of the kind that look at the plan and ask "what if": stopping work early, a loan, and a few rates. */
+/** Made-up tabs of the kind that look at the plan and ask "what if": stopping work early, a loan, and a few rates. And a list of things. */
 import { monthRange, toSerial } from '../model/dates';
 import type { OutTab } from '../model/makeXlsx';
 import { makeTab } from './files';
@@ -98,4 +98,52 @@ const rates = (): OutTab =>
     put(2, 2, 59, 'B1*100', '0.00');
   });
 
-export const whatIfs = (plan: FakePlanned): OutTab[] => [stopWorking(plan), loan(plan), rates()];
+/** What there is at home, room by room, so new things go in between the others. */
+const THINGS: [room: string, item: string, bought: string, paid: number, lasts: number][] = [
+  ['Kitchen', 'Fridge', '2019-03-09', 1899, 14],
+  ['Kitchen', 'Dishwasher', '2021-07-17', 1249, 10],
+  ['Kitchen', 'Kettle', '2024-05-02', 89, 5],
+  ['Laundry', 'Washing machine', '2018-11-24', 1099, 12],
+  ['Laundry', 'Dryer', '2022-06-11', 1350, 12],
+  ['Lounge', 'Sofa', '2017-02-18', 2400, 15],
+  ['Lounge', 'Television', '2023-11-25', 1595, 9],
+  ['Lounge', 'Heat pump', '2020-04-30', 2650, 15],
+  ['Garage', 'Lawn mower', '2016-10-08', 549, 12],
+  ['Garage', 'Drill', '2022-12-26', 219, 10],
+];
+export const THINGS_AT_HOME = 'Things at home';
+/** The first row and the last one of the list. */
+export const THINGS_IN = [4, THINGS.length + 3] as const;
+
+function things(): OutTab {
+  const today = toSerial('2026-12-01');
+  const money = '"$"#,##0';
+  const [first, last] = THINGS_IN;
+  const tab = makeTab(THINGS_AT_HOME, (put) => {
+    put(1, 1, 'What wears out, and what that costs a year');
+    put(1, 6, today, undefined, 'd mmm yyyy');
+    put(1, 7, THINGS.reduce((n, [, , , paid, lasts]) => n + paid / lasts, 0), `SUM(G${first}:G${last})`, money);
+    ['Room', 'Item', 'Bought', 'Paid', 'Lasts', 'Years', 'A year'].forEach((name, i) => put(3, i + 1, name));
+    THINGS.forEach(([room, item, bought, paid, lasts], n) => {
+      const row = first + n;
+      put(row, 1, room);
+      put(row, 2, item);
+      put(row, 3, toSerial(bought), undefined, 'd/mm/yyyy');
+      put(row, 4, paid, undefined, money);
+      put(row, 5, lasts);
+      put(row, 6, (today - toSerial(bought)) / 365.25, `($F$1-C${row})/365.25`, '0.0');
+      put(row, 7, paid / lasts, `D${row}/E${row}`, money);
+    });
+    put(last + 3, 1, 'By room');
+    [...new Set(THINGS.map(([room]) => room))].forEach((room, n) => {
+      const row = last + 4 + n;
+      put(row, 1, room);
+      put(row, 4, THINGS.filter((t) => t[0] === room).reduce((sum, t) => sum + t[3], 0), `SUMIF($A$${first}:$A$${last},A${row},$D$${first}:$D$${last})`, money);
+    });
+  });
+  tab.rows[0]![0] = { ...tab.rows[0]![0], look: 'head' };
+  tab.rows[2] = tab.rows[2]!.map((c) => ({ ...c, look: 'band', fill: HEAD }));
+  return { ...tab, widths: [14, 20, 13, 11, 9, 13, 11], freeze: { rows: 3, columns: 2 } };
+}
+
+export const whatIfs = (plan: FakePlanned): OutTab[] => [stopWorking(plan), loan(plan), rates(), things()];

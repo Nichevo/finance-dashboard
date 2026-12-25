@@ -23,7 +23,7 @@ const made = (b: Book, taken: string[] = []) => tabsCopy(b, 46357.4, figuresOf(b
 
 describe('the other tabs in the spreadsheet copy', () => {
   it('are all there, behind the tool’s own', () => {
-    expect(wb.names.slice(wb.names.indexOf('Bank rows'))).toEqual(['Bank rows', 'Notes', 'AppConfig', 'Later', 'Stop early', 'Loan faster', 'Rates now', 'Plan in Google', 'About this copy']);
+    expect(wb.names.slice(wb.names.indexOf('Bank rows'))).toEqual(['Bank rows', 'Notes', 'AppConfig', 'Later', 'Stop early', 'Loan faster', 'Rates now', 'Things at home', 'Plan in Google', 'About this copy']);
   });
 
   it('look the way that they do in the sheet', () => {

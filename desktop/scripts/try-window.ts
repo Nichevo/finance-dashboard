@@ -304,15 +304,34 @@ try {
   await tabNames.getByRole('button', { name: 'Stop early' }).click();
   if ((await inTab(6, 2).textContent()) !== owed) throw new Error('A tab that is put away changes what looks at it.');
 
+  // A row more in a list, by the menu of the right mouse button, and one less, by the keys.
+  await tabNames.getByRole('button', { name: 'Things at home' }).click();
+  const things = () => bookInFile().tabs.find((t) => t.name === 'Things at home')!;
+  const [ninth, below] = [things().cells[8][1]!.v, things().cells[9][1]!.v];
+  await page.getByRole('rowheader').and(page.locator('[data-row="6"]')).click({ button: 'right' });
+  await page.getByRole('button', { name: 'Insert a row above row 7' }).click();
+  for (const text of ['Kitchen', 'Toaster', '25/11/2026', '120', '4']) {
+    await page.keyboard.type(text);
+    await page.keyboard.press('Tab');
+  }
+  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G14)');
+  if ((await inTab(7, 7).textContent()) !== '$30') throw new Error(`The new row comes to ${await inTab(7, 7).textContent()} a year.`);
+  await inTab(10, 2).click();
+  await page.keyboard.press('Control+Minus');
+  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G13)');
+  await page.getByText(`${ninth}).`).waitFor();
+  await picture(page, '14 rows of a list');
+  await tabNames.getByRole('button', { name: 'Stop early' }).click();
+
   // The graphs beside the tables, which this window is too narrow for.
   const graphs = page.getByRole('complementary', { name: 'Graphs' });
   if (await graphs.count()) throw new Error('The graphs take up room in a narrow window.');
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 860, deviceScaleFactor: 1, mobile: false });
   for (const [n, screen, title, says] of [
-    [14, 'Other tabs', 'Investments over the years', /In the plan of \d+ \w+ \d{4} it/],
-    [15, 'Holdings', 'On track?', /^Your investments are right on plan of/],
-    [16, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [15, 'Other tabs', 'Investments over the years', /In the plan of \d+ \w+ \d{4} it/],
+    [16, 'Holdings', 'On track?', /^Your investments are right on plan of/],
+    [17, 'Planning', 'Left over by month', /^Lowest ahead/],
   ] as const) {
     await screens.getByRole('button', { name: screen }).click();
     await graphs.getByRole('heading', { name: title }).waitFor();
@@ -334,6 +353,7 @@ try {
     ['the value from a price', 'US shares, November 2026', /^\d+(\.\d+)?$/],
     ['the expected growth', 'Index fund, expected growth', /^=8%\/12$/],
     ['the change in another tab', 'Stop early, I11 to I12', /^=G11\/12\r?\n=G12\/12$/],
+    ['the new row', 'Things at home, A7 to G7', /^Kitchen\tToaster\t2026\/11\/25\t120\t4\t=\(\$F\$1-C7\)\/365\.25\t=D7\/E7$/],
   ] as const) {
     const row = page.getByRole('row', { name });
     await row.getByRole('button', { name: 'Copy' }).click();
@@ -351,7 +371,7 @@ try {
     const lines = powershell('Get-Clipboard -Raw').split(/\r?\n/).filter(Boolean).length;
     if (lines !== rows) throw new Error(`${table}: ${rows} rows were copied, and the clipboard has ${lines}.`);
     console.log(`ok  ${table}: ${rows} rows are on the clipboard`);
-    if (table === 'Main bank') await picture(page, '17 google');
+    if (table === 'Main bank') await picture(page, '18 google');
     await card.getByRole('button', { name: /in the sheet$/ }).click();
     await card.getByText('Every row is in Google.').waitFor();
   }
@@ -391,7 +411,7 @@ try {
   renameSync(spare, `${spare} is off`);
   await make.click();
   await page.getByText('isn’t there right now').waitFor();
-  await picture(page, '18 files and folders');
+  await picture(page, '19 files and folders');
   renameSync(`${spare} is off`, spare);
   await make.click();
   await page.getByText('1 day so far').waitFor();
@@ -406,7 +426,7 @@ try {
   await forApp.getByRole('button', { name: 'Use the app’s folder in Dropbox' }).click();
   await forApp.getByText('Up to date, checked').waitFor();
   await forApp.scrollIntoViewIfNeeded();
-  await picture(page, '19 the copy for the app');
+  await picture(page, '20 the copy for the app');
   const { key } = JSON.parse(readFileSync(settings, 'utf8')).app;
   const inApp = buildLedger(sheetDataOf(readToolCopy(await unlock(new Uint8Array(readFileSync(join(appFolder, LOCKED_NAME))), await openKey(key)))));
   const cards = inApp.data.columns.card_category.filter(Boolean).length - 1;

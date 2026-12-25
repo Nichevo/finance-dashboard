@@ -1,6 +1,7 @@
 /** Copying, pasting and filling cells in the other tabs. Formulas move along to where they go, as in a sheet. */
-import type { TabEntry } from './tabEdit';
-import { readTyped } from './tabEdit';
+import type { Book } from './book';
+import { formulaAfter, formulaMoved, rowAfter, type Move, type RowStep } from './rowSteps';
+import { enterCells, readTyped, type TabEntry } from './tabEdit';
 import { cellIn, type Tab, type Typed } from './tabs';
 import { parseDelimited } from './text';
 import { shiftFormula, type Look } from './xlsx';
@@ -22,8 +23,10 @@ interface Clipped {
 export interface TabClip {
   text: string;
   cells: Clipped[][];
-  /** It was cut out, so its formulas go on looking at the same cells. */
+  /** It was cut out, so it is moved: its formulas go on looking at the same cells, and others go on looking at it. */
   isCut: boolean;
+  /** The rows that had been put in and taken out by then. With others, the cells aren't where they were. */
+  steps?: RowStep[];
 }
 
 const clipped = (tab: Tab, row: number, col: number): Clipped => {
@@ -36,11 +39,21 @@ export const copyArea = (tab: Tab, { rows, cols }: TabArea, text: (row: number, 
   text: rows.map((r) => cols.map((c) => text(r, c).replace(/[\r\n\t]+/g, ' ')).join('\t')).join('\n'),
   cells: rows.map((r) => cols.map((c) => clipped(tab, r, c))),
   isCut,
+  steps: tab.steps,
 });
 
+/** What was copied, once rows were put in or taken out. `now` is the tab after that. Null when some of it isn't there any more. */
+export function clipAfter(clip: TabClip, now: Tab, step: RowStep): TabClip | null {
+  const cells = clip.cells.map((line) => line.flatMap((c): Clipped[] => {
+    const row = rowAfter(c.row, step);
+    return row === null ? [] : [{ ...c, row, is: c.is?.f === undefined ? c.is : { f: formulaAfter(c.is.f, now.name, step, true) } }];
+  }));
+  return cells.every((line) => line.length) ? { ...clip, cells, steps: now.steps } : null;
+}
+
 /** What a cell gets from another one. */
-function moved({ row, col, is, look }: Clipped, to: { row: number; col: number }, isCut = false): TabEntry {
-  const next: Typed = is?.f !== undefined && !isCut ? { f: shiftFormula(is.f, to.row - row, to.col - col) } : is;
+function moved({ row, col, is, look }: Clipped, to: { row: number; col: number }): TabEntry {
+  const next: Typed = is?.f !== undefined ? { f: shiftFormula(is.f, to.row - row, to.col - col) } : is;
   return { ...to, to: next, look };
 }
 
@@ -50,20 +63,27 @@ const onward = (from: number[], n: number) => [...from.slice(0, n), ...Array.fro
 /**
  * Puts a text in the selected cells, or as far from the first of them as it goes. `from` has every row and column from
  * the first selected one on, and `picked` says how many of them are selected. `bad` counts the cells that got nothing
- * because their formula can't be read.
+ * because their formula can't be read, and `move` says which ones were moved here.
  */
-export function pasteArea(tab: Tab, from: TabArea, picked: { rows: number; cols: number }, text: string, clip: TabClip | null): { entries: TabEntry[]; bad: number } {
+export function pasteArea(tab: Tab, from: TabArea, picked: { rows: number; cols: number }, text: string, clip: TabClip | null): { entries: TabEntry[]; bad: number; move?: Move } {
   const lines = parseDelimited(text, '\t');
-  const mine = clip && clip.text === text.replace(/\r\n/g, '\n').replace(/\n$/, '') ? clip : null;
+  const isAsThen = JSON.stringify(clip?.steps) === JSON.stringify(tab.steps);
+  const mine = clip && isAsThen && clip.text === text.replace(/\r\n/g, '\n').replace(/\n$/, '') ? clip : null;
   const [h, w] = mine ? [mine.cells.length, mine.cells[0].length] : [lines.length, Math.max(0, ...lines.map((l) => l.length))];
   if (!h || !w) return { entries: [], bad: 0 };
+  if (mine?.isCut) {
+    const [rows, cols] = [onward(from.rows, h), onward(from.cols, w)];
+    const move: Move = { rows: new Map(mine.cells.map((line, i) => [line[0].row, rows[i]])), cols: new Map(mine.cells[0].map((c, j) => [c.col, cols[j]])) };
+    const entries = mine.cells.flatMap((line, i) => line.map(({ is, look }, j): TabEntry => ({ row: rows[i], col: cols[j], to: is?.f === undefined ? is : { f: formulaMoved(is.f, tab.name, move, true) }, look })));
+    return { entries, bad: 0, move };
+  }
   // What fits in the selection a whole number of times fills it.
   const [down, across] = [picked.rows % h ? h : Math.max(h, picked.rows), picked.cols % w ? w : Math.max(w, picked.cols)];
   const [rows, cols] = [onward(from.rows, down), onward(from.cols, across)];
   const entries: TabEntry[] = [];
   let bad = 0;
   rows.forEach((row, i) => cols.forEach((col, j) => {
-    if (mine) return void entries.push(moved(mine.cells[i % h][j % w], { row, col }, mine.isCut));
+    if (mine) return void entries.push(moved(mine.cells[i % h][j % w], { row, col }));
     try {
       const { look, ...to } = readTyped(lines[i % h][j % w] ?? '', tab.looks[cellIn(tab, row, col)?.s ?? 0]);
       entries.push({ row, col, to: Object.keys(to).length ? to : null, ...(look ? { look } : {}) });
@@ -72,6 +92,21 @@ export function pasteArea(tab: Tab, from: TabArea, picked: { rows: number; cols:
     }
   }));
   return { entries, bad };
+}
+
+/** The book with what was pasted into this tab. Formulas that looked at cells which were moved look at where they are now. */
+export function pasteInto(book: Book, name: string, { entries, move }: Pick<ReturnType<typeof pasteArea>, 'entries' | 'move'>): Book {
+  const next = enterCells(book, name, entries);
+  if (!move) return next;
+  const done = new Set(entries.map((e) => `${e.row} ${e.col}`));
+  return book.tabs.reduce((b, { name: other }) => {
+    const isIn = other === name;
+    const along = b.tabs.find((t) => t.name === other)!.cells.flatMap((line, r) => line.flatMap((c, i): TabEntry[] => {
+      const f = c?.f && !(isIn && done.has(`${r + 1} ${i + 1}`)) ? formulaMoved(c.f, name, move, isIn) : c?.f;
+      return f === c?.f ? [] : [{ row: r + 1, col: i + 1, to: { ...c, f } }];
+    }));
+    return enterCells(b, other, along);
+  }, next);
 }
 
 /** Whether these numbers go on by the same step, such as years or months under each other. */

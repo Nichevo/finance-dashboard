@@ -2,7 +2,8 @@
  * A tab of the workbook the way that a sheet shows it: letters above the columns, numbers beside the rows, the sheet's
  * own colours and widths, and the rows and columns that stay in view. It draws only the rows in view.
  */
-import { memo, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { colLetters } from '../model/xlsx';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
 import { blockOf, type Cell, type Selection } from './Grid';
@@ -38,6 +39,8 @@ interface Props {
   size: number;
   rows: number[];
   columns: { col: number; width: number }[];
+  /** The rows that Google doesn't have yet, by their numbers in the sheet. */
+  isNew: Set<number>;
   frozen: Cell;
   cell: (row: number, col: number) => TabCellView;
   selection: Selection;
@@ -55,6 +58,10 @@ interface Props {
   onPaste: (s: Selection, text: string) => void;
   /** Fills these cells with what is in the selection. */
   onFill: (from: Selection, to: Selection) => void;
+  /** Ctrl with + or −, for the rows that are selected. */
+  onRows: (isOut: boolean) => void;
+  /** The right mouse button, or the key for it. What it was on is selected by then. */
+  onMenu: (x: number, y: number) => void;
 }
 
 interface Edit {
@@ -68,6 +75,7 @@ interface Edit {
 interface LineProps {
   index: number;
   number: number;
+  isNew: boolean;
   columns: Props['columns'];
   lefts: number[];
   frozen: number;
@@ -86,10 +94,10 @@ interface LineProps {
   editing?: number;
 }
 
-const Line = memo(function Line({ index, number, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
+const Line = memo(function Line({ index, number, isNew, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
   return (
     <div role="row" aria-rowindex={index + 1} className="tab-row" style={top === undefined ? undefined : { top }}>
-      <div role="rowheader" data-row={index} className={from >= 0 ? 'tab-number on' : 'tab-number'}>
+      <div role="rowheader" data-row={index} className={['tab-number', from >= 0 && 'on', isNew && 'new'].filter(Boolean).join(' ')} title={isNew ? 'Google doesn’t have this row yet' : undefined}>
         {number}
       </div>
       {columns.map(({ col }, i) => {
@@ -109,7 +117,7 @@ const Line = memo(function Line({ index, number, columns, lefts, frozen, cell, f
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill }: Props) {
+export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onRows, onMenu }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EntryBoxHandle>(null);
   const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
@@ -118,6 +126,9 @@ export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell,
   const drag = useRef<'select' | 'rows' | 'columns' | 'fill' | null>(null);
   /** The cell that was pressed last, when its name went into a formula. The box that it is typed in keeps the focus then. */
   const pointed = useRef<Cell | null>(null);
+  const isDown = useRef(false);
+  /** The menu that opens once the button is let go, because that would close it again. */
+  const opens = useRef<(() => void) | null>(null);
   const high = Math.round(ROW * size);
   const headWidth = Math.round(HEAD * size);
   const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
@@ -177,7 +188,7 @@ export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell,
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== box.current) return;
     onTableKey(e, {
-      selection, last, start, onSelect, onClear,
+      selection, last, start, onSelect, onClear, onRows,
       page: Math.max(1, Math.floor(box.current!.clientHeight / high) - frozen.row - 2),
       move: (from, down, across, extend) => select({ row: from.row + down, col: from.col + across }, extend),
       onFill: (across) => {
@@ -199,7 +210,18 @@ export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell,
   };
   /** Puts the name of these cells in the formula that is being typed, when there is one. */
   const point = (s: Selection) => (edit ? !!editor.current?.take(refer(s)) : onPoint(s));
+  useEffect(() => {
+    const onRelease = () => {
+      isDown.current = false;
+      if (opens.current) setTimeout(opens.current);
+      opens.current = null;
+    };
+    const ends = ['pointerup', 'pointercancel'];
+    for (const end of ends) window.addEventListener(end, onRelease, true);
+    return () => ends.forEach((end) => window.removeEventListener(end, onRelease, true));
+  }, []);
   const onDown = (e: PointerEvent) => {
+    isDown.current = true;
     pointed.current = null;
     const el = e.target as HTMLElement;
     const c = under(e.clientX, e.clientY);
@@ -285,6 +307,7 @@ export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell,
         key={rows[index]}
         index={index}
         number={rows[index]}
+        isNew={isNew.has(rows[index])}
         columns={columns}
         lefts={lefts}
         frozen={frozen.col}
@@ -333,6 +356,25 @@ export function TabGrid({ ref, label, size, rows, columns, frozen: wanted, cell,
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
+      onContextMenu={(e) => {
+        const el = e.target as HTMLElement;
+        if (el.closest('input')) return;
+        e.preventDefault();
+        // The key for the menu is about the selection, wherever the mouse is.
+        const isKey = e.target === box.current;
+        const c = isKey ? null : under(e.clientX, e.clientY);
+        if (el.closest('.tab-letter') || (!c && !isKey)) return;
+        if (edit) finish(0, 0);
+        const isRow = !!el.closest('.tab-number');
+        const isIn = !c || (c.row >= block.top && c.row <= block.bottom && (isRow || (c.col >= block.left && c.col <= block.right)));
+        // The menu is about the selection, so that has to be there first.
+        if (!isIn) flushSync(() => onSelect(isRow ? { at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } } : { at: c, to: c }));
+        const at = isKey ? document.getElementById(`tab-${selection.at.row}-${selection.at.col}`)?.getBoundingClientRect() : undefined;
+        const [x, y] = at ? [at.left + 12, at.bottom] : [e.clientX, e.clientY];
+        // On Windows this comes after the button is let go, and elsewhere before.
+        if (isDown.current && !isKey) opens.current = () => onMenu(x, y);
+        else onMenu(x, y);
+      }}
       onDoubleClick={(e) => {
         const c = under(e.clientX, e.clientY);
         if (c && !pointed.current && !(e.target as HTMLElement).closest('input, .tab-letter, .tab-number')) start(c);

@@ -1,6 +1,7 @@
 /** Changing the other tabs here: what is typed into their cells, and what of that isn't in Google yet. */
 import type { Book } from './book';
 import { fromDmy, fromSerial, fromYmd } from './dates';
+import { newRows, type RowStep } from './rowSteps';
 import { NotAFormula, partsOf, readFormula, cellName } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { numberIn } from './sheetValues';
@@ -18,6 +19,8 @@ export interface TabEntry {
 const isPercent = (format = '') => format.includes('%');
 const isDate = (format = '') => /[dy]/i.test(format.replace(/"[^"]*"|\[[^\]]*\]/g, ''));
 const plain = (n: number) => String(Number(n.toPrecision(15)));
+/** What a number with this format is, to know which ones can be added up. */
+export const kindOf = (format?: string) => (isPercent(format) ? 'percent' : isDate(format) ? 'date' : 'number');
 
 /** What a cell starts with when it is edited, the way that it would be typed. */
 export function typedText(cell: TabCell | undefined, look: Look | undefined): string {
@@ -33,10 +36,14 @@ export function typedText(cell: TabCell | undefined, look: Look | undefined): st
   return v !== undefined && typeof readTyped(v).v !== 'string' ? `'${v}` : (v ?? '');
 }
 
-/** A formula with the brackets that are still open at its end closed, as Google does it. */
-function closed(f: string): string {
+/** Text in quotes and the name of a tab, or else a cell, a column or the name of a function. */
+const NAMES = /"[^"]*"|'(?:[^']|'')*'|[A-Za-z_][\w.]*!|(?<![\w.$])(?:\$?[A-Za-z]{1,3}\$?\d+(?::\$?[A-Za-z]{1,3}(?:\$?\d+)?)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3})(?![\w(.!$])|[A-Za-z_][\w.]*(?=\()/g;
+
+/** A formula the way that Google writes it: in capitals, and with the brackets closed that are still open at its end. */
+function tidy(f: string): string {
   const bare = f.replace(/"[^"]*"|'[^']*'/g, '');
-  return f + ')'.repeat(Math.max(0, bare.split('(').length - bare.split(')').length));
+  const closed = f + ')'.repeat(Math.max(0, bare.split('(').length - bare.split(')').length));
+  return closed.replace(NAMES, (all) => (/^["']|!$/.test(all) ? all : all.toUpperCase()));
 }
 
 /**
@@ -46,7 +53,7 @@ function closed(f: string): string {
 export function readTyped(text: string, look?: Look): { v?: Exclude<TabCell['v'], undefined>; f?: string; look?: Look } {
   const t = text.trim();
   if (t.startsWith('=') && t.length > 1) {
-    const f = closed(t.slice(1).trim());
+    const f = tidy(t.slice(1).trim());
     for (const p of partsOf(readFormula(f))) {
       if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name)) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
     }
@@ -183,6 +190,8 @@ export interface TabBlock {
 }
 
 export interface TabPaste {
+  /** Rows to put in and to take out before anything is pasted, by tab. */
+  rows: { tab: string; steps: RowStep[] }[];
   blocks: TabBlock[];
   /** Cells that were emptied here, by tab. */
   empty: { tab: string; cells: string[] }[];
@@ -190,13 +199,22 @@ export interface TabPaste {
 
 /** What was changed in the other tabs and isn't in Google yet. Null when there is nothing. */
 export function tabsForGoogle(book: Book): TabPaste | null {
-  const out: TabPaste = { blocks: [], empty: [] };
+  const out: TabPaste = { rows: [], blocks: [], empty: [] };
   for (const tab of book.tabs) {
+    if (tab.steps) out.rows.push({ tab: tab.name, steps: tab.steps });
     if (!tab.changed) continue;
     const places = Object.keys(tab.changed).map((cell) => ({ cell, ...placeOf(cell), is: typedIn(tab, cell) }));
     const empty = places.filter((p) => !p.is).map((p) => p.cell);
     if (empty.length) out.empty.push({ tab: tab.name, cells: empty });
-    const full = new Map(places.filter((p) => p.is).map((p) => [p.cell, p]));
+    const full = new Map(places.filter((p) => p.is).map((p) => [p.cell, { ...p, isBetween: false }]));
+    // Nothing is in a new row yet, so what is empty between its cells can go along.
+    for (const row of newRows(tab.steps)) {
+      const cols = [...full.values()].flatMap((p) => (p.row === row ? [p.col] : []));
+      for (let col = Math.min(...cols); col < Math.max(...cols); col++) {
+        const cell = cellName(row, col);
+        if (!full.has(cell)) full.set(cell, { cell, row, col, is: null, isBetween: true });
+      }
+    }
     // A block goes as far down as it can, and then to the right for as long as every cell is there.
     for (const p of [...full.values()].sort((a, b) => a.col - b.col || a.row - b.row)) {
       if (!full.has(p.cell)) continue;
@@ -206,12 +224,32 @@ export function tabsForGoogle(book: Book): TabPaste | null {
       while (rows.every((r) => full.has(cellName(r, right + 1)))) right++;
       const cols = Array.from({ length: right - p.col + 1 }, (_, i) => p.col + i);
       const lines = rows.map((r) => cols.map((c) => forPaste(typedText(cellIn(tab, r, c), tab.looks[cellIn(tab, r, c)?.s ?? 0]))).join('\t'));
-      for (const r of rows) for (const c of cols) full.delete(cellName(r, c));
-      out.blocks.push({ tab: tab.name, from: p.cell, to: cellName(bottom, right), cells: rows.length * cols.length, text: lines.join('\n') });
+      const cells = rows.flatMap((r) => cols.map((c) => cellName(r, c)));
+      const between = cells.filter((c) => full.get(c)!.isBetween).length;
+      for (const c of cells) full.delete(c);
+      // A block of nothing but empty cells has nothing to say.
+      if (between < cells.length) out.blocks.push({ tab: tab.name, from: p.cell, to: cellName(bottom, right), cells: cells.length - between, text: lines.join('\n') });
     }
   }
-  return out.blocks.length || out.empty.length ? out : null;
+  return out.rows.length || out.blocks.length || out.empty.length ? out : null;
 }
 
 /** On one line, because a new line or a tab starts another cell. Dates go year first, so that no setting can swap the day and the month. */
 const forPaste = (text: string) => (text.startsWith('=') ? text.replace(/\s*[\r\n\t]+\s*/g, ' ') : (fromDmy(text)?.replace(/-/g, '/') ?? text.replace(/[\r\n\t]+/g, ' ')));
+
+/** Cells beside or under each other as one: "A11 to G12". */
+export function spans(cells: string[]): string[] {
+  const out: { top: number; bottom: number; left: number; right: number }[] = [];
+  for (const { row, col } of cells.map(placeOf).sort((a, b) => a.row - b.row || a.col - b.col)) {
+    const last = out[out.length - 1];
+    if (last?.top === row && last.right === col - 1) last.right = col;
+    else out.push({ top: row, bottom: row, left: col, right: col });
+  }
+  const blocks: typeof out = [];
+  for (const line of out) {
+    const above = blocks.find((b) => b.bottom === line.top - 1 && b.left === line.left && b.right === line.right);
+    if (above) above.bottom = line.bottom;
+    else blocks.push(line);
+  }
+  return blocks.map((b) => (b.top === b.bottom && b.left === b.right ? cellName(b.top, b.left) : `${cellName(b.top, b.left)} to ${cellName(b.bottom, b.right)}`));
+}

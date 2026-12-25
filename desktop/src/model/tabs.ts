@@ -2,6 +2,7 @@
  * The other tabs of the finance workbook, such as plans for later and what-ifs. They stay the way that they are in the
  * sheet: every cell in its place, with the formulas that they have there. The tool works those out itself.
  */
+import type { RowStep } from './rowSteps';
 import type { One, Part } from './sheetFormula';
 import { Fault, partsOf } from './sheetFormula';
 import { partsFor, type Input } from './sheetCalc';
@@ -30,6 +31,10 @@ export interface Tab {
   frozen: { rows: number; cols: number };
   /** By cell, such as "B4", what Google has in those that were changed here and aren't in Google yet. */
   changed?: Record<string, Typed>;
+  /** The rows that were put in or taken out here and aren't like that in Google yet, in the order in which that was done. */
+  steps?: RowStep[];
+  /** It is hidden in Google. */
+  isHidden?: true;
 }
 
 /** How wide a column is that nobody made wider. */

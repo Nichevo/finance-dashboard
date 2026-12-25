@@ -1,7 +1,7 @@
 /** What the finance app reads: the made-up sheet with the tab that tells the app where everything is, and a second workbook. */
 import { makeXlsx } from '../model/makeXlsx';
 import { googleCopy, makeTab, PLAN_COLUMNS, type FakeFile, type FakeSheetOptions } from './files';
-import { whatIfs } from './whatIfs';
+import { THINGS_AT_HOME, THINGS_IN, whatIfs } from './whatIfs';
 import type { FakeRow } from './world';
 
 const HEAD = ['Type', 'Key', 'Label', 'Tab', 'Header', 'Occurrence', 'Parent', 'Group', 'Formula', 'Value', 'Notes'];
@@ -45,6 +45,7 @@ const CONFIG = [
   field('wise_dollars', 'In dollars', 'Bank'),
   dataset('later', 'Later', 'A1:C20'),
   dataset('plan', 'Stop early', 'A10:G56'),
+  dataset('assets', THINGS_AT_HOME, `A3:G${THINGS_IN[1] + 1}`),
   dataset('funds', 'Fund prices', 'A1:C60', 'funds_workbook'),
   dataset('kinds', 'Fund list', 'A1:B20', 'funds_workbook'),
   dataset('fees', 'Fees', 'A1:B20', 'funds_workbook'),
