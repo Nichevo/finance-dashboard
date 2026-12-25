@@ -2,7 +2,8 @@
  * A tab of the workbook the way that a sheet shows it: letters above the columns, numbers beside the rows, the sheet's
  * own colours and widths, and the rows and columns that stay in view. It draws only the rows in view.
  */
-import { memo, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { colLetters } from '../model/xlsx';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
 import { blockOf, type Cell, type Selection } from './Grid';
@@ -125,6 +126,9 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   const drag = useRef<'select' | 'rows' | 'columns' | 'fill' | null>(null);
   /** The cell that was pressed last, when its name went into a formula. The box that it is typed in keeps the focus then. */
   const pointed = useRef<Cell | null>(null);
+  const isDown = useRef(false);
+  /** The menu that opens once the button is let go, because that would close it again. */
+  const opens = useRef<(() => void) | null>(null);
   const high = Math.round(ROW * size);
   const headWidth = Math.round(HEAD * size);
   const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
@@ -206,7 +210,18 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   };
   /** Puts the name of these cells in the formula that is being typed, when there is one. */
   const point = (s: Selection) => (edit ? !!editor.current?.take(refer(s)) : onPoint(s));
+  useEffect(() => {
+    const onRelease = () => {
+      isDown.current = false;
+      if (opens.current) setTimeout(opens.current);
+      opens.current = null;
+    };
+    const ends = ['pointerup', 'pointercancel'];
+    for (const end of ends) window.addEventListener(end, onRelease, true);
+    return () => ends.forEach((end) => window.removeEventListener(end, onRelease, true));
+  }, []);
   const onDown = (e: PointerEvent) => {
+    isDown.current = true;
     pointed.current = null;
     const el = e.target as HTMLElement;
     const c = under(e.clientX, e.clientY);
@@ -352,11 +367,12 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         if (edit) finish(0, 0);
         const isRow = !!el.closest('.tab-number');
         const isIn = !c || (c.row >= block.top && c.row <= block.bottom && (isRow || (c.col >= block.left && c.col <= block.right)));
-        if (!isIn) onSelect(isRow ? { at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } } : { at: c, to: c });
+        // The menu is about the selection, so that has to be there first.
+        if (!isIn) flushSync(() => onSelect(isRow ? { at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } } : { at: c, to: c }));
         const at = isKey ? document.getElementById(`tab-${selection.at.row}-${selection.at.col}`)?.getBoundingClientRect() : undefined;
         const [x, y] = at ? [at.left + 12, at.bottom] : [e.clientX, e.clientY];
-        // While the button is still down, letting go of it would close the menu again.
-        if (e.buttons) window.addEventListener('pointerup', () => setTimeout(() => onMenu(x, y)), { once: true });
+        // On Windows this comes after the button is let go, and elsewhere before.
+        if (isDown.current && !isKey) opens.current = () => onMenu(x, y);
         else onMenu(x, y);
       }}
       onDoubleClick={(e) => {
