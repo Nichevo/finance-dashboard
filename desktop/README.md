@@ -80,8 +80,10 @@ This one has what every investment, loan and account was worth on one day of eac
 colours are those of the planning table: orange is what it was worth, green is a forecast.
 
 - Type what something is worth, or a sum such as `=1200+350` or `=849/USD`. What you owe has a minus in front.
-- The figures are the values, what was paid in, the gain or the return. The rows at the bottom have the last three
-  up to now, and how much you expect each of them to grow in a year.
+- The figures are the values, what was paid in, the gain and the return. Tick more than one to have them side by side under each
+  name. The rows at the bottom have the last three up to now, and how much you expect each of them to grow in a year.
+- With more than one figure, only the values can be typed in. Values that are pasted from another sheet pass over the columns
+  between them.
 - A forecast is the month before, with its expected growth and what the plan pays in. You can type over it.
 - The line above the table says how a figure came about, such as how much was paid in and how much it grew.
 - The ✎ beside a name opens what it is: an investment, a loan, an account, or something that doesn't count in your
@@ -108,6 +110,10 @@ online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`
 Without that program, everything works as before, and you type the values yourself.
 
 ## The other tabs
+
+The plan by age that the app goes by has a button of its own in the menu, **FIRE**, and so has the list of what you bought for your
+home. `AppConfig` names both, as `plan` and `assets`. **Move it to the menu**, below any other tab, gives that one a button too, and
+**Move it to Other tabs** takes it away again. They are the same tabs in either place.
 
 Every other tab of the Google sheet looks here the way that it does there, with the same columns, rows, colours and widths,
 and its first rows and columns stay in view. Its formulas are the sheet's own. They look at the figures of this tool, so a
@@ -145,7 +151,7 @@ A list such as the things at home, with when they were bought and how long they 
 ### Resetting the plan
 
 A plan by age follows the figures of this tool, so it moves along with everything that is typed, and nobody can be far from it.
-**Reset the plan…**, above the plan that the app goes by, keeps it the way that it is on that day. *On track?* goes by the last one that
+**Reset the plan…**, on the FIRE screen, keeps it the way that it is on that day. *On track?* goes by the last one that
 was kept, here and in the app, from the last month that was over then.
 
 - Before you reset it, the window shows what the investments come to at each age now and in the plan that was kept, and what was typed in
@@ -163,8 +169,10 @@ window narrower than about 1,160 pixels they hide by themselves.
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
   chosen cell is in. Below it is what is left over in each month of this year and the next two.
 - **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
-  one that the sheet's `AppConfig` tab names, as it was when you last reset it, so the figures are the same as in the app.
-- **Other tabs** has what everything is worth at each age, on tabs with a plan by age. **Beside it** has the second line: a plan that
+  one that the sheet's `AppConfig` tab names, as it was when you last reset it, so the figures are the same as in the app. Below it
+  is what your investments returned over the twelve months up to each month, with the one that the chosen cell is in beside it. The
+  last one has what you own and owe since the first value, with your wealth as a line. It can also have each thing by itself.
+- **FIRE** has what everything is worth at each age, and so has any other tab with a plan by age. **Beside it** has the second line: a plan that
   was kept, the plan without the changes that Google doesn't have yet, or another tab with one, such as a scenario. The headings of the
   columns are those of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
 

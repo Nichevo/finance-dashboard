@@ -7,6 +7,10 @@ export interface Line {
   colour: string;
   dashed?: boolean;
   bold?: boolean;
+  /** Fills it down to these values, for parts that stand on top of each other. */
+  from?: number[];
+  /** What the legend says, when that isn't where the line is. */
+  says?: number[];
 }
 
 /** A numbered event marker at one x index; `text` shows in the legend when that point is hovered or tapped. */
@@ -60,7 +64,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
     rowOf.push(near ? 1 - rowOf[k - 1] : 0);
   });
   const padT = !markers?.length ? 10 : rowOf.includes(1) ? 44 : 26;
-  const all = lines.flatMap((l) => l.values.filter(Number.isFinite));
+  const all = lines.flatMap((l) => [...l.values, ...(l.from ?? [])].filter(Number.isFinite));
   let lo = Math.min(...all, zero ?? Infinity), hi = Math.max(...all, zero ?? -Infinity);
   if (hi === lo) { hi += 1; lo -= 1; }
   const span = hi - lo;
@@ -71,9 +75,13 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   const years = (xEvery
     ? dates.map((d, i) => [xTick ? xTick(d) : d, i] as const).filter(([, i]) => i % xEvery === 0)
     : dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr))
-    // Drop a label that would sit on top of the one before it (e.g. a part year at the start).
-    .filter(([, i], k, a) => k === a.length - 1 || x(a[k + 1][1]) - x(i) >= 34);
+    // Going back from the last one, drop a label that would sit on top of the one after it (e.g. a part year at the start).
+    .reduceRight<(readonly [string, number])[]>((kept, l) => (kept.length && x(kept[0][1]) - x(l[1]) < 34 ? kept : [l, ...kept]), []);
   const path = (v: number[]) => v.map((n, i) => (Number.isFinite(n) ? `${i && Number.isFinite(v[i - 1]) ? 'L' : 'M'}${x(i).toFixed(1)},${y(n).toFixed(1)}` : '')).join('');
+  const area = (l: Line) => {
+    const there = l.values.flatMap((v, i) => (Number.isFinite(v) && Number.isFinite(l.from![i]) ? [i] : []));
+    return `M${[...there.map((i) => [i, l.values[i]]), ...there.reverse().map((i) => [i, l.from![i]])].map(([i, v]) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('L')}Z`;
+  };
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const i = Math.round(((e.clientX - r.left - padL) / (W - padL - padR)) * (dates.length - 1));
@@ -83,6 +91,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   return (
     <div ref={box} className="linechart">
       <svg width={W} height={H} role="img" aria-label={label} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
+        {lines.map((l) => l.from && <path key={l.key} d={area(l)} style={{ fill: l.colour, opacity: 0.22 }} />)}
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={W - padR} y1={y(t)} y2={y(t)} style={{ stroke: 'var(--grid)' }} />
@@ -117,7 +126,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
       <div className="legend">
         <span className="muted small">{xFormat ? xFormat(dates[at]) : dates[at]}</span>
         {lines.map((l) => (
-          <span key={l.key}><i style={{ background: l.colour }} />{l.label}: <strong>{Number.isFinite(l.values[at]) ? fmtY(l.values[at]) : '–'}</strong></span>
+          <span key={l.key}><i style={{ background: l.colour }} />{l.label}: <strong>{Number.isFinite((l.says ?? l.values)[at]) ? fmtY((l.says ?? l.values)[at]) : '–'}</strong></span>
         ))}
       </div>
       {hover != null && markers?.filter((m) => Math.abs(m.i - at) <= Math.max(1, Math.round(dates.length / 80))).map((m) => (

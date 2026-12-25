@@ -753,6 +753,33 @@ select {
   color: var(--accent-dark);
   font-weight: 600;
 }
+/* Where more than one can be on, each has a box to tick. */
+.zoom.several > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 6px 9px;
+  border: 1px solid var(--field);
+  background: var(--card);
+  cursor: pointer;
+}
+.zoom.several > label + label {
+  border-left: 0;
+}
+.zoom.several > label:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.zoom.several > label:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.zoom.several > .on {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.zoom.several input {
+  margin: 0;
+  accent-color: var(--accent);
+}
 .ticks {
   display: flex;
   gap: 14px;
@@ -1021,6 +1048,18 @@ select {
   text-align: right;
   white-space: normal;
 }
+/* With more than one figure side by side, the names stand over them, and the figures have a line of their own. */
+.sheet .groups > .cell {
+  height: calc(38px * var(--size));
+  justify-content: center;
+  text-align: center;
+}
+.sheet .figures > .cell {
+  height: calc(21px * var(--size));
+  color: var(--muted);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
 .sheet .names > .total {
   --l: 0.9;
   --c: 0.055;
@@ -1101,6 +1140,9 @@ select {
 }
 .sheet .cell.first {
   border-left: 1px solid oklch(0.78 calc(0.06 * var(--tint, 1)) var(--h));
+}
+.sheet .cell.apart {
+  border-left: 1px solid oklch(0.88 calc(0.04 * var(--tint, 1)) var(--h));
 }
 .sheet .cell.subtotal {
   --l: 0.965;
@@ -2234,7 +2276,7 @@ dialog::backdrop {
     flex: 1 0 calc(100% - 420px);
   }
   .holdings .screen-head h1 {
-    flex-basis: calc(100% - 480px);
+    flex-basis: calc(100% - 590px);
   }
   .planning .screen-head .actions {
     display: contents;

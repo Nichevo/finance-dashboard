@@ -6,7 +6,7 @@
 import type { KeptPlan } from '../../../src/model/onTrack';
 import { fingerprint } from '../../../src/data/load';
 import type { Book } from './book';
-import { planHeadersIn, planTabIn, planToKeep, type AppPart } from './forApp';
+import { planHeadersIn, planTabIn, planToKeep, thingsTabIn, type AppPart } from './forApp';
 import { planByAge, planIn, type PlanPlace } from './graphs';
 import { partsFor } from './sheetCalc';
 import { cellName, partsOf } from './sheetFormula';
@@ -159,6 +159,23 @@ export function awayIn(book: Book, part: AppPart | null): Set<string> {
 }
 
 export const putAway = (book: Book, name: string, away: boolean): Book => ({ ...book, away: { ...book.away, [name]: away } });
+
+/** A tab with a button of its own in the menu, and what it says there. */
+export interface BarTab {
+  tab: string;
+  label: string;
+}
+
+/** The tabs with a button of their own: the plan by age that counts, what you bought, and those that you put there. */
+export function inBar(book: Book, part: AppPart | null): BarTab[] {
+  const usual = [planTabIn(part), thingsTabIn(part)];
+  const away = awayIn(book, part);
+  const own = book.tabs.map((t) => t.name).filter((name) => !away.has(name) && (book.bar[name] ?? usual.includes(name)));
+  // A sheet can have more than one version of the plan, with names such as FIRE and FIRE2. Only one of them counts.
+  return [...usual.filter((name) => name !== undefined && own.includes(name)), ...own.filter((name) => !usual.includes(name))].map((tab) => ({ tab: tab!, label: tab === usual[0] ? 'FIRE' : tab! }));
+}
+
+export const putInBar = (book: Book, name: string, isIn: boolean): Book => ({ ...book, bar: { ...book.bar, [name]: isIn } });
 
 /** The other tabs with a formula that looks at this one. */
 export const usedBy = (book: Book, name: string): string[] =>

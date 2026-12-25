@@ -5,7 +5,7 @@ import { writeEntry, type Entry } from '../model/entry';
 import { figuresOf } from '../model/figures';
 import { canType, GROWTH, hiddenHoldings, isHolding, isMissed, readGrowth, withHoldingShown, worthAt, writeGrowth, type WorthCell } from '../model/holdingEdit';
 import { isCounted, worthsOf, type Holding, type Worths } from '../model/holdings';
-import { holdingBlocks, holdingColour, WEALTH, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
+import { columnId, holdingBlocks, holdingColour, keyIn, SHOWS, spanOf, WEALTH, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
 import { isWorthForGoogle } from '../model/holdingsToGoogle';
 import { rowsFrom, timeOf } from '../model/planTable';
 import { isPriced, pricedAt } from '../model/priced';
@@ -16,24 +16,32 @@ import { Bar, sumText } from './Bar';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { useChosen } from './chosen';
 import { list, money, plural } from './format';
-import { Beside, OnTrackGraph, useGraphs, useOnTrack } from './Graphs';
-import { Grid, type Cell, type GridHandle, type GridText } from './Grid';
+import { Beside, HistoryGraph, OnTrackGraph, ReturnGraph, useGraphs, useOnTrack } from './Graphs';
+import { Grid, type Cell, type GridColumn, type GridGroup, type GridHandle, type GridText } from './Grid';
 import { hidingIt, HoldingDialog, whyAway } from './HoldingDialog';
 import { BOTTOM, figureOf, figureText, holdingSays, isBottom, THIN, timeText, type Row } from './holdingWords';
 import type { Session, State } from './session';
 import { SharesDialog } from './SharesDialog';
-import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
+import { Choices, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, readOver, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
 
 const SHOW: Record<Show, string> = { worth: 'Value', paid: 'Paid in', gain: 'Gain', rate: 'Return' };
 
 interface View extends TableView {
-  show: Show;
+  /** The figures that stand side by side. Before 0.13.0 it was a single one. */
+  show: Show[];
   /** The blocks that are folded to their total. */
   folded: string[];
 }
 
-const readView = readOver<View>({ ...USUAL, show: 'worth', folded: [] });
+const read = readOver<View>({ ...USUAL, show: ['worth'], folded: [] });
+const readView = (saved: string | null): View => {
+  const view = read(saved);
+  const show = SHOWS.filter((s) => [view.show].flat().includes(s));
+  return { ...view, show: show.length ? show : ['worth'] };
+};
+/** What a column says about a holding, when more than one does. What only a kind as a whole has says it in its name. */
+const figureName = (c: HoldingColumn) => (c.is !== 'one' && c.is !== 'total' ? '' : c.show === 'rate' && c.earns === 'costs' ? 'Cost' : SHOW[c.show]);
 
 const HEAD = 158;
 const FOOT = (Object.keys(BOTTOM) as Summary[]).map((is) => ({ is, when: is === 'expected' ? GROWTH : '' }));
@@ -61,42 +69,55 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   const rows = useMemo(() => rowsFrom(book, time, { from, folded: foldedYears, totals, budgets: false }), [book, time, from, foldedYears, totals]);
   const all = useMemo((): Row[] => [...rows, ...FOOT], [rows]);
   const hidden = useMemo(() => hiddenHoldings(book, w), [book, w]);
-  const blocks = useMemo(() => holdingBlocks(book, w, { show: view.show, folded: new Set(view.folded), months: w.months.filter((m) => m >= from), hidden, all: view.hidden }), [book, w, view.show, view.folded, view.hidden, from, hidden]);
+  const blocks = useMemo(() => holdingBlocks(book, w, { shows: view.show, folded: new Set(view.folded), months: w.months.filter((m) => m >= from), hidden, all: view.hidden }), [book, w, view.show, view.folded, view.hidden, from, hidden]);
   const columns = useMemo(() => blocks.flatMap((b) => b.columns), [blocks]);
-  const texts = useMemo(() => all.map((r) => columns.map((c) => textOf(book, w, view.show, r, c))), [all, columns, book, w, view.show]);
+  /** Then the names stand over the figures, in a line of their own. */
+  const isWide = view.show.length > 1;
+  const texts = useMemo(() => all.map((r) => columns.map((c) => textOf(book, w, r, c))), [all, columns, book, w]);
   const cell = useCallback((r: number, i: number) => texts[r][i], [texts]);
   const footCell = useCallback((r: number, i: number) => texts[rows.length + r][i], [texts, rows.length]);
 
   const toggle = (key: string) => setView({ folded: view.folded.includes(key) ? view.folded.filter((k) => k !== key) : [...view.folded, key] });
   const showColumn = (c: HoldingColumn, isShown: boolean) => session.plan((b) => withHoldingShown(b, worthsOf(b), c.key, isShown), ...hidingIt(c.name, isShown));
-  const gridColumns = useMemo(
-    () =>
-      blocks.flatMap((b) =>
-        b.columns.map((c, i) => {
-          const n = columns.indexOf(c);
-          const alone = b.columns.length === 1 && !b.folds ? widthOfText(b.name, true) + 20 : 0;
-          const also = c.also && b.open ? `+${c.also.length} hidden` : '';
-          const says = [c.hidden && whyAway(w, c.key, c.hidden), c.also && `It also counts ${list(c.also)}, which ${c.also.length > 1 ? 'are' : 'is'} hidden.`].filter(Boolean);
-          return {
-            key: c.key,
-            width: Math.ceil(Math.max(alone, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.is !== 'one' }, texts.map((line) => line[n].text))) * view.size),
-            className: ['cell', holdingColour(blocks, b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
-            title: `${c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
-            head: (
-              <>
-                <span>
-                  {breakable(c.heading)}
-                  {also && <small> {also}</small>}
-                </span>
-                {c.is === 'one' && <HeadTools name={c.name} isHidden={!!c.hidden} onShow={(isShown) => showColumn(c, isShown)} onChange={() => setSetting({ holding: c.of[0] })} changeHint="Change what it is, or what goes into it" />}
-              </>
-            ),
-          };
-        }),
-      ),
+  const { gridColumns, groups } = useMemo(() => {
+    const gridColumns: GridColumn[] = [];
+    const groups: GridGroup[] = [];
+    for (const b of blocks) {
+      for (const c of b.columns.filter((c) => c.leads)) {
+        const own = b.columns.filter((x) => x.key === c.key);
+        const also = c.also && b.open ? `+${c.also.length} hidden` : '';
+        const says = [c.hidden && whyAway(w, c.key, c.hidden), c.also && `It also counts ${list(c.also)}, which ${c.also.length > 1 ? 'are' : 'is'} hidden.`].filter(Boolean);
+        const title = `${c.name}${says.length ? `. ${says.join(' ')}` : ''}`;
+        const head = (
+          <>
+            <span>
+              {breakable(c.heading)}
+              {also && <small> {also}</small>}
+            </span>
+            {c.is === 'one' && <HeadTools name={c.name} isHidden={!!c.hidden} onShow={(isShown) => showColumn(c, isShown)} onChange={() => setSetting({ holding: c.of[0] })} changeHint="Change what it is, or what goes into it" />}
+          </>
+        );
+        const isFirst = c === b.columns[0];
+        const look = ['cell', holdingColour(blocks, b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : ''].filter(Boolean).join(' ');
+        const bold = c.is !== 'one';
+        const least = Math.max(b.columns.length === own.length && !b.folds ? widthOfText(b.name, true) + 20 : 0, widthOfText(also, false) + 14, isWide ? widthFor(c.heading, { bold, lines: 2 }, []) : 0);
+        const widths = own.map((x) => widthFor(isWide ? figureName(x) : c.heading, { bold }, texts.map((line) => line[columns.indexOf(x)].text)));
+        const more = Math.max(0, least - widths.reduce((n, width) => n + width, 0)) / own.length;
+        own.forEach((x, i) =>
+          gridColumns.push({
+            key: x.id,
+            width: Math.ceil((widths[i] + more) * view.size),
+            className: `${look}${i ? '' : isFirst ? ' first' : isWide ? ' apart' : ''}`,
+            title: isWide && figureName(x) ? `${c.name}, ${figureName(x).toLowerCase()}` : title,
+            head: isWide ? <span>{figureName(x)}</span> : head,
+          }),
+        );
+        groups.push({ key: c.key, columns: own.length, className: `${look} ${isFirst ? 'first' : 'apart'}`, title, head });
+      }
+    }
+    return { gridColumns, groups };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [blocks, columns, texts, view.size],
-  );
+  }, [blocks, columns, texts, isWide, view.size]);
   const bands = blocks.map((b) => ({
     key: b.key,
     columns: b.columns.length,
@@ -140,15 +161,19 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
 
   // It opens on this month, whose values are the next ones to type in.
   const now = rows.findIndex((r) => (r.is === 'month' ? r.when === thisMonth : r.is === 'year' && r.when === thisMonth.slice(0, 4)));
+  const spots = useMemo(() => columns.map((c) => ({ key: c.id })), [columns]);
   const { chosen, choose, stay, goTo, goBack } = useChosen({
-    grid, columns,
+    grid,
+    columns: spots,
     rows: all,
     start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c) => c.is === 'one')) },
     again: [from, view.rows, view.size],
-    // What folded away is in the total for its kind.
-    headOf: (key) => {
+    // Another figure of the same, or else the total for its kind when it folded away.
+    headOf: (id) => {
+      const key = keyIn(id);
       const is = book.holdings.find((h) => h.key === key)?.is;
-      return is ? `${is} total` : key === WEALTH ? undefined : WEALTH;
+      const next = [key, `${is} total`, WEALTH].flatMap((k) => columns.find((c) => c.key === k && c.leads)?.id ?? []);
+      return next[next.indexOf(id) + 1];
     },
   });
   const isMarked = useMemo(() => Object.entries(book.changed).some(([when, cells]) => Object.keys(cells).some((key) => isHolding(key) && isWorthForGoogle(book, when, key))), [book]);
@@ -163,7 +188,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
       today={today}
       onDo={(how, label, toast, key) => {
         session.plan(how, label, toast);
-        if (key) goTo({ key });
+        if (key) goTo({ key: columnId(key, 'worth') });
       }}
       onClose={() => {
         setSetting(null);
@@ -206,7 +231,7 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   // ---- typing, copying, filling ----
   /** The holding that a cell is about, when something can be typed there. */
   const openTo = (r: Row | undefined, c: HoldingColumn | undefined): Holding | null => {
-    if (!r || c?.is !== 'one' || !(r.is === 'expected' || (r.is === 'month' && view.show === 'worth'))) return null;
+    if (!r || c?.is !== 'one' || !((r.is === 'expected' && c.leads) || (r.is === 'month' && c.show === 'worth'))) return null;
     return canType(c.of[0], r.when, today) ? c.of[0] : null;
   };
   const rates = new Set(book.holdings.filter((h) => h.is === 'rate').map((h) => catKey(h.name)));
@@ -245,14 +270,16 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     kindOf: (r) => r.is,
     canType: (r, c) => !!openTo(r, c),
     contentOf: (r, c) => {
-      const { n, as } = figureOf(w, view.show, r, c);
+      const { n, as } = figureOf(w, r, c);
       const e = c.is === 'one' && openTo(r, c) ? worthAt(book, r.when, c.key) : null;
       return e ?? (n === undefined ? null : as === 'money' ? Math.round(n * 100) / 100 : n);
     },
     textOf: (r, c) => {
-      const { n, as } = figureOf(w, view.show, r, c);
+      const { n, as } = figureOf(w, r, c);
       return n === undefined ? '' : as === 'percent' ? writeGrowth(Math.round(n * 1000) / 1000) : String(as === 'rate' ? n : Math.round(n * 100) / 100);
     },
+    // Values from another sheet stand right beside each other there, without the other figures between them.
+    ...(isWide ? { outside: { every: columns, isWorkedOut: () => false, misfit: (text, r, c) => (text.trim() && !openTo(r, c) ? 1 : 0) } } : {}),
   };
   const does = editing({
     cells, copied,
@@ -262,11 +289,15 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   });
 
   const at = { row: all[chosen.at.row], column: columns[chosen.at.col] };
-  const said = holdingSays(book, w, figures, view.show, at.row, at.column);
+  /** The month that the graphs are at. */
+  const inMonth = isBottom(at.row) || at.row.is === 'now' ? w.last : spanOf(w, at.row)[1];
+  const said = holdingSays(book, w, figures, at.row, at.column);
   const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => {
-    const { n, as } = figureOf(w, view.show, r, c);
-    return n === undefined || as !== 'money' ? [] : [n];
+    const { n, as } = figureOf(w, r, c);
+    return n === undefined || as !== 'money' ? [] : [{ n, show: c.show }];
   });
+  /** A value and what was paid in for it don't add up to anything. */
+  const isSummed = picked.length > 1 && picked.every((p) => p.show === picked[0].show);
   /** What the prices say about the chosen cell, when that isn't what it has. */
   const byPrices = (() => {
     const h = openTo(at.row, at.column);
@@ -290,21 +321,21 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
     <div className="screen planning holdings">
       <header className="screen-head">
         <h1>Holdings</h1>
-        <TableTools view={view} onView={changeView} years={years} onNow={goBack} ticks={[yearTick('Year rows', view, changeView), ...(track === null ? [] : [graphs.tick])]} hidden={hidden.size} hides="Ones with nothing in them for a year" adds={adds} more={<button onClick={() => setHasShares(true)}>Shares…</button>}>
-          <Choice label="Figures" all={SHOW} value={view.show} onChoose={(show) => changeView({ show })} />
+        <TableTools view={view} onView={changeView} years={years} onNow={goBack} ticks={[yearTick('Year rows', view, changeView), graphs.tick]} hidden={hidden.size} hides="Ones with nothing in them for a year" adds={adds} more={<button onClick={() => setHasShares(true)}>Shares…</button>}>
+          <Choices label="Figures" all={SHOW} chosen={view.show} onChoose={(show) => changeView({ show })} />
         </TableTools>
       </header>
       <Bar
-        key={`${at.row.is} ${at.row.when} ${at.column.key}`}
+        key={`${at.row.is} ${at.row.when} ${at.column.id}`}
         name={at.column.name}
         onColumn={at.column.is === 'one' ? () => setSetting({ holding: at.column.of[0] }) : undefined}
-        where={timeText(book, w, at.row)}
+        where={`${isWide && figureName(at.column) && !isBottom(at.row) ? `${figureName(at.column)}, ` : ''}${timeText(book, w, at.row)}`}
         text={entry(chosen.at)}
         onType={(text) => onType(chosen.at, text)}
         onDone={() => grid.current?.focus()}
         figure={said.figure}
         says={said.says}
-        more={picked.length > 1 ? sumText(picked, money) : said.more}
+        more={isSummed ? sumText(picked.map((p) => p.n), money) : said.more}
       >
         {(send) =>
           isExpected ? (
@@ -322,13 +353,24 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
           )
         }
       </Bar>
-      <Beside graphs={graphs.isOn && track !== null && <OnTrackGraph track={track} />}>
+      <Beside
+        graphs={
+          graphs.isOn && (
+            <>
+              {track !== null && <OnTrackGraph track={track} />}
+              <ReturnGraph book={book} w={w} when={inMonth} one={at.column.is === 'one' ? at.column.of[0] : undefined} />
+              <HistoryGraph book={book} w={w} when={inMonth} />
+            </>
+          )
+        }
+      >
         <Grid
           ref={grid}
           label="Holdings"
           size={view.size}
           headWidth={Math.round(HEAD * view.size)}
           bands={bands}
+          groups={isWide ? groups : undefined}
           columns={gridColumns}
           rows={gridRows}
           after={more.below}
@@ -369,12 +411,12 @@ export function Holdings({ state, session, toGoogle }: { state: State; session: 
   );
 }
 
-function textOf(book: Book, w: Worths, show: Show, r: Row, c: HoldingColumn): GridText {
-  const its = figureOf(w, show, r, c);
+function textOf(book: Book, w: Worths, r: Row, c: HoldingColumn): GridText {
+  const its = figureOf(w, r, c);
   const isMonth = r.is === 'month';
   const isAhead = r.is === 'month' && r.ahead;
-  const isValue = show === 'worth' && c.is === 'one';
-  const isGrowth = r.is === 'expected' && c.is === 'one';
+  const isValue = c.show === 'worth' && c.is === 'one';
+  const isGrowth = r.is === 'expected' && c.is === 'one' && c.leads;
   /** Whether what was typed in is what the cell shows. */
   const isTyped = isGrowth || (isMonth && isValue);
   const entry = isTyped ? worthAt(book, r.when, c.key) : null;
@@ -385,7 +427,7 @@ function textOf(book: Book, w: Worths, show: Show, r: Row, c: HoldingColumn): Gr
   if (n === undefined || (as === 'money' && Math.abs(n) < 0.005 && entry === null)) return { text: '', className: mark };
   const isCost = c.earns === 'costs';
   /** Whether it is about a gain, so that green is good and red is bad. */
-  const isGain = !isBottom(r) ? c.is === 'growth' || c.is === 'return' || ((show === 'gain' || show === 'rate') && c.key !== WEALTH) : r.is !== 'paid' && r.is !== 'expected';
+  const isGain = !isBottom(r) ? c.is === 'growth' || c.is === 'return' || c.show === 'gain' || c.show === 'rate' : r.is !== 'paid' && r.is !== 'expected';
   const small = as === 'percent' ? 0.0005 : 0.5;
   const className = [
     isGain && !isCost && (n < -small ? 'minus' : n > small && !isAhead ? 'plus' : ''),

@@ -18,6 +18,23 @@ export function Choice<T extends string>({ label, all, value, onChoose }: { labe
   );
 }
 
+/** The same for what can stand side by side. One of them always stays on. */
+export function Choices<T extends string>({ label, all, chosen, onChoose }: { label: string; all: Record<T, string>; chosen: T[]; onChoose: (v: T[]) => void }) {
+  return (
+    <span className="zoom several" role="group" aria-label={label} title="Tick more than one to see them side by side">
+      {(Object.keys(all) as T[]).map((k) => {
+        const isOn = chosen.includes(k);
+        return (
+          <label key={k} className={isOn ? 'on' : undefined}>
+            <input type="checkbox" checked={isOn} onChange={() => (isOn && chosen.length === 1 ? undefined : onChoose((Object.keys(all) as T[]).filter((x) => (x === k ? !isOn : chosen.includes(x)))))} />
+            {all[k]}
+          </label>
+        );
+      })}
+    </span>
+  );
+}
+
 export interface Tick {
   name: string;
   hint?: string;

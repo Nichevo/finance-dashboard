@@ -183,6 +183,8 @@ export interface Book {
   behind: Tab[];
   /** The tabs that you put away yourself, or brought back, by name. Older plans by age are away on their own. */
   away: Record<string, boolean>;
+  /** The tabs that you gave a button of their own in the menu, or took it from, by name. */
+  bar: Record<string, boolean>;
   /** The plan by age as it was each time that it was reset, oldest first. The last one is what counts. */
   resets: PlanReset[];
   /**
@@ -193,7 +195,7 @@ export interface Book {
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [], away: {}, resets: [] });
+export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [], away: {}, bar: {}, resets: [] });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 

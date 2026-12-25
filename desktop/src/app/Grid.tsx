@@ -34,6 +34,16 @@ export interface GridColumn {
   words?: boolean;
 }
 
+/** A name over the columns that are about the same thing. */
+export interface GridGroup {
+  key: string;
+  /** How many columns it goes over. */
+  columns: number;
+  className: string;
+  head: ReactNode;
+  title?: string;
+}
+
 export interface GridBand {
   key: string;
   /** How many columns it goes over. */
@@ -88,6 +98,8 @@ interface Props {
   size: number;
   headWidth: number;
   bands: GridBand[];
+  /** When there is more than one column about the same thing, all of the columns are in one of these. */
+  groups?: GridGroup[];
   columns: GridColumn[];
   rows: GridRow[];
   /** What comes behind the last row. */
@@ -181,7 +193,7 @@ interface Edit {
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function Grid({ ref, label, size, headWidth, bands, columns, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
+export function Grid({ ref, label, size, headWidth, bands, groups, columns, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -466,6 +478,7 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
 
   const line = held?.place && <div className="drop-line" style={{ left: lefts[held.place.line] }} />;
   let first = 0;
+  let group = 0;
   return (
     <div
       ref={box}
@@ -523,7 +536,21 @@ export function Grid({ ref, label, size, headWidth, bands, columns, rows, after,
             );
           })}
         </div>
-        <div role="row" className="sheet-row names">
+        {groups && (
+          <div role="row" className="sheet-row names groups">
+            <div className="corner" />
+            {groups.map((g) => {
+              const at = group;
+              group += g.columns;
+              return (
+                <div role="columnheader" key={g.key} data-col={at} aria-colspan={g.columns} className={g.className} title={g.title} style={{ gridColumn: `span ${g.columns}` }} onClick={() => !pointed.current && onSelect({ at: { row: selection.at.row, col: at }, to: { row: selection.at.row, col: at + g.columns - 1 } })}>
+                  {g.head}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div role="row" className={groups ? 'sheet-row names figures' : 'sheet-row names'}>
           <div className="corner" />
           {columns.map((c, i) => (
             <div role="columnheader" key={c.key} data-col={i} className={c.className} title={c.title} onClick={() => !pointed.current && onSelect({ at: { row: at.row, col: i }, to: { row: at.row, col: i } })}>

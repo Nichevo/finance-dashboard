@@ -232,9 +232,9 @@ function returnsTab(w: Worths, blocks: HoldingBlock[], cellOf: CellOf): OutTab {
 export function holdingTabs(book: Book, figures: Figures, planning: PlanningCells): { tabs: OutTab[]; cellOf: CellOf } {
   const w = worthsOf(book, figures);
   const options = { folded: new Set<string>(), months: w.months, hidden: hiddenHoldings(book, w), all: true };
-  const blocks = holdingBlocks(book, w, { show: 'worth', ...options });
+  const blocks = holdingBlocks(book, w, { shows: ['worth'], ...options });
   if (!blocks.length || !w.months.length) return { tabs: [], cellOf: () => undefined };
   const { tab, cellOf } = monthsTab(book, figures, planning, w, blocks);
-  const returns = holdingBlocks(book, w, { show: 'rate', ...options }).filter((b) => b.key !== WEALTH);
+  const returns = holdingBlocks(book, w, { shows: ['rate'], ...options }).filter((b) => b.key !== WEALTH);
   return { tabs: [tab, ...(returns.length ? [returnsTab(w, returns, cellOf)] : [])], cellOf };
 }

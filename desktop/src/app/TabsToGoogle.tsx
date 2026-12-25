@@ -14,9 +14,10 @@ import type { Session } from './session';
 export function TabChanges({ paste, session }: { paste: TabPaste; session: Session }) {
   const rows = paste.rows.flatMap((r) => r.steps).reduce((n, s) => n + s.n, 0);
   const cells = paste.blocks.reduce((n, b) => n + b.cells, 0) + paste.empty.reduce((n, e) => n + e.cells.length, 0);
+  const names = [...new Set([...paste.rows, ...paste.blocks, ...paste.empty].map((x) => x.tab))];
   return (
     <section className="card plan-changes">
-      <NotThereYet cells={cells} rows={rows} screen="Other tabs" />
+      <NotThereYet cells={cells} rows={rows} screen={names.length > 3 ? `${names.length} tabs` : list(names)} />
       {paste.rows.map(({ tab, steps }) => (
         <div key={tab} className="row-steps">
           <p>

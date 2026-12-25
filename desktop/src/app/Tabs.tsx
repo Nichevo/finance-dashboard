@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProper
 import { asShown } from '../model/asShown';
 import { planHeadersIn, planTabIn } from '../model/forApp';
 import { planIn } from '../model/graphs';
-import { awayIn, putAway, usedBy } from '../model/resets';
+import { awayIn, putAway, putInBar, usedBy, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
 import { calcOf } from '../model/tabCalc';
 import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea, type TabClip } from '../model/tabClip';
@@ -46,26 +46,27 @@ interface View {
   /** Whether the tabs that were put away are in the list as well. */
   away: boolean;
 }
+const readView = readOver<View>({ tab: '', size: 1, away: false });
 
 interface Props {
   state: State;
   session: Session;
+  /** The tabs with a button of their own in the menu, which aren't in the list here. */
+  bar: BarTab[];
+  /** The tab to open, for someone who comes from its own screen. */
+  first?: string;
   toGoogle: () => void;
+  toOwn: (tab: string) => void;
 }
 
-export function Tabs({ state, session, toGoogle }: Props) {
+export function Tabs({ state, session, bar, first, toGoogle, toOwn }: Props) {
   const { book } = state;
-  const [view, setView] = useSaved<View>('other-tabs', readOver({ tab: '', size: 1, away: false }));
+  const [view, setView] = useSaved('other-tabs', readView, (v) => (first ? { ...v, tab: first } : v));
   const { part } = state.app;
-  const main = useMemo(() => planTabIn(part), [part]);
   const away = useMemo(() => awayIn(book, part), [book, part]);
-  const listed = book.tabs.filter((t) => !away.has(t.name));
-  const tab = book.tabs.find((t) => t.name === view.tab && (view.away || !away.has(t.name))) ?? listed[0] ?? book.tabs[0];
-  const [isResetting, setResetting] = useState(false);
-  const calc = useMemo(() => calcOf(book, session.time()), [book, session]);
-  const graphs = useGraphs();
-  const headers = useMemo(() => planHeadersIn(part), [part]);
-  const place = useMemo(() => tab && planIn(tab, headers), [tab, headers]);
+  const others = book.tabs.filter((t) => !bar.some((b) => b.tab === t.name));
+  const listed = others.filter((t) => !away.has(t.name));
+  const tab = others.find((t) => t.name === view.tab && (view.away || !away.has(t.name))) ?? listed[0] ?? others[0];
   if (!tab) {
     return (
       <div className="screen">
@@ -73,13 +74,19 @@ export function Tabs({ state, session, toGoogle }: Props) {
           <h1>Other tabs</h1>
         </header>
         <div className="card empty">
-          <p>The other tabs of your sheet go here, such as your plans for later, your loans and your what-ifs, with the formulas that they have there.</p>
-          <p>Load a fresh copy of your Google sheet to bring them in.</p>
-          <div className="actions">
-            <button className="primary" onClick={toGoogle}>
-              Load a copy
-            </button>
-          </div>
+          {book.tabs.length ? (
+            <p>All tabs of your sheet have a button of their own in the menu.</p>
+          ) : (
+            <>
+              <p>The other tabs of your sheet go here, such as your plans for later, your loans and your what-ifs, with the formulas that they have there.</p>
+              <p>Load a fresh copy of your Google sheet to bring them in.</p>
+              <div className="actions">
+                <button className="primary" onClick={toGoogle}>
+                  Load a copy
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -90,12 +97,17 @@ export function Tabs({ state, session, toGoogle }: Props) {
       {(t.changed || t.steps) && <i className="swatch changed" title="Something in it isn’t in Google yet" />}
     </button>
   );
-  const isMain = tab.name === main;
+  const isAway = away.has(tab.name);
   const put = (isOut: boolean) => session.plan((b) => putAway(b, tab.name, isOut), `${isOut ? 'putting away' : 'bringing back'} ${tab.name}`, isOut ? `Put ${tab.name} away. Formulas that look at it keep working.` : `${tab.name} is back in the list.`);
   return (
-    <div className="screen planning other-tabs">
-      <header className="screen-head">
-        <h1>Other tabs</h1>
+    <TabScreen
+      state={state}
+      session={session}
+      tab={tab}
+      title="Other tabs"
+      size={view.size}
+      onSize={(size) => setView({ size })}
+      names={
         <nav className="tab-names" aria-label="Tabs">
           {listed.map(nameOf)}
           {away.size > 0 && (
@@ -103,8 +115,84 @@ export function Tabs({ state, session, toGoogle }: Props) {
               {view.away ? 'Put away:' : `Put away (${away.size})`} <span aria-hidden="true">{view.away ? '◂' : '▸'}</span>
             </button>
           )}
-          {view.away && book.tabs.filter((t) => away.has(t.name)).map(nameOf)}
+          {view.away && others.filter((t) => away.has(t.name)).map(nameOf)}
         </nav>
+      }
+      about={
+        <>
+          {!isAway && (
+            <button
+              className="link small"
+              title="It gets a button of its own there"
+              onClick={() => {
+                session.plan((b) => putInBar(b, tab.name, true), `giving ${tab.name} its own button`);
+                toOwn(tab.name);
+              }}
+            >
+              Move it to the menu
+            </button>
+          )}
+          <Away tab={tab} book={book} isAway={isAway} onPut={put} />
+        </>
+      }
+    />
+  );
+}
+
+/** A tab with a button of its own in the menu. */
+export function OwnTab({ state, session, own, onMove }: { state: State; session: Session; own: BarTab; onMove: () => void }) {
+  // The size of the letters is the same as for the other tabs.
+  const [{ size }, setView] = useSaved('other-tabs', readView);
+  return (
+    <TabScreen
+      state={state}
+      session={session}
+      tab={state.book.tabs.find((t) => t.name === own.tab)!}
+      title={own.label}
+      size={size}
+      onSize={(to) => setView({ size: to })}
+      about={
+        <button
+          className="link small"
+          onClick={() => {
+            session.plan((b) => putInBar(b, own.tab, false), `moving ${own.tab} to Other tabs`);
+            onMove();
+          }}
+        >
+          Move it to Other tabs
+        </button>
+      }
+    />
+  );
+}
+
+interface ScreenProps {
+  state: State;
+  session: Session;
+  tab: Tab;
+  title: string;
+  /** The tabs to choose from. */
+  names?: ReactNode;
+  size: number;
+  onSize: (size: number) => void;
+  /** What goes below the table, about the tab itself. */
+  about: ReactNode;
+}
+
+function TabScreen({ state, session, tab, title, names, size, onSize, about }: ScreenProps) {
+  const { book } = state;
+  const { part } = state.app;
+  const [isResetting, setResetting] = useState(false);
+  const calc = useMemo(() => calcOf(book, session.time()), [book, session]);
+  const graphs = useGraphs();
+  const headers = useMemo(() => planHeadersIn(part), [part]);
+  const place = useMemo(() => planIn(tab, headers), [tab, headers]);
+  const isMain = useMemo(() => tab.name === planTabIn(part), [tab.name, part]);
+  return (
+    <div className="screen planning other-tabs">
+      <header className="screen-head">
+        <h1>{title}</h1>
+        {names}
         {place && (
           <div className="actions">
             {isMain && part && <button onClick={() => setResetting(true)}>Reset the plan…</button>}
@@ -118,10 +206,10 @@ export function Tabs({ state, session, toGoogle }: Props) {
         tabs={book.tabs}
         calc={calc}
         session={session}
-        size={view.size}
-        onSize={(size) => setView({ size })}
+        size={size}
+        onSize={onSize}
         graphs={(at) => graphs.isOn && place && <AgeGraph key={tab.name} book={book} tab={tab} place={place} headers={headers} resets={isMain ? book.resets : []} calc={calc} at={at} clock={session.clock} />}
-        about={!isMain && <Away tab={tab} book={book} isAway={away.has(tab.name)} onPut={put} />}
+        about={about}
       />
       {isResetting && part && <ResetDialog state={state} part={part} session={session} onClose={() => setResetting(false)} />}
     </div>
