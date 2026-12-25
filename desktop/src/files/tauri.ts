@@ -53,7 +53,8 @@ export function tauriComputer(): Computer {
     writeAppPart: (folder, text) => call('write_app_part', { folder, text }),
     writeLocked: (bytes) => call('write_locked', bytes),
     prices: () => call('read_prices'),
-    wantPrices: (symbols) => call('want_prices', { symbols }),
+    pastPrices: () => call('read_past_prices'),
+    wantPrices: (wanted) => call('want_prices', { wanted }),
     copy: (text) => navigator.clipboard.writeText(text),
     beforeClose: (finish) => {
       const win = getCurrentWindow();

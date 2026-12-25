@@ -17,7 +17,7 @@ import { entryAt } from './planEdit';
 import { hiddenColumns, type Hidden } from './planHide';
 import { blocksOf, cellAt, colourOf, lastTwelve, nextTwelve, sumAt, yearsOf, type TableColumn, type TableRow } from './planTable';
 import type { Prices } from './prices';
-import { pricesIn } from './googlePrices';
+import { pricesFor } from './googlePrices';
 import { awayIn } from './resets';
 import { inside, plainName, workbookIn } from './workbooks';
 import { KEPT, resetsTab } from './resetsCopy';
@@ -248,7 +248,7 @@ export function spreadsheetOf(book: Book, from: string, now: string, prices: Pri
 export function workbookCopy(book: Book, key: string, from: string, now: string, prices: Prices | null = null): Uint8Array {
   const [w, its] = [workbookIn(book, key)!, inside(book, key)!];
   const away = awayIn(its, null);
-  const { tabs } = tabsCopy(its, sheetTime(new Date(now)), [ABOUT], undefined, pricesIn(w, prices));
+  const { tabs } = tabsCopy(its, sheetTime(new Date(now)), [ABOUT], undefined, pricesFor(w, prices));
   const lines = [
     `A copy of ${plainName(w.file)} in your Finance Tool, made on ${dateLabel(now.slice(0, 10))}.`,
     '',

@@ -9,7 +9,7 @@ import type { Figures } from './figures';
 import type { Worths } from './holdings';
 import type { OutCell, OutTab } from './makeXlsx';
 import { ownCells, planPlaces } from './ownCells';
-import { partsFor, PRICE, type PriceOf } from './sheetCalc';
+import { partsFor, PRICE, type Market } from './sheetCalc';
 import { Fault, partsOf, type One, type Part } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { calcOf } from './tabCalc';
@@ -109,9 +109,9 @@ export interface OwnFigures {
 }
 
 /** `taken` are the names that the copy's own tabs have. Another workbook has no figures of the tool in it. */
-export function tabsCopy(book: Book, now: number, taken: string[], ours?: OwnFigures, priceOf?: PriceOf): TabsCopy {
+export function tabsCopy(book: Book, now: number, taken: string[], ours?: OwnFigures, market?: Market): TabsCopy {
   if (!book.tabs.length) return { tabs: [], noRows: 0 };
-  const calc = calcOf(book, now, ours?.figures, ours?.worths, priceOf);
+  const calc = calcOf(book, now, ours?.figures, ours?.worths, market);
   const place = book.google?.plan;
   const bankTab = book.google?.tab;
   const names = new Names(taken);

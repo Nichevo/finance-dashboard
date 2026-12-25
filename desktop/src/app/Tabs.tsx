@@ -3,7 +3,8 @@ import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, use
 import type { AssetRow } from '../../../src/model/extras';
 import { asShown } from '../model/asShown';
 import { planHeadersIn, planTabIn, thingsTabIn } from '../model/forApp';
-import { needsPrices } from '../model/googlePrices';
+import { asksForPast, needsPrices } from '../model/googlePrices';
+import { fillsTable, tableOf } from '../model/priceTables';
 import { planByAge, planIn } from '../model/graphs';
 import { awayIn, cellId, putAway, putInBar, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
@@ -11,7 +12,7 @@ import { calcOf } from '../model/tabCalc';
 import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, isBlankThere, kindOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
 import { newLines, type LineStep } from '../model/rowSteps';
-import { PRICE, type Calc } from '../model/sheetCalc';
+import { OVER, PRICE, type Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
 import { headingOf, insertColumns, insertRows, removeColumns, removeRows, setWidths, wordsIn } from '../model/tabRows';
 import { usedBy } from '../model/tabList';
@@ -482,7 +483,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
         ...(look?.italic ? { fontStyle: 'italic' } : {}),
         ...(side ? { textAlign: side } : {}),
       };
-      const isKept = has.f !== undefined && calc.kept(tab.name, row, col) !== undefined;
+      const isKept = has.f !== undefined && ![undefined, OVER].includes(calc.kept(tab.name, row, col));
       const mark = col === marks?.col ? marks.by.get(row) : undefined;
       const isAbove = above && row < above.head ? above.moved.get(cellId(row, col)) : undefined;
       const classes = [isTried && 'tried', isChanged && 'changed', isAbove !== undefined && 'moved', isKept && 'kept', v instanceof Fault && 'fault', mark?.className].filter(Boolean).join(' ');
@@ -515,7 +516,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
       return done.get(id)!;
     };
   }, [tab, plan, calc, rows, columns, size, valueAt, marks, above]);
-  const hasKept = useMemo(() => tab.cells.some((line, r) => line.some((c, i) => c?.f !== undefined && unknownIn(c.f)?.length !== 0 && calc.kept(tab.name, r + 1, i + 1) !== undefined)), [tab, calc]);
+  const hasKept = useMemo(() => tab.cells.some((line, r) => line.some((c, i) => c?.f !== undefined && c.v !== '' && unknownIn(c.f)?.length !== 0 && ![undefined, OVER].includes(calc.kept(tab.name, r + 1, i + 1)))), [tab, calc]);
 
   // ---- typing, copying, filling ----
   const placeAt = (c: Cell) => ({ row: rows[c.row], col: columns[c.col].col });
@@ -523,19 +524,32 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     const b = blockOf(s);
     return { rows: rows.slice(b.top, b.bottom + 1), cols: columns.slice(b.left, b.right + 1).map((c) => c.col) };
   };
-  const put = (entries: TabEntry[], did: Did, how = (b: Book) => enterCells(b, tab.name, entries)) => {
+  const put = (all: TabEntry[], did: Did, how = (b: Book, entries: TabEntry[]) => enterCells(b, tab.name, entries)) => {
+    // A table goes with its formula, and otherwise stays the way that the formula fills it.
+    const stays = (e: TabEntry) => {
+      const table = tableOf(tab, e.row, e.col);
+      return !!table && !all.some((x) => x.row === table.row && x.col === table.col);
+    };
+    const entries = all.filter((e) => !stays(e));
+    const n = all.length - entries.length;
+    const left = n ? `${plural(n, 'cell')} ${n === 1 ? 'is' : 'are'} in a table that fills itself in, so ${n === 1 ? 'it' : 'they'} stayed as before.` : '';
+    if (!entries.length) return left && session.tell(left);
     const what = entries.length === 1 ? cellName(entries[0].row, entries[0].col) : plural(entries.length, 'cell');
-    session.plan(how, `${did} ${what} in ${tab.name}`, entries.length > 1 ? `${DONE[did]} ${what}.` : undefined);
+    session.plan((b) => how(b, entries), `${did} ${what} in ${tab.name}`, entries.length > 1 || left ? `${DONE[did]} ${what}. ${left}`.trim() : undefined);
   };
   /** What is in a cell, the way that it would be typed. Formulas have the names of the variables. */
   const written = (has: Typed | undefined, row: number, col: number) => (has?.f === undefined ? typedText(has ?? undefined, lookOf(row, col)) : `=${withNames(has.f, called)}`);
   const entry = (c: Cell) => {
     const { row, col } = placeAt(c);
-    return written(cellIn(tab, row, col), row, col);
+    const has = cellIn(tab, row, col);
+    // A day in a table has a time as well, which would come out as a long number.
+    return tableOf(tab, row, col) ? asShown(has?.v, lookOf(row, col)?.format) : written(has, row, col);
   };
   const onType = (c: Cell, text: string): string | null => {
     if (text === entry(c)) return null;
     const { row, col } = placeAt(c);
+    const table = tableOf(tab, row, col);
+    if (table) return `This is in the table of ${cellName(table.row, table.col)}, which fills itself in.`;
     try {
       const had = lookOf(row, col);
       const { look, ...to } = readTyped(withoutNames(text, called, cellIn(tab, row, col)?.f), had, !!within);
@@ -571,7 +585,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     // What was cut out has moved now. Pasting it again makes a copy of it.
     if (copied.clip?.isCut) copied.clip = { ...copied.clip, isCut: false };
     const { entries, bad } = pasted;
-    put(entries, 'pasting', (b) => pasteInto(b, tab.name, pasted));
+    put(entries, 'pasting', (b, fits) => pasteInto(b, tab.name, { ...pasted, entries: fits }));
     if (bad) session.tell(`${plural(bad, 'cell')} had a formula that the tool can’t read, so ${bad === 1 ? 'it' : 'they'} stayed as before.`, { bad: true });
   };
   const onClear = (s: Selection) => {
@@ -671,10 +685,17 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
   }, [selection, rows, columns, tab, valueAt]);
   const format = lookOf(row, col)?.format;
   const hasPrice = has?.f !== undefined && has.f.toUpperCase().includes(PRICE);
-  const says = kept !== undefined && v instanceof Fault ? 'MarketMonitor hasn’t found a price for this yet.'
+  const table = tableOf(tab, row, col);
+  const isPast = asksForPast(has?.f);
+  const says = table ? (has?.grown ? `Filled in by the formula in ${cellName(table.row, table.col)}, with MarketMonitor’s prices` : `Filled in by the formula in ${cellName(table.row, table.col)}, in Google`)
+    : within && fillsTable(has?.f) && !(v instanceof Fault) ? 'Fills in this table. What Google had stays, and MarketMonitor’s prices go on from there.'
+    : kept === OVER ? 'From your last copy. Those days are over, so it stays like that.'
+    : kept !== undefined && v instanceof Fault ? 'MarketMonitor hasn’t found a price for this yet.'
+    : kept !== undefined && within && isPast ? 'From your last copy, until MarketMonitor has the prices of those days.'
     : kept !== undefined && within && needsPrices(has!.f!) ? 'The price is from your last copy, until MarketMonitor has a newer one.'
     : kept !== undefined ? unknownIn(has!.f!)?.length ? 'Only Google can fetch this, so it is what your last copy had.' : `The tool doesn’t have ${kept}, so this is what your last copy had.`
     : v instanceof Fault ? (FAULTS[v.name] ?? 'It can’t be worked out.')
+    : hasPrice && isPast ? 'With MarketMonitor’s prices of those days'
     : hasPrice && within?.prices ? `With MarketMonitor’s prices, saved ${when(Date.parse(within.prices))}`
     : has?.f !== undefined ? 'Worked out by this formula'
     : v === null ? 'Empty' : 'Typed in';

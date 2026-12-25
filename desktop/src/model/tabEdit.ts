@@ -126,7 +126,7 @@ export function enterTab(tab: Tab, entries: TabEntry[]): Tab {
 export const asBefore = (tab: Tab): Tab => (tab.changed ? enterTab(tab, Object.entries(tab.changed).map(([cell, was]) => ({ ...placeOf(cell), to: was }))) : tab);
 
 /** The number of a look in the list, where it is put when it isn't there yet. */
-function numberOf(looks: Look[], look: Look): number {
+export function numberOf(looks: Look[], look: Look): number {
   const text = JSON.stringify(look);
   const at = looks.findIndex((l) => JSON.stringify(l) === text);
   return at < 0 ? looks.push(look) - 1 : at;

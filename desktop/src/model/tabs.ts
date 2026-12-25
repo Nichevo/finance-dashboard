@@ -13,6 +13,8 @@ import type { CellValue, Grid, Look } from './xlsx';
 export interface TabCell extends Input {
   /** What it looks like, by the number in the tab's `looks`. Not set when it looks like any other cell. */
   s?: number;
+  /** The tool put it in the table of a formula above it, which grows by itself in Google too. */
+  grown?: true;
 }
 
 /** What was typed into a cell, or null for nothing. */

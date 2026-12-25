@@ -19,7 +19,7 @@ const { shares } = placeShares(loaded, FAKE_SHARES);
 const book: Book = { ...loaded, shares };
 const holding = (key: string, b = book) => b.holdings.find((h) => h.key === key)!;
 /** The prices as they are at noon on a day, on this PC. */
-const pricesAt = (day: string, b = book): Prices => readPrices(fakePrices(wantedPrices(b, null), new Date(`${day}T12:00:00`)))!;
+const pricesAt = (day: string, b = book): Prices => readPrices(fakePrices(wantedPrices(b, null).symbols, new Date(`${day}T12:00:00`)))!;
 const month = '2027-01';
 const JAN = pricesAt('2027-01-25');
 const at = (b: Book, key: string, m = month) => worthAt(b, m, key);

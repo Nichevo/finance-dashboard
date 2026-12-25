@@ -4,6 +4,7 @@ import { newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
 import { demoComputer, type DemoComputer } from '../files/demo';
 import { readBook } from '../model/book';
+import { fromSerial } from '../model/dates';
 import { figuresOf } from '../model/figures';
 import { readyForGoogle, waiting } from '../model/googleSync';
 import { makeXlsx } from '../model/makeXlsx';
@@ -16,10 +17,10 @@ import { enterCells, placeOf, readTyped, tabsForGoogle } from '../model/tabEdit'
 import { copyTab, renameTab } from '../model/tabList';
 import { insertColumns, setWidths } from '../model/tabRows';
 import { cellIn } from '../model/tabs';
-import { workbookIn } from '../model/workbooks';
+import { inside, workbookIn } from '../model/workbooks';
 import { openWorkbook } from '../model/xlsx';
 import { LIST } from '../sample/investments';
-import { fakePrices } from '../sample/shares';
+import { fakeClose, fakePast, fakePrices } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { Session } from './session';
 
@@ -308,7 +309,7 @@ describe('shares and prices', () => {
   async function priced(day = at(25)) {
     const clock = { now: day };
     const pc = demoComputer();
-    pc.prices = async () => (pc.wanted.length ? fakePrices(pc.wanted, clock.now) : null);
+    pc.prices = async () => (pc.wanted.symbols.length ? fakePrices(pc.wanted.symbols, clock.now) : null);
     const { s } = await begun(pc, () => clock.now);
     const found = placeShares(s.get().book, (await s.sharesFrom())!.found).shares;
     const value = (key: string, month = '2027-01') => s.get().book.worth[month]?.[key];
@@ -317,7 +318,7 @@ describe('shares and prices', () => {
 
   it('asks for the exchange rates, and fills them in once there are prices', async () => {
     const { pc, s, value } = await priced();
-    expect(pc.wanted).toEqual(['NZDAUD=X', 'NZDUSD=X']);
+    expect(pc.wanted).toEqual({ symbols: ['NZDAUD=X', 'NZDUSD=X'], since: {} });
     expect([s.get().prices, s.get().past]).toEqual([null, []]);
     await s.refresh();
     expect(s.get().toast).toMatchObject({ text: 'Filled in 2 values for January 2027 from share prices and exchange rates.', undo: true });
@@ -334,7 +335,7 @@ describe('shares and prices', () => {
   it('saves your shares, and fills in what they are worth', async () => {
     const { pc, s, found, value } = await priced();
     await s.price(found);
-    expect(pc.wanted).toEqual(['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ']);
+    expect(pc.wanted.symbols).toEqual(['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ']);
     await s.price(found);
     s.shares(found);
     expect(s.get().toast).toMatchObject({ text: 'Saved your shares, and filled in 2 values for January 2027.' });
@@ -463,7 +464,7 @@ describe('another workbook', () => {
   async function both() {
     const clock = { now: new Date('2027-01-21T09:00:00+13:00') };
     const pc = demoComputer();
-    pc.prices = async () => (pc.wanted.length ? fakePrices(pc.wanted, clock.now) : null);
+    pc.prices = async () => (pc.wanted.symbols.length ? fakePrices(pc.wanted.symbols, clock.now) : null);
     const { s } = await begun(pc, () => clock.now);
     const file = (await pc.downloads()).find((f) => f.name.startsWith('Investments'))!;
     await s.loadSheet(file);
@@ -477,7 +478,8 @@ describe('another workbook', () => {
     expect(s.get()).toMatchObject({ busy: null, checks: { [KEY]: { file: file.name, tabs: { differences: [] } } } });
     expect(s.get().book.google!.file).toBe('Sample finances.xlsx');
     expect([units(s, 'Zedcorp'), units(s, 'US dollars')]).toEqual([22, 120]);
-    expect(pc.wanted).toEqual(['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ']);
+    // One of its tabs has prices by week since the start of a year, and another one the rate at the end of each month.
+    expect(pc.wanted).toEqual({ symbols: ['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ'], since: { 'NZDUSD=X': '2026-07-16', ZZZQ: '2025-12-22' } });
     s.undo();
     expect([s.get().book.workbooks, s.get().book.shares]).toEqual([[], undefined]);
   });
@@ -507,10 +509,36 @@ describe('another workbook', () => {
   it('asks for the price of something new', async () => {
     const { pc, s } = await both();
     type(s, 'C11', '=10*GOOGLEFINANCE("NYSE:ZZNW")');
-    await vi.waitFor(() => expect(pc.wanted).toContain('ZZNW'));
+    await vi.waitFor(() => expect(pc.wanted.symbols).toContain('ZZNW'));
     const want = vi.spyOn(pc, 'wantPrices');
     type(s, 'C2', '8100');
     expect(want).not.toHaveBeenCalled();
+  });
+
+  it('goes on with a table of prices, week after week, and saves it', async () => {
+    const { pc, s, clock } = await both();
+    const lines = (x = s) => workbookIn(x.get().book, KEY)!.tabs.find((t) => t.name === 'Prices by week')!.cells;
+    pc.pastPrices = async () => fakePast(pc.wanted.since, clock.now);
+    await s.price();
+    // The copy has the weeks up to 18 December, and that of 15 January is the last one that is over.
+    const grown = lines().filter((line) => line[0]?.grown);
+    expect(grown.map((line) => fromSerial(line[0]!.v as number))).toEqual(['2026-12-25', '2027-01-01', '2027-01-08', '2027-01-15']);
+    expect(grown[3][1]).toMatchObject({ v: fakeClose('ZZZQ', '2027-01-15'), grown: true });
+    // It isn't something that you did.
+    expect([s.get().past.at(-1)?.label, tabsForGoogle(inside(s.get().book, KEY)!)]).toEqual(['loading Investments - sample.xlsx', null]);
+    await s.finish();
+    const other = new Session(pc);
+    await other.start();
+    expect(lines(other).filter((line) => line[0]?.grown)).toHaveLength(4);
+    clock.now = new Date('2027-01-24T09:00:00+13:00');
+    await s.price();
+    expect(lines().filter((line) => line[0]?.grown)).toHaveLength(5);
+    // A new one is there as soon as its formula is, and goes with it.
+    const type = (text: string) => s.inside(KEY).plan((b) => enterCells(b, 'Prices by week', [{ ...placeOf('E1'), to: text ? readTyped(text, undefined, true) : null }]), 'typing');
+    type('=GOOGLEFINANCE("NASDAQ:ZZZQ","close",DATE(2027,1,1),TODAY(),"DAILY")');
+    expect([lines()[0][5], lines()[1][5]].map((c) => c?.v)).toEqual(['Close', fakeClose('ZZZQ', '2027-01-01')]);
+    type('');
+    expect(lines().some((line) => line[4]?.v !== undefined || line[5]?.v !== undefined)).toBe(false);
   });
 
   it('goes on finding the shares when their tab gets a column and another name', async () => {

@@ -1,6 +1,6 @@
 /** Another workbook that the app reads, such as the one with your investments: its tabs, one at a time. */
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { pricesIn } from '../model/googlePrices';
+import { isNewer, pricesFor } from '../model/googlePrices';
 import { awayIn, putAway } from '../model/resets';
 import { calcOf } from '../model/tabCalc';
 import { NO_NAMES } from '../model/variables';
@@ -26,8 +26,8 @@ export function WorkbookScreen({ state, session, id, title }: { state: State; se
   const { prices } = state;
   // MarketMonitor can have saved newer ones since.
   useEffect(() => void session.price(), [session]);
-  const priceOf = useMemo(() => pricesIn(its, prices), [its, prices]);
-  const calc = useMemo(() => calcOf(book, session.time(), undefined, undefined, priceOf), [book, session, priceOf]);
+  const market = useMemo(() => pricesFor(its, prices), [its, prices]);
+  const calc = useMemo(() => calcOf(book, session.time(), undefined, undefined, market), [book, session, market]);
   const away = useMemo(() => awayIn(book, null), [book]);
   const seen = its.tabs.filter((t) => view.away || !away.has(t.name));
   const nth = useRef(0);
@@ -67,7 +67,7 @@ export function WorkbookScreen({ state, session, id, title }: { state: State; se
         called={NO_NAMES}
         only={null}
         marks={null}
-        within={{ key: id, ...(priceOf ? { prices: prices!.saved } : {}) }}
+        within={{ key: id, ...(prices && isNewer(prices, its) ? { prices: prices.saved } : {}) }}
       />
     </div>
   );

@@ -58,6 +58,14 @@ export function fakePrices(symbols: string[], now: Date): string {
   });
 }
 
+/** The closes since the days that were asked for. */
+export function fakePast(since: Record<string, string>, now: Date): string {
+  const today = now.toISOString().slice(0, 10);
+  const daysFrom = (from: string) => Array.from({ length: Math.max(0, toSerial(today) - toSerial(from)) }, (_, i) => addDays(from, i)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()));
+  const known = Object.entries(since).filter(([symbol]) => PRICES[symbol]);
+  return JSON.stringify({ app: 'MarketMonitor', saved: now.toISOString(), closes: Object.fromEntries(known.map(([symbol, from]) => [symbol, Object.fromEntries(daysFrom(from).map((d) => [d, fakeClose(symbol, d)]))])) });
+}
+
 /** The way it comes out of Google Sheets, which leaves its own functions in there as text. */
 const asSaved = (formula: string) => `IFERROR(__xludf.DUMMYFUNCTION("${formula.replace(/"/g, '""')}"),1234.5)`;
 

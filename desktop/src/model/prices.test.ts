@@ -24,15 +24,34 @@ describe('the file with prices', () => {
   });
 });
 
+describe('the file with prices of earlier years', () => {
+  const NOW = JSON.stringify({ saved: '2026-12-23T00:00:00Z', prices: [] });
+  it('is read beside the other one', () => {
+    const past = JSON.stringify({ app: 'MarketMonitor', closes: { ZZZQ: { '2017-01-06': 5, '2017-01-09': 0, soon: 3 }, QZZX: null } });
+    expect([...readPrices(NOW, past)!.past]).toEqual([['ZZZQ', { '2017-01-06': 5 }], ['QZZX', {}]]);
+    expect(readPrices(NOW, past)!.past).toBe(readPrices(NOW, past)!.past);
+  });
+
+  it('can be missing, or be something else', () => {
+    for (const bad of [null, '', '{', 'null', '[]', '{"closes":3}']) expect(readPrices(NOW, bad)!.past.size).toBe(0);
+  });
+});
+
 describe('which prices are needed', () => {
   it('asks for the shares, their currencies and the exchange rates in the table', () => {
     const book = loadedBook();
-    expect(wantedPrices(book, null)).toEqual(['NZDAUD=X', 'NZDUSD=X']);
+    expect(wantedPrices(book, null)).toEqual({ symbols: ['NZDAUD=X', 'NZDUSD=X'], since: {} });
     const b = withShares(book, ['ZZZQ', 'ZZKL.NZ', 'ZZL.L', 'ZZKL.NZ', '$CAD', 'ZZV.V'].map((s) => share(s)));
-    expect(wantedPrices(b, null)).toEqual(['NZDAUD=X', 'NZDCAD=X', 'NZDGBP=X', 'NZDUSD=X', 'ZZKL.NZ', 'ZZL.L', 'ZZV.V', 'ZZZQ']);
+    expect(wantedPrices(b, null).symbols).toEqual(['NZDAUD=X', 'NZDCAD=X', 'NZDGBP=X', 'NZDUSD=X', 'ZZKL.NZ', 'ZZL.L', 'ZZV.V', 'ZZZQ']);
     // Its own price says what the currency is.
-    const known: Prices = { saved: '', unknown: new Set(), all: new Map([['ZZV.V', { symbol: 'ZZV.V', currency: 'EUR', closes: {} }]]) };
-    expect(wantedPrices(b, known)).toContain('NZDEUR=X');
+    const known: Prices = { saved: '', unknown: new Set(), all: new Map([['ZZV.V', { symbol: 'ZZV.V', currency: 'EUR', closes: {} }]]), past: new Map() };
+    expect(wantedPrices(b, known).symbols).toContain('NZDEUR=X');
+  });
+
+  it('says from which day on when a formula goes further back', () => {
+    const asked = { symbols: ['ZZZQ', 'QZZX'], codes: ['USD', 'NZD'], since: { ZZZQ: '2020-01-01', USD: '2017-01-01', NZD: '2017-01-01' } };
+    const { symbols, since } = wantedPrices(loadedBook(), null, asked);
+    expect([symbols, since]).toEqual([['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZZQ'], { 'NZDUSD=X': '2017-01-01', ZZZQ: '2020-01-01' }]);
   });
 
   it('knows the code of a currency that goes by another name', () => {
@@ -72,7 +91,7 @@ describe('what something cost on a day', () => {
 
   it('counts pence as pounds', () => {
     const all = new Map<string, Price>([['ZZL.L', { symbol: 'ZZL.L', currency: 'GBp', closes: { '2026-12-18': 250 } }], ['NZDGBP=X', { symbol: 'NZDGBP=X', currency: 'GBP', closes: { '2026-12-18': 0.45 } }]]);
-    expect(quoteOn({ saved: '', all, unknown: new Set() }, 'ZZL.L', '2026-12-20')).toEqual({ price: 2.5, code: 'GBP', rate: 0.45 });
+    expect(quoteOn({ saved: '', all, unknown: new Set(), past: new Map() }, 'ZZL.L', '2026-12-20')).toEqual({ price: 2.5, code: 'GBP', rate: 0.45 });
   });
 
   it('goes by the day on this PC', () => {

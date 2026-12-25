@@ -100,12 +100,14 @@ From the 21st of each month on, the table fills in what the shares were worth on
 are values like the ones that you type, so they also go to the Google sheet.
 
 The prices come from [MarketMonitor](https://github.com/Nichevo/marketmonitor), a program on the same PC that does go
-online. The two leave each other a file in `%LOCALAPPDATA%\MarketMonitor prices`:
+online. The two leave each other files in `%LOCALAPPDATA%\MarketMonitor prices`:
 
 - `finance-tool.wanted.json`, from this tool, has the symbols that it needs a price for: `{ "app": "Finance Tool",
-  "symbols": ["ABC.NZ", "NZDUSD=X"] }`. It never says how many you have or what they are worth.
+  "symbols": ["ABC.NZ", "NZDUSD=X"], "since": { "ABC.NZ": "2017-01-01" } }`. The days in `since` are for a formula that goes back
+  further than a year. It never says how many you have or what they are worth.
 - `finance-tool.prices.json`, from MarketMonitor, has when it was `saved`, the `prices`, each with its `symbol`, `currency`,
   `closes` (by the date on its own exchange) and `last` (`at` and `price`), and the symbols that are `unknown`.
+- `finance-tool.past.json`, also from MarketMonitor, has all `closes` since those days, by symbol.
 
 Without that program, everything works as before, and you type the values yourself.
 
@@ -233,7 +235,13 @@ called what the file is, up to the first dash: **Investments** for "Investments 
 - Its tabs work like the other tabs: typing, formulas, copying, rows, columns, new tabs, undo, and what isn't in Google yet. Its
   formulas only look at its own tabs.
 - `GOOGLEFINANCE("NZE:ABC")` and `GOOGLEFINANCE("CURRENCY:USDNZD")` get the price from MarketMonitor, once that has a newer one than
-  the last copy. Prices with a day or a period, and what Google imports from a website, stay as they were in the last copy.
+  the last copy. What Google imports from a website stays as it was in the last copy.
+- `GOOGLEFINANCE("NZE:ABC","close",DATE(2017,1,1),TODAY(),"WEEKLY")` fills a table with a price for each week, and one without `"WEEKLY"`
+  has each day. What Google had in it stays, and MarketMonitor's prices go on from there: every week gets a line by itself. When a share is
+  split, all earlier prices change, and then the whole table comes from MarketMonitor. Nobody can type in these lines, and they aren't
+  something to put in Google, because its own table has them too.
+- A price of one day or a few, such as the exchange rate at the end of a month, stays the way that Google had it once that time is over.
+  A new one, or one with another day in it, goes by MarketMonitor's prices.
 - Shares are typed once. When the workbook has a line for each of them, such as `=12.5*GOOGLEFINANCE("NZE:ABC")`, Holdings goes by
   the number in there.
 - The app gets its figures from here, worked out with those prices.
@@ -294,7 +302,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     columns that come and go (`tabRows.ts`) with every formula after that (`rowSteps.ts`), whole tabs and what a fresh copy leaves
     of all this (`tabList.ts`), and how the master file has them (`tabFile.ts`)
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
-    prices for Google's own function (`googlePrices.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
+    prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
+    (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
   - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`)
@@ -332,6 +341,9 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - Google's download ends an open range, such as `C2:C`, at the last row of the tab that the formula is in, which can be too soon. In
   another workbook such a range goes on to the end again.
 - A price that nobody has found yet is `#N/A`, and so is every total with it, instead of a total that is too low.
+- MarketMonitor gets its prices from Yahoo. What that has for a currency on a day is the rate at the start of it, so the rate at the end
+  of a day is the one of the day after. A week counts once its Friday has a price, or once it is over. It has no volumes, highs or lows,
+  so a formula that asks for those keeps what Google had.
 - In the spreadsheet copy, the other tabs look for the plan's figures where Google has them. A tab of its own has them there,
   taken from the copy's planning table, so a change in that comes through.
 - A plan that was kept never changes any more, whatever a fresh copy brings. Resetting twice on one day leaves the last one.
