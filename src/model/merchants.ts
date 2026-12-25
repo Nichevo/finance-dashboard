@@ -72,7 +72,7 @@ export function cleanMerchant(raw: string, c: Cleaner): string {
     if (!hit) break;
     words = words.slice(0, words.length - hit.length);
   }
-  // A place glued to the last word: "KAGURAAUCKLAND" -> "KAGURA".
+  // A place glued to the last word: "MIRABELLAKESIDE" -> "MIRABEL".
   if (words.length) {
     const last = words[words.length - 1];
     const glued = c.places.find((p) => p.length === 1 && p[0].length >= 4 && last.length > p[0].length + 2 && last.endsWith(p[0]));

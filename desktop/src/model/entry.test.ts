@@ -3,9 +3,9 @@ import { besidesParts, describeEntry, entryFrom, formulaFor, lookedAt, looksArou
 
 /** So many months ago it was worth 100 and as much more, and the price was a tenth of that. The meter has nothing yet. */
 const look: Look = (back, of) => (of === null ? 100 + back : of === '# price' ? (100 + back) / 10 : undefined);
-const NAMES: Record<string, string> = { price: '# price', 'units (kwh)': '# units', 'power ($)': 'power', '10% [new]': '# new', orbit: '$ orbit' };
+const NAMES: Record<string, string> = { price: '# price', 'units (kwh)': '# units', 'power ($)': 'power', '10% [new]': '# new', skylight: '$ skylight' };
 const keyOf = (name: string) => NAMES[name.toLowerCase()];
-const nameOf = (key: string) => ({ '# price': 'Price', '# units': 'Units (kWh)', power: 'Power ($)', '$ orbit': 'Orbit' })[key] ?? key;
+const nameOf = (key: string) => ({ '# price': 'Price', '# units': 'Units (kWh)', power: 'Power ($)', '$ skylight': 'Skylight' })[key] ?? key;
 const read = (text: string) => readEntry(text);
 
 describe('what is typed into a cell', () => {
@@ -83,7 +83,7 @@ describe('formulas that look at other columns', () => {
   });
 
   it('can choose', () => {
-    expect(readEntry('IF([orbit] last month < 0, 50, 0)', keyOf)).toBe('if([$ orbit] last month < 0, 50, 0)');
+    expect(readEntry('IF([skylight] last month < 0, 50, 0)', keyOf)).toBe('if([$ skylight] last month < 0, 50, 0)');
     expect(worth('if([# price] last month > 10, 5, 7)', look)).toBe(5);
     expect(worth('if([# price] last month < 10, 5, 7)', look)).toBe(7);
     expect(worth('max(last month, [# price], 105)', look)).toBe(105);
@@ -147,10 +147,10 @@ describe('formulas of a sheet', () => {
   });
 
   describe('and of columns beside it', () => {
-    const KEYS: Record<number, string> = { 4: '# price', 5: '# units', 6: '$ orbit' };
+    const KEYS: Record<number, string> = { 4: '# price', 5: '# units', 6: '$ skylight' };
     const wide = (formula: string) => entryFrom(formula, 40, 3, number, (col) => KEYS[col], 10);
     const cells = (back: number, of: string | null) => {
-      const letter = of === null ? 'C' : { '# price': 'D', '# units': 'E', '$ orbit': 'Loans!F' }[of];
+      const letter = of === null ? 'C' : { '# price': 'D', '# units': 'E', '$ skylight': 'Loans!F' }[of];
       return letter && `${letter}${40 - back}`;
     };
 
@@ -172,7 +172,7 @@ describe('formulas of a sheet', () => {
 
     it('writes the cells of other tabs, and gives up on what isn’t in the sheet', () => {
       for (const f of ['D40*E40/100', 'E40-E39', 'IF(D40="","",D40*2)', 'MAX(D40,E39,3)']) expect(formulaFor(wide(f)!, cells)).toBe(`=${f}`);
-      expect(formulaFor('12 months of [$ orbit]', cells)).toBe('=SUM(Loans!F29:F40)');
+      expect(formulaFor('12 months of [$ skylight]', cells)).toBe('=SUM(Loans!F29:F40)');
       expect(formulaFor('average 3 of [# units]', cells)).toBe('=AVERAGE(E37:E39)');
       expect(formulaFor('[# gone]*2', cells)).toBeNull();
     });

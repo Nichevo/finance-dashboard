@@ -209,8 +209,8 @@ describe('the planning table', () => {
     // As if the sheet had 58 when this was typed, and has something else now.
     s.plan((b) => ({ ...b, tabs: b.tabs.map((t) => (t.changed ? { ...t, changed: { ...t.changed, B8: { v: 58 } } } : t)) }), 'typing');
     await s.loadSheet(sheet);
-    expect(s.get().check!.tabClashes).toEqual([{ tab: 'Stop early', cell: 'B8', mine: { v: 55 }, google: { v: 60 } }]);
-    expect(cell(8, 2)!.v).toBe(60);
+    expect(s.get().check!.tabClashes).toEqual([{ tab: 'Stop early', cell: 'B8', mine: { v: 55 }, google: { v: 59 } }]);
+    expect(cell(8, 2)!.v).toBe(59);
   });
 
   it('adds a year, hides a column and changes the expense types, each as one step', async () => {
