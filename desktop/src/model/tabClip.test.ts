@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { cellName } from './sheetFormula';
-import { copyArea, fillArea, pasteArea, type TabArea } from './tabClip';
-import { enterTab, placeOf, readTyped } from './tabEdit';
+import { emptyBook, type Book } from './book';
+import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea } from './tabClip';
+import { enterCells, enterTab, placeOf, readTyped } from './tabEdit';
+import { insertRows, removeRows } from './tabRows';
 import { cellIn, type Tab } from './tabs';
 
 const EMPTY: Tab = { name: 'What if', cells: [], looks: [{}, { format: '0.0%' }, { fill: 'FFF7CC', bold: true }], widths: {}, hidden: { rows: [], cols: [] }, frozen: { rows: 0, cols: 0 } };
@@ -45,6 +47,52 @@ describe('copying cells of a tab', () => {
     const like = enterTab(tab, [{ row, col, to: { v: 100 }, look: { fill: 'FFF7CC', bold: true } }]);
     const next = enterTab(like, paste(like, 'D4', '100', copyArea(like, area('A1:A1'), text(like))).entries);
     expect(next.looks[cellIn(next, 4, 4)!.s!]).toEqual({ fill: 'FFF7CC', bold: true });
+  });
+});
+
+describe('moving cells of a tab', () => {
+  const NAME = EMPTY.name;
+  const start = typed({ A1: '100', A2: '200', B1: '=A1*2', B2: '=A2*2+A1', C1: '=SUM(A1:A2)', C2: '=SUM(A1:A9)', C3: '=$A2' });
+  const other = typed({ A1: "='What if'!B2", A2: '=B2' }, { ...EMPTY, name: 'Other' });
+  const book: Book = { ...emptyBook(), tabs: [start, other] };
+  const tabOf = (b: Book, name = NAME) => b.tabs.find((t) => t.name === name)!;
+  /** What cutting out does: the cells are copied, and then emptied. */
+  const cut = (b: Book, range: string) => {
+    const [tab, { rows, cols }] = [tabOf(b), area(range)];
+    return { clip: copyArea(tab, { rows, cols }, text(tab), true), b: enterCells(b, NAME, rows.flatMap((row) => cols.map((col) => ({ row, col, to: null })))) };
+  };
+  const pasteCut = (b: Book, cell: string, clip: ReturnType<typeof copyArea>) => pasteInto(b, NAME, paste(tabOf(b), cell, clip.text, clip));
+
+  it('has every formula look at them where they are now', () => {
+    const { b, clip } = cut(book, 'A2:B2');
+    const next = pasteCut(b, 'A6', clip);
+    expect(all(tabOf(next))).toEqual({ A1: 100, B1: '=A1*2', A6: 200, B6: '=A6*2+A1', C1: '=SUM(A1:A2)', C2: '=SUM(A1:A9)', C3: '=$A6' });
+    expect(all(tabOf(next, 'Other'))).toEqual({ A1: "='What if'!B6", A2: '=B2' });
+  });
+
+  it('takes a range along only as a whole', () => {
+    const { b, clip } = cut(book, 'A1:A2');
+    expect(all(tabOf(pasteCut(b, 'E5', clip)))).toEqual({ E5: 100, E6: 200, B1: '=E5*2', B2: '=E6*2+E5', C1: '=SUM(E5:E6)', C2: '=SUM(A1:A9)', C3: '=$E6' });
+  });
+
+  it('moves a row to a new one, also when rows were put in after it was cut out', () => {
+    const { b, clip } = cut(book, 'A2:C2');
+    const step = { at: 1, n: 1 };
+    const wider = insertRows(b, NAME, step.at, step.n, 1);
+    const now = clipAfter(clip, tabOf(wider), step)!;
+    const next = tabOf(pasteCut(wider, 'A1', now));
+    expect(all(next)).toEqual({ A1: 200, B1: '=A1*2+A2', C1: '=SUM(A2:A10)', A2: 100, B2: '=A2*2', C2: '=SUM(A2:A3)', C4: '=$A1' });
+    // What was copied before the new row doesn't know where its cells are.
+    expect(all(tabOf(pasteCut(wider, 'A1', clip))).B1).not.toBe('=A1*2+A2');
+  });
+
+  it('forgets what was copied once its rows are taken out', () => {
+    const { rows, cols } = area('A1:C2');
+    const clip = copyArea(start, { rows, cols }, text(start));
+    const less = removeRows(book, NAME, 1, 1).book;
+    expect(clipAfter(clip, tabOf(less), { at: 1, n: 1, isOut: true })).toBeNull();
+    const below = clipAfter(copyArea(start, area('A2:B2'), text(start)), tabOf(less), { at: 1, n: 1, isOut: true })!;
+    expect(all(enterTab(tabOf(less), paste(tabOf(less), 'A4', below.text, below).entries))).toMatchObject({ A4: 200, B4: '=A4*2+#REF!' });
   });
 });
 

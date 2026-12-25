@@ -143,7 +143,7 @@ export function readGoogleCopy(wb: Workbook, today: string): GoogleCopy {
     planning,
     tabs: wb.names.filter((n) => n !== tab && n !== place?.tab).flatMap((n) => {
       const other = wb.sheet(n);
-      return other ? [readTab(n, other, tab)] : [];
+      return other ? [{ ...readTab(n, other, tab), ...(wb.hidden.has(n) ? { isHidden: true as const } : {}) }] : [];
     }),
     behind: [...(place ? [readBehind(place.tab, wb.sheet(place.tab)!, (r, c) => isPlanned(places, r, c), tab)] : []), readBehind(tab, grid, isBank, tab)],
   };

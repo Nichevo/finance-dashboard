@@ -16,10 +16,12 @@ interface Table {
   onClear: (s: Selection) => void;
   /** Ctrl with D, or with R where that fills to the right. */
   onFill: (across: boolean) => void;
+  /** Ctrl with + puts rows in, and with − takes them out. Only where the rows are your own. */
+  onRows?: (isOut: boolean) => void;
 }
 
 /** Does what a key is for. The browser does the rest with the keys that aren't for the table. */
-export function onTableKey(e: KeyboardEvent, { selection, last, page, move, start, onSelect, onClear, onFill }: Table) {
+export function onTableKey(e: KeyboardEvent, { selection, last, page, move, start, onSelect, onClear, onFill, onRows }: Table) {
   const { at, to } = selection;
   const ctrl = e.ctrlKey || e.metaKey;
   const go = (down: number, across: number) => move(e.shiftKey ? to : at, down, across, e.shiftKey);
@@ -44,6 +46,7 @@ export function onTableKey(e: KeyboardEvent, { selection, last, page, move, star
   if (e.key === 'Tab' && (e.shiftKey ? at.col === 0 : at.col === last.col)) return;
   if (keys[e.key]) keys[e.key]();
   else if (ctrl && /^[dr]$/i.test(e.key) && !e.shiftKey) onFill(e.key.toLowerCase() === 'r');
+  else if (ctrl && onRows && /^[+=\-_]$/.test(e.key)) onRows(/[-_]/.test(e.key));
   else if (e.key.length === 1 && !ctrl && !e.altKey) start(at, e.key);
   else return;
   e.preventDefault();

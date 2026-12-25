@@ -89,12 +89,12 @@ export function ToEmpty({ cells }: { cells: PlanCell[] }) {
   );
 }
 
-/** How many cells aren't in the sheet yet, and what to do about that. */
-export function NotThereYet({ cells, screen }: { cells: number; screen: string }) {
-  const [isnt, it] = cells === 1 ? ['isn’t', 'it'] : ['aren’t', 'them'];
+/** How many cells aren't in the sheet yet, and rows, and what to do about that. */
+export function NotThereYet({ cells, rows = 0, screen }: { cells: number; rows?: number; screen: string }) {
+  const [isnt, it] = cells + rows === 1 ? ['isn’t', 'it'] : ['aren’t', 'them'];
   return (
     <p>
-      <strong>{plural(cells, 'cell')}</strong> that you changed in {screen} {isnt} in your sheet yet. The tool keeps {it} either way, so copy {it} when you want your sheet to have {it} too.
+      <strong>{[...(rows ? [plural(rows, 'row')] : []), ...(cells ? [plural(cells, 'cell')] : [])].join(' and ')}</strong> that you changed in {screen} {isnt} in your sheet yet. The tool keeps {it} either way, so copy {it} when you want your sheet to have {it} too.
     </p>
   );
 }

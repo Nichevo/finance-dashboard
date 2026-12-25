@@ -235,16 +235,19 @@ function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
 /** What the app reads in the other tabs, worked out again with the figures that there are now. */
 function otherTabs(book: Book, config: AppConfig, now: number, only?: string[]): SheetCopy['datasets'] {
   const calc = calcOf(book, now);
+  // Rows that were put in here move what the app reads. That is in the tool's own copy of the settings straight away.
+  const mine = parseConfig((book.tabs.find((t) => t.name === CONFIG_TAB)?.cells ?? []).map((line) => Array.from(line, (c) => String(c?.v ?? '')))).datasets;
   return Object.fromEntries(config.datasets.flatMap((d) => {
     const tab = d.workbook === '' && (!only || only.includes(d.key)) && book.tabs.find((t) => t.name === d.tab);
     if (!tab) return [];
-    const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(`${quoteTab(d.tab)}!${d.range}`);
+    const range = `${quoteTab(d.tab)}!${mine.find((m) => m.key === d.key && m.tab === d.tab)?.range ?? d.range}`;
+    const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(range);
     const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
       if (!cell || c < c0 || c > c1) return '';
       const v = cell.f === undefined ? cell.v : calc.value(tab.name, r + 1, c + 1);
       return v === null || v instanceof Fault ? '' : asShown(v, tab.looks[cell.s ?? 0]?.format);
     })));
-    const cells = sliceGrid(rows, `${quoteTab(d.tab)}!${d.range}`, 'ROWS');
+    const cells = sliceGrid(rows, range, 'ROWS');
     return cells.length ? [[d.key, cells]] : [];
   }));
 }

@@ -45,7 +45,7 @@ describe('loading a copy of the Google sheet', () => {
   });
 
   it('says so when there is no bank tab', () => {
-    const wb = { names: ['A'], sheet: () => null };
+    const wb = { names: ['A'], hidden: new Set<string>(), sheet: () => null };
     expect(() => readGoogleCopy(wb, TODAY)).toThrow(/No bank tables/);
   });
 });

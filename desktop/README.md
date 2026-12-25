@@ -121,10 +121,26 @@ forecast that you change in the planning table goes on into them straight away.
   says what Google still has.
 - What only Google can fetch, such as `GOOGLEFINANCE`, is purple and keeps the figure of the last copy. A formula that looks
   at a part of the bank tab that the tool doesn't have does so too.
-- Rows, columns and tabs are added in the Google sheet for now. A fresh copy brings them along.
+- **Rows**, above the table, puts rows in and takes them out, and so does a right-click on a row, or Ctrl with + or −. See below.
+- Columns and tabs are added in the Google sheet for now. A fresh copy brings them along.
 - **Put this tab away**, below a table, takes a tab out of the list. Formulas that look at it keep working, and **Put away** at the
   end of the list has it. Only one plan by age stays in the list by itself, the one that `AppConfig` names, so older plans and
-  scenarios are put away to begin with. Nothing changes in the Google sheet, and the spreadsheet copy has them as hidden sheets.
+  scenarios are put away to begin with, and so are the tabs that are hidden in the Google sheet. Nothing changes in the Google
+  sheet, and the spreadsheet copy has them as hidden sheets.
+
+### Rows of a list
+
+A list such as the things at home, with when they were bought and how long they last, is kept here like in a sheet.
+
+- A new row looks like the one that was picked. The formulas that the row above it and the row below it have in common go on in it, so
+  only what is different has to be typed.
+- Every formula follows along, in this tab and in the others, and so do the rows that `AppConfig` has the app read. After rows
+  were taken out, the tool says what was in them and how many formulas looked at nothing else. Undo brings them back.
+- To move a row, cut it, insert a row where it has to go, and paste it there. Formulas that looked at it go on doing so.
+- The Google screen says which rows to insert and delete in the sheet, in the words of its own menu, and in which order. Do that
+  first, and then paste the cells below it.
+- An orange corner on a row's number is a row that Google doesn't have yet. A fresh copy without it doesn't take it away, and once the
+  sheet has it, the tool knows.
 
 ### Resetting the plan
 

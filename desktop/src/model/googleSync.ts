@@ -12,6 +12,7 @@ import { keepChanges, type Clash } from './planEdit';
 import { googleNames, reshape, withOurNames } from './shape';
 import type { Kind } from './statements';
 import { keepTabs, type TabClash } from './tabEdit';
+import { redoSteps } from './tabRows';
 import { catKey } from './text';
 import { nextNzd, rateKey, type WiseRates } from './wise';
 import { colLetters } from './xlsx';
@@ -89,9 +90,10 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
   // Without a planning tab in the copy, the plan is still the one from before, with everything done to it.
   const planned = keepChanges(planning.plan.length ? reshape(read, shape) : read, book);
   const held = keepHoldings(planned.book, book);
-  const { tabs, clashes: tabClashes } = keepTabs(copy.tabs, book.tabs);
+  const again = redoSteps(copy, book.tabs);
+  const { tabs, clashes: tabClashes } = keepTabs(again.tabs, book.tabs);
   return {
-    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements, tabs }),
+    book: withForecasts({ ...held.book, rows: [...rows, ...own], statements: book.statements, tabs, behind: again.behind }),
     added, changed, gone, clashes: [...planned.clashes, ...held.clashes], tabClashes, copy, asGoogle: withForecasts(read),
   };
 }

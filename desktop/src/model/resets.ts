@@ -146,13 +146,16 @@ export function resetPlan(book: Book, plan: PlanReset, why: string): Book {
 
 export const forgetReset = (book: Book, on: string): Book => ({ ...book, resets: book.resets.filter((r) => r.on !== on) });
 
-/** The tabs that are out of the list: those that you put away, and every plan by age that isn't the one that counts. */
+/**
+ * The tabs that are out of the list: those that you put away, those that are hidden in Google, and every plan by age that
+ * isn't the one that counts.
+ */
 export function awayIn(book: Book, part: AppPart | null): Set<string> {
   const main = planTabIn(part);
   const headers = planHeadersIn(part);
   const isThere = book.tabs.some((t) => t.name === main);
-  const isOlder = (t: Tab) => isThere && t.name !== main && !!planIn(t, headers);
-  return new Set(book.tabs.filter((t) => book.away[t.name] ?? isOlder(t)).map((t) => t.name));
+  const isOut = (t: Tab) => t.name !== main && (!!t.isHidden || (isThere && !!planIn(t, headers)));
+  return new Set(book.tabs.filter((t) => book.away[t.name] ?? isOut(t)).map((t) => t.name));
 }
 
 export const putAway = (book: Book, name: string, away: boolean): Book => ({ ...book, away: { ...book.away, [name]: away } });
