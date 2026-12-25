@@ -180,7 +180,7 @@ export function App({ session }: { session: Session }) {
         {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
         {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} toWorkbook={(key) => go(`workbook ${key}`)} />}
         {workbook && <WorkbookScreen key={workbook.key} state={state} session={session} id={workbook.key} title={titles.get(workbook.key)!} />}
-        {own && <OwnTab key={own.tab} state={state} session={session} own={own} onMove={() => go(screenOf(own.tab))} />}
+        {own && <OwnTab key={own.tab} state={state} session={session} own={own} onOpen={(tab) => go(tab ? screenOf(tab) : 'tabs')} />}
         {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
         {screen === 'settings' && <Settings state={state} session={session} />}

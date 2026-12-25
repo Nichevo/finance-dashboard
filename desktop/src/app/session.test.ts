@@ -12,7 +12,9 @@ import { tick, typeTicks, typeChanges } from '../model/planTypes';
 import { addYear } from '../model/planYears';
 import { placeShares } from '../model/sharesTab';
 import { madeFrom } from '../model/spreadsheet';
-import { enterCells, placeOf, readTyped } from '../model/tabEdit';
+import { enterCells, placeOf, readTyped, tabsForGoogle } from '../model/tabEdit';
+import { copyTab, renameTab } from '../model/tabList';
+import { insertColumns, setWidths } from '../model/tabRows';
 import { cellIn } from '../model/tabs';
 import { workbookIn } from '../model/workbooks';
 import { openWorkbook } from '../model/xlsx';
@@ -213,6 +215,33 @@ describe('the planning table', () => {
     await s.loadSheet(sheet);
     expect(s.get().check!.tabClashes).toEqual([{ tab: 'Stop early', cell: 'B8', mine: { v: 55 }, google: { v: 59 } }]);
     expect(cell(8, 2)!.v).toBe(59);
+  });
+
+  it('keeps new columns and tabs when it is opened again, and when a fresh copy doesn’t have them yet', async () => {
+    const { pc, s } = await begun();
+    const before = s.get().book;
+    s.plan((b) => insertColumns(b, 'Loan faster', 3, 1, 2), 'putting a column into Loan faster');
+    s.plan((b) => setWidths(b, 'Loan faster', { 3: 180 }), 'the width of column C in Loan faster');
+    s.plan((b) => enterCells(b, 'Loan faster', [{ row: 7, col: 3, to: { v: 'Words' } }]), 'typing');
+    s.plan((b) => copyTab(b, 'Loan faster', 'Loan slower'), 'copying Loan faster');
+    s.plan((b) => renameTab(b, 'Stop early', 'Stop later'), 'renaming Stop early');
+    const { tabs } = s.get().book;
+    await s.finish();
+    const other = new Session(pc);
+    await other.start();
+    expect(other.get().book.tabs).toEqual(tabs);
+    await other.loadSheet((await pc.downloads())[0]);
+    const now = other.get().book;
+    expect(now.tabs.map((t) => t.name)).toEqual(tabs.map((t) => t.name));
+    expect(tabsForGoogle(now)).toEqual(tabsForGoogle(s.get().book));
+    expect(tabsForGoogle(now)).toMatchObject({
+      tabs: [{ is: 'rename', tab: 'Stop early', to: 'Stop later' }, { is: 'add', tab: 'Loan slower', like: 'Loan faster' }],
+      lines: [{ tab: 'Loan faster', steps: [{ at: 3, n: 1, cols: true }] }, { tab: 'Loan slower', steps: [{ at: 3, n: 1, cols: true }] }],
+    });
+    expect(now.tabs.find((t) => t.name === 'Loan slower')!.wide).toEqual({ 3: 180 });
+    expect(other.get().check).toMatchObject({ tabClashes: [], tabs: { differences: [] } });
+    for (let n = 0; n < 5; n++) s.undo();
+    expect(s.get().book).toBe(before);
   });
 
   it('adds a year, hides a column and changes the expense types, each as one step', async () => {
@@ -482,6 +511,18 @@ describe('another workbook', () => {
     const want = vi.spyOn(pc, 'wantPrices');
     type(s, 'C2', '8100');
     expect(want).not.toHaveBeenCalled();
+  });
+
+  it('goes on finding the shares when their tab gets a column and another name', async () => {
+    const { pc, s, file } = await both();
+    s.inside(KEY).plan((b) => renameTab(insertColumns(b, LIST, 2, 1, 1), LIST, 'My list'), 'renaming it');
+    const mine = () => workbookIn(s.get().book, KEY)!.tabs.find((t) => t.name === 'My list')!;
+    const has = String(cellIn(mine(), 8, 4)!.f);
+    s.inside(KEY).plan((b) => enterCells(b, 'My list', [{ row: 8, col: 4, to: { f: has.replace(/^22\*/, '30*') } }]), 'typing');
+    expect(units(s, 'Zedcorp')).toBe(30);
+    pc.chooseFile = async () => ({ ...file, modified: file.modified + 1000 });
+    expect(await s.sharesFrom()).toMatchObject({ isKept: true });
+    expect([mine().was, mine().steps, units(s, 'Zedcorp')]).toEqual([LIST, [{ at: 2, n: 1, cols: true }], 30]);
   });
 
   it('keeps what was typed here when a fresh copy comes, also through the shares window', async () => {

@@ -1,5 +1,5 @@
 /** Another workbook that the app reads, such as the one with your investments: its tabs, one at a time. */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { pricesIn } from '../model/googlePrices';
 import { awayIn, putAway } from '../model/resets';
 import { calcOf } from '../model/tabCalc';
@@ -7,6 +7,7 @@ import { NO_NAMES } from '../model/variables';
 import { inside, workbookIn } from '../model/workbooks';
 import type { Session, State } from './session';
 import { readOver, useSaved } from './tableView';
+import { NewTab, TabMenu } from './TabMenu';
 import { Away, OneTab, TabNames } from './Tabs';
 
 interface View {
@@ -29,13 +30,27 @@ export function WorkbookScreen({ state, session, id, title }: { state: State; se
   const calc = useMemo(() => calcOf(book, session.time(), undefined, undefined, priceOf), [book, session, priceOf]);
   const away = useMemo(() => awayIn(book, null), [book]);
   const seen = its.tabs.filter((t) => view.away || !away.has(t.name));
-  const tab = seen.find((t) => t.name === view.tab) ?? seen[0] ?? its.tabs[0];
+  const nth = useRef(0);
+  const tab = seen.find((t) => t.name === view.tab) ?? seen[Math.min(nth.current, seen.length - 1)] ?? its.tabs[0];
+  // When it is gone, or got another name, the one in its place is the next to look at.
+  useLayoutEffect(() => {
+    nth.current = Math.max(0, seen.indexOf(tab));
+  });
+  const onOpen = (name?: string) => setView({ tab: name ?? '' });
   const isAway = away.has(tab.name);
   return (
     <div className="screen planning other-tabs">
       <header className="screen-head">
         <h1>{title}</h1>
-        <TabNames all={its.tabs} away={away} open={tab} isWhole={view.away} onOpen={setView} />
+        <TabNames
+          all={its.tabs}
+          away={away}
+          open={tab}
+          isWhole={view.away}
+          onOpen={setView}
+          menu={<TabMenu book={book} session={keeper} tab={tab} onOpen={onOpen} isAway={isAway} />}
+          add={<NewTab book={book} session={keeper} after={tab.name} onOpen={onOpen} />}
+        />
       </header>
       <OneTab
         key={tab.name}
@@ -47,7 +62,7 @@ export function WorkbookScreen({ state, session, id, title }: { state: State; se
         size={view.size}
         onSize={(size) => setView({ size })}
         graphs={() => null}
-        about={<Away tab={tab} book={book} isAway={isAway} onPut={(isOut) => keeper.plan((b) => putAway(b, tab.name, isOut), `${isOut ? 'putting away' : 'bringing back'} ${tab.name}`, isOut ? `Put ${tab.name} away. Formulas that look at it keep working.` : `${tab.name} is back in the list.`)} />}
+        about={isAway && <Away tab={tab} book={book} onBack={() => keeper.plan((b) => putAway(b, tab.name, false), `bringing back ${tab.name}`, `${tab.name} is back in the list.`)} />}
         above={null}
         called={NO_NAMES}
         only={null}

@@ -1,7 +1,7 @@
 /** Changing the other tabs here: what is typed into their cells, and what of that isn't in Google yet. */
 import type { Book } from './book';
 import { fromDmy, fromSerial, fromYmd } from './dates';
-import { newRows, type RowStep } from './rowSteps';
+import { newLines, type LineStep } from './rowSteps';
 import { PRICE } from './sheetCalc';
 import { NotAFormula, partsOf, readFormula, cellName } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
@@ -190,31 +190,61 @@ export interface TabBlock {
   text: string;
 }
 
+/** Something to do in Google with a whole tab. */
+export type TabToDo =
+  /** `tab` is what Google calls it until then. */
+  | { is: 'rename'; tab: string; to: string }
+  | { is: 'add'; tab: string; like?: string }
+  | { is: 'remove'; tab: string };
+
 export interface TabPaste {
-  /** Rows to put in and to take out before anything is pasted, by tab. */
-  rows: { tab: string; steps: RowStep[] }[];
+  /** Tabs to add, rename and remove before anything else. */
+  tabs: TabToDo[];
+  /** Rows and columns to put in and to take out before anything is pasted, by tab. */
+  lines: { tab: string; steps: LineStep[] }[];
   blocks: TabBlock[];
   /** Cells that were emptied here, by tab. */
   empty: { tab: string; cells: string[] }[];
 }
 
+/** Google doesn't have it, not even another tab that it is a copy of. So all of it has to be pasted there. */
+export const isBlankThere = ({ made }: Tab) => !!made && !made.isThere && made.like === undefined;
+
+/** What to do in Google with whole tabs. A copy is made of a tab by the name that it has by then, and before that one is removed. */
+function tabsToDo({ tabs, gone }: Pick<Book, 'tabs' | 'gone'>): TabToDo[] {
+  return [
+    ...tabs.flatMap((t): TabToDo[] => (t.was === undefined ? [] : [{ is: 'rename', tab: t.was, to: t.name }])),
+    ...tabs.flatMap((t): TabToDo[] => (t.made && !t.made.isThere ? [{ is: 'add', tab: t.name, ...(t.made.like === undefined ? {} : { like: t.made.like }) }] : [])),
+    ...gone.map((tab): TabToDo => ({ is: 'remove', tab })),
+  ];
+}
+
 /** What was changed in the other tabs and isn't in Google yet. Null when there is nothing. */
 export function tabsForGoogle(book: Book): TabPaste | null {
-  const out: TabPaste = { rows: [], blocks: [], empty: [] };
+  const out: TabPaste = { tabs: tabsToDo(book), lines: [], blocks: [], empty: [] };
   for (const tab of book.tabs) {
-    if (tab.steps) out.rows.push({ tab: tab.name, steps: tab.steps });
+    const isBlank = isBlankThere(tab);
+    if (tab.steps && !isBlank) out.lines.push({ tab: tab.name, steps: tab.steps });
     if (!tab.changed) continue;
     const places = Object.keys(tab.changed).map((cell) => ({ cell, ...placeOf(cell), is: typedIn(tab, cell) }));
     const empty = places.filter((p) => !p.is).map((p) => p.cell);
     if (empty.length) out.empty.push({ tab: tab.name, cells: empty });
     const full = new Map(places.filter((p) => p.is).map((p) => [p.cell, { ...p, isBetween: false }]));
-    // Nothing is in a new row yet, so what is empty between its cells can go along.
-    for (const row of newRows(tab.steps)) {
-      const cols = [...full.values()].flatMap((p) => (p.row === row ? [p.col] : []));
-      for (let col = Math.min(...cols); col < Math.max(...cols); col++) {
-        const cell = cellName(row, col);
-        if (!full.has(cell)) full.set(cell, { cell, row, col, is: null, isBetween: true });
+    // Nothing is in a new row, column or tab yet, so what is empty between its cells can go along.
+    const between = (some: { row: number; col: number }[]) => {
+      const [rows, cols] = [some.map((p) => p.row), some.map((p) => p.col)];
+      for (let row = Math.min(...rows); row <= Math.max(...rows); row++) {
+        for (let col = Math.min(...cols); col <= Math.max(...cols); col++) {
+          const cell = cellName(row, col);
+          if (!full.has(cell)) full.set(cell, { cell, row, col, is: null, isBetween: true });
+        }
       }
+    };
+    const those = [...full.values()];
+    if (isBlank) between(those);
+    else {
+      for (const row of newLines(tab.steps)) between(those.filter((p) => p.row === row));
+      for (const col of newLines(tab.steps, true)) between(those.filter((p) => p.col === col));
     }
     // A block goes as far down as it can, and then to the right for as long as every cell is there.
     for (const p of [...full.values()].sort((a, b) => a.col - b.col || a.row - b.row)) {
@@ -226,13 +256,13 @@ export function tabsForGoogle(book: Book): TabPaste | null {
       const cols = Array.from({ length: right - p.col + 1 }, (_, i) => p.col + i);
       const lines = rows.map((r) => cols.map((c) => forPaste(typedText(cellIn(tab, r, c), tab.looks[cellIn(tab, r, c)?.s ?? 0]))).join('\t'));
       const cells = rows.flatMap((r) => cols.map((c) => cellName(r, c)));
-      const between = cells.filter((c) => full.get(c)!.isBetween).length;
+      const gaps = cells.filter((c) => full.get(c)!.isBetween).length;
       for (const c of cells) full.delete(c);
       // A block of nothing but empty cells has nothing to say.
-      if (between < cells.length) out.blocks.push({ tab: tab.name, from: p.cell, to: cellName(bottom, right), cells: cells.length - between, text: lines.join('\n') });
+      if (gaps < cells.length) out.blocks.push({ tab: tab.name, from: p.cell, to: cellName(bottom, right), cells: cells.length - gaps, text: lines.join('\n') });
     }
   }
-  return out.rows.length || out.blocks.length || out.empty.length ? out : null;
+  return out.tabs.length || out.lines.length || out.blocks.length || out.empty.length ? out : null;
 }
 
 /** On one line, because a new line or a tab starts another cell. Dates go year first, so that no setting can swap the day and the month. */

@@ -1,6 +1,6 @@
 /** Copying, pasting and filling cells in the other tabs. Formulas move along to where they go, as in a sheet. */
 import type { Book } from './book';
-import { formulaAfter, formulaMoved, rowAfter, type Move, type RowStep } from './rowSteps';
+import { formulaAfter, formulaMoved, lineAfter, type Move, type LineStep } from './rowSteps';
 import { enterCells, readTyped, type TabEntry } from './tabEdit';
 import { cellIn, type Tab, type Typed } from './tabs';
 import { parseDelimited } from './text';
@@ -21,12 +21,14 @@ interface Clipped {
 
 /** What was copied last, so that pasting it here keeps its formulas and its looks. */
 export interface TabClip {
+  /** The tab that it was copied in. */
+  tab: string;
   text: string;
   cells: Clipped[][];
-  /** It was cut out, so it is moved: its formulas go on looking at the same cells, and others go on looking at it. */
+  /** It was cut out, so it is moved: its formulas go on looking at the same cells, and others go on looking at it. In another tab it is only copied. */
   isCut: boolean;
   /** The rows that had been put in and taken out by then. With others, the cells aren't where they were. */
-  steps?: RowStep[];
+  steps?: LineStep[];
 }
 
 const clipped = (tab: Tab, row: number, col: number): Clipped => {
@@ -36,19 +38,21 @@ const clipped = (tab: Tab, row: number, col: number): Clipped => {
 
 /** `text` says what a cell shows. */
 export const copyArea = (tab: Tab, { rows, cols }: TabArea, text: (row: number, col: number) => string, isCut = false): TabClip => ({
+  tab: tab.name,
   text: rows.map((r) => cols.map((c) => text(r, c).replace(/[\r\n\t]+/g, ' ')).join('\t')).join('\n'),
   cells: rows.map((r) => cols.map((c) => clipped(tab, r, c))),
   isCut,
   steps: tab.steps,
 });
 
-/** What was copied, once rows were put in or taken out. `now` is the tab after that. Null when some of it isn't there any more. */
-export function clipAfter(clip: TabClip, now: Tab, step: RowStep): TabClip | null {
+/** What was copied, once rows or columns were put in or taken out. `now` is the tab after that. Null when some of it isn't there any more. */
+export function clipAfter(clip: TabClip, now: Tab, step: LineStep): TabClip | null {
+  if (clip.tab !== now.name) return clip;
   const cells = clip.cells.map((line) => line.flatMap((c): Clipped[] => {
-    const row = rowAfter(c.row, step);
-    return row === null ? [] : [{ ...c, row, is: c.is?.f === undefined ? c.is : { f: formulaAfter(c.is.f, now.name, step, true) } }];
+    const [row, col] = step.cols ? [c.row, lineAfter(c.col, step)] : [lineAfter(c.row, step), c.col];
+    return row === null || col === null ? [] : [{ ...c, row, col, is: c.is?.f === undefined ? c.is : { f: formulaAfter(c.is.f, now.name, step, true) } }];
   }));
-  return cells.every((line) => line.length) ? { ...clip, cells, steps: now.steps } : null;
+  return cells.every((line, i) => line.length === clip.cells[i].length) ? { ...clip, cells, steps: now.steps } : null;
 }
 
 /** What a cell gets from another one. */
@@ -67,11 +71,12 @@ const onward = (from: number[], n: number) => [...from.slice(0, n), ...Array.fro
  */
 export function pasteArea(tab: Tab, from: TabArea, picked: { rows: number; cols: number }, text: string, clip: TabClip | null): { entries: TabEntry[]; bad: number; move?: Move } {
   const lines = parseDelimited(text, '\t');
-  const isAsThen = JSON.stringify(clip?.steps) === JSON.stringify(tab.steps);
+  const isHere = clip?.tab === tab.name;
+  const isAsThen = !isHere || JSON.stringify(clip.steps) === JSON.stringify(tab.steps);
   const mine = clip && isAsThen && clip.text === text.replace(/\r\n/g, '\n').replace(/\n$/, '') ? clip : null;
   const [h, w] = mine ? [mine.cells.length, mine.cells[0].length] : [lines.length, Math.max(0, ...lines.map((l) => l.length))];
   if (!h || !w) return { entries: [], bad: 0 };
-  if (mine?.isCut) {
+  if (mine?.isCut && isHere) {
     const [rows, cols] = [onward(from.rows, h), onward(from.cols, w)];
     const move: Move = { rows: new Map(mine.cells.map((line, i) => [line[0].row, rows[i]])), cols: new Map(mine.cells[0].map((c, j) => [c.col, cols[j]])) };
     const entries = mine.cells.flatMap((line, i) => line.map(({ is, look }, j): TabEntry => ({ row: rows[i], col: cols[j], to: is?.f === undefined ? is : { f: formulaMoved(is.f, tab.name, move, true) }, look })));

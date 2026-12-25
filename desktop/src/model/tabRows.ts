@@ -1,20 +1,40 @@
 /**
- * Putting rows into one of the other tabs, and taking them out. Every formula that looks there follows along, as in a
- * sheet, and so does what the app reads. Google gets the same rows in the same places, one step after the other, and
- * until it has them they are put into every fresh copy again.
+ * Putting rows and columns into one of the other tabs, and taking them out. Every formula that looks there follows along,
+ * as in a sheet, and so does what the app reads. Google gets the same rows and columns in the same places, one step after
+ * the other, and until it has them they are put into every fresh copy again.
  */
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import type { Book } from './book';
-import { addStep, formulaAfter, newRows, rangeAfter, rowAfter, type RowStep } from './rowSteps';
+import { addStep, formulaAfter, lineAfter, newLines, rangeAfter, stepsOf, type LineStep } from './rowSteps';
 import { cellName } from './sheetFormula';
 import { asBefore, enterTab, placeOf, type TabEntry } from './tabEdit';
-import { cellIn, sameTyped, sizeOf, unknownIn, type Tab } from './tabs';
+import { cellIn, sameTyped, sizeOf, unknownIn, USUAL_WIDTH, widthOf, type Tab } from './tabs';
 import { shiftFormula } from './xlsx';
 
+type Cells = Tab['cells'];
 const count = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
 
+/** The rows of a tab after a step in it. A row in which nothing changes stays the same one. */
+function cellsAfter(cells: Cells, { at, n, cols, isOut }: LineStep): Cells {
+  if (!cols) return at > cells.length ? cells : [...cells.slice(0, at - 1), ...(isOut ? [] : count(0, n).map(() => [])), ...cells.slice(isOut ? at - 1 + n : at - 1)];
+  return cells.map((line) => {
+    if (line.length < at) return line;
+    const next = [...line.slice(0, at - 1), ...(isOut ? [] : count(0, n).map(() => undefined)), ...line.slice(isOut ? at - 1 + n : at - 1)];
+    while (next.length && !next.at(-1)) next.pop();
+    return next;
+  });
+}
+
+/** What a tab has by the number of a line, such as the widths of its columns, after a step in them. */
+const byLine = <T>(all: Record<number, T>, step: LineStep): Record<number, T> =>
+  Object.fromEntries(Object.entries(all).flatMap(([line, has]) => {
+    const next = lineAfter(Number(line), step);
+    return next === null ? [] : [[next, has]];
+  }));
+
 /** All tabs after a step in one of them. */
-export function tabsAfter(tabs: Tab[], name: string, step: RowStep): Tab[] {
+export function tabsAfter(tabs: Tab[], name: string, step: LineStep): Tab[] {
+  const way = step.cols ? 'cols' : 'rows';
   return tabs.map((tab) => {
     const isIn = tab.name === name;
     const after = <T extends { f?: string }>(cell: T): T => {
@@ -22,28 +42,34 @@ export function tabsAfter(tabs: Tab[], name: string, step: RowStep): Tab[] {
       return f === cell.f ? cell : { ...cell, f };
     };
     // A row in which nothing changes stays the same one, so that it doesn't have to be written out again.
-    let cells = tab.cells.map((line) => {
+    const cells = tab.cells.map((line) => {
       const next = line.map((c) => c && after(c));
       return next.some((c, i) => c !== line[i]) ? next : line;
     });
     const { changed: was = {}, ...rest } = tab;
     const changed = Object.entries(was).flatMap(([cell, typed]) => {
       const { row, col } = placeOf(cell);
-      const next = isIn ? rowAfter(row, step) : row;
-      return next === null ? [] : [[cellName(next, col), typed && after(typed)] as const];
+      const next = isIn ? lineAfter(step.cols ? col : row, step) : 0;
+      if (next === null) return [];
+      return [[isIn ? cellName(step.cols ? row : next, step.cols ? next : col) : cell, typed && after(typed)] as const];
     });
-    if (isIn && step.at <= cells.length) cells = step.isOut ? cells.filter((_, i) => rowAfter(i + 1, step) !== null) : [...cells.slice(0, step.at - 1), ...count(0, step.n).map(() => []), ...cells.slice(step.at - 1)];
     return {
       ...rest,
-      cells,
-      ...(isIn ? { hidden: { ...tab.hidden, rows: tab.hidden.rows.flatMap((r) => rowAfter(r, step) ?? []) }, frozen: { ...tab.frozen, rows: rangeAfter(0, tab.frozen.rows, step)![1] } } : {}),
+      cells: isIn ? cellsAfter(cells, step) : cells,
+      ...(isIn
+        ? {
+            hidden: { ...tab.hidden, [way]: tab.hidden[way].flatMap((l) => lineAfter(l, step) ?? []) },
+            frozen: { ...tab.frozen, [way]: rangeAfter(0, tab.frozen[way], step)![1] },
+            ...(step.cols ? { widths: byLine(tab.widths, step), ...(tab.wide ? { wide: byLine(tab.wide, step) } : {}) } : {}),
+          }
+        : {}),
       ...(changed.length ? { changed: Object.fromEntries(changed) } : {}),
     };
   });
 }
 
-/** The app reads some tabs from one row to another, as its settings say. Those rows move as well. `key` is the workbook that the tab is in. */
-function settingsAfter(config: Tab, key: string, name: string, step: RowStep): Tab {
+/** The app reads a part of some tabs, as its settings say. What that part is moves as well. `key` is the workbook that the tab is in. */
+function settingsAfter(config: Tab, key: string, name: string, step: LineStep): Tab {
   const text = (row: number, col: number) => String(cellIn(config, row, col)?.v ?? '').trim();
   const head = Array.from(config.cells[0] ?? [], (_, i) => text(1, i + 1).toLowerCase());
   const [type, tab, range, workbook] = ['type', 'tab', 'header', 'value'].map((h) => head.indexOf(h) + 1);
@@ -57,7 +83,7 @@ function settingsAfter(config: Tab, key: string, name: string, step: RowStep): T
 }
 
 /** Does a step in the whole book, and remembers it for Google. */
-function doStep(book: Book, tab: Tab, step: RowStep): Book {
+function doStep(book: Book, tab: Tab, step: LineStep): Book {
   const steps = addStep(tab.steps ?? [], step);
   const tabs = tabsAfter(book.tabs, tab.name, step).map(({ steps: had, ...t }): Tab => {
     const now = t.name === tab.name ? steps : had;
@@ -70,45 +96,71 @@ function doStep(book: Book, tab: Tab, step: RowStep): Book {
 }
 
 /**
- * Puts empty rows into a tab, from this row on, that look like the row `like`. A formula that the row above them and the
- * row below have in common goes on in them, such as the years since something was bought.
+ * Puts empty rows or columns into a tab, from this one on, that look like the line `like`. A formula that the lines on
+ * both sides of them have in common goes on in them, such as the years since something was bought, or a total.
  */
-export function insertRows(book: Book, name: string, at: number, n: number, like: number): Book {
+function insertLines(book: Book, name: string, at: number, n: number, like: number, cols: boolean): Book {
   const was = book.tabs.find((t) => t.name === name);
-  // Below everything that there is, the rows are empty already.
-  if (!was || at > was.cells.length) return book;
-  const next = doStep(book, was, { at, n });
+  const size = was && sizeOf(was.cells);
+  // Past everything that there is, the lines are empty already.
+  if (!size || at > (cols ? size.cols : size.rows)) return book;
+  const next = doStep(book, was, { at, n, ...(cols ? { cols } : {}) });
   const tab = next.tabs.find((t) => t.name === name)!;
-  const entries = count(1, sizeOf(tab.cells).cols).flatMap((col): TabEntry[] => {
-    const [above, below] = [cellIn(tab, at - 1, col)?.f, cellIn(tab, at + n, col)?.f];
-    const isShared = above !== undefined && below === shiftFormula(above, n + 1, 0) && !unknownIn(above)?.length;
-    const look = was.looks[cellIn(was, like, col)?.s ?? 0];
-    return count(0, n).map((i) => ({ row: at + i, col, to: isShared ? { f: shiftFormula(above, i + 1, 0) } : null, look }));
+  /** `along` counts from one side of these lines to the other, and `across` along each of them. */
+  const cell = (of: Tab, along: number, across: number) => (cols ? cellIn(of, across, along) : cellIn(of, along, across));
+  const moved = (f: string, by: number) => (cols ? shiftFormula(f, 0, by) : shiftFormula(f, by, 0));
+  const entries = count(1, cols ? size.rows : size.cols).flatMap((across): TabEntry[] => {
+    const [before, behind] = [cell(tab, at - 1, across)?.f, cell(tab, at + n, across)?.f];
+    const isShared = before !== undefined && behind === moved(before, n + 1) && !unknownIn(before)?.length;
+    const s = cell(was, like, across)?.s;
+    if (!isShared && !s) return [];
+    return count(0, n).map((i) => ({ ...(cols ? { row: across, col: at + i } : { row: at + i, col: across }), to: isShared ? { f: moved(before, i + 1) } : null, look: was.looks[s ?? 0] }));
   });
-  return { ...next, tabs: next.tabs.map((t) => (t === tab ? enterTab(t, entries) : t)) };
+  const width = widthOf(was, like);
+  const wide = cols && width !== USUAL_WIDTH ? { wide: { ...tab.wide, ...Object.fromEntries(count(at, n).map((c) => [c, width])) } } : {};
+  return { ...next, tabs: next.tabs.map((t) => (t === tab ? { ...enterTab(t, entries), ...wide } : t)) };
 }
+
+export const insertRows = (book: Book, name: string, at: number, n: number, like: number): Book => insertLines(book, name, at, n, like, false);
+export const insertColumns = (book: Book, name: string, at: number, n: number, like: number): Book => insertLines(book, name, at, n, like, true);
+
+const wordsOf = (cells: Cells[number]) => cells.flatMap((c) => (typeof c?.v === 'string' && c.f === undefined && c.v.trim() ? [c.v.trim().replace(/\s+/g, ' ')] : []));
+const short = (text: string) => (text.length > 60 ? `${text.slice(0, 59)}…` : text);
 
 /** The first words in a row, to know it by. */
-export function wordsIn(tab: Tab, row: number): string {
-  const words = (tab.cells[row - 1] ?? []).flatMap((c) => (typeof c?.v === 'string' && c.f === undefined && c.v.trim() ? [c.v.trim().replace(/\s+/g, ' ')] : []));
-  const text = words.slice(0, 2).join(', ');
-  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+export const wordsIn = (tab: Tab, row: number): string => short(wordsOf(tab.cells[row - 1] ?? []).slice(0, 2).join(', '));
+
+/** The first words in a column, which mostly are its heading. */
+export const headingOf = (tab: Tab, col: number): string => short(wordsOf(tab.cells.map((line) => line[col - 1]))[0] ?? '');
+
+/** What came of taking something out. `lost` are the cells whose formula looked at nothing else there, so that it has no answer now. */
+export interface TakenOut {
+  book: Book;
+  lost: string[];
 }
 
-/** Takes rows out of a tab. `lost` are the cells whose formula looked at nothing else there, so that it has no answer now. */
-export function removeRows(book: Book, name: string, at: number, n: number): { book: Book; lost: string[] } {
+function removeLines(book: Book, name: string, at: number, n: number, cols: boolean): TakenOut {
   const tab = book.tabs.find((t) => t.name === name);
-  if (!tab || at > tab.cells.length) return { book, lost: [] };
-  const had = wordsIn(tab, at);
-  const step: RowStep = { at, n: Math.min(n, tab.cells.length - at + 1), isOut: true, ...(had ? { had } : {}) };
+  const end = tab ? sizeOf(tab.cells)[cols ? 'cols' : 'rows'] : 0;
+  if (!tab || at > end) return { book, lost: [] };
+  const had = cols ? headingOf(tab, at) : wordsIn(tab, at);
+  const step: LineStep = { at, n: Math.min(n, end - at + 1), ...(cols ? { cols } : {}), isOut: true, ...(had ? { had } : {}) };
   const next = doStep(book, tab, step);
   const all = [...next.tabs, ...next.behind];
-  const lost = [...book.tabs, ...book.behind].flatMap((t, i) => t.cells.flatMap((line, r) => {
-    const row = t.name === name ? rowAfter(r + 1, step) : r + 1;
-    return row === null ? [] : line.flatMap((c, col) => (c?.f && !c.f.includes('#REF!') && cellIn(all[i], row, col + 1)?.f?.includes('#REF!') ? [`${t.name === name ? '' : `${t.name} `}${cellName(row, col + 1)}`] : []));
-  }));
+  const lost = [...book.tabs, ...book.behind].flatMap((t, i) => t.cells.flatMap((line, r) => line.flatMap((c, l) => {
+    if (!c?.f || c.f.includes('#REF!')) return [];
+    const isIn = t.name === name;
+    const [row, col] = [isIn && !cols ? lineAfter(r + 1, step) : r + 1, isIn && cols ? lineAfter(l + 1, step) : l + 1];
+    return row !== null && col !== null && cellIn(all[i], row, col)?.f?.includes('#REF!') ? [`${isIn ? '' : `${t.name} `}${cellName(row, col)}`] : [];
+  })));
   return { book: next, lost };
 }
+
+export const removeRows = (book: Book, name: string, at: number, n: number): TakenOut => removeLines(book, name, at, n, false);
+export const removeColumns = (book: Book, name: string, at: number, n: number): TakenOut => removeLines(book, name, at, n, true);
+
+/** Makes columns of a tab this wide, in pixels. That is for the tool only, so a fresh copy doesn't change it. */
+export const setWidths = (book: Book, name: string, widths: Record<number, number>): Book => ({ ...book, tabs: book.tabs.map((t) => (t.name === name ? { ...t, wide: { ...t.wide, ...widths } } : t)) });
 
 /** How many cells of a tab are the same as here, with or without what was changed here. */
 function alike(tab: Tab, mine: Tab, before: Tab): number {
@@ -119,27 +171,31 @@ function alike(tab: Tab, mine: Tab, before: Tab): number {
   return n;
 }
 
-/** How many of the steps Google has by now: the number with which its rows are the most like the ones here. */
-function stepsIn(theirs: Tab, mine: Tab): number {
-  const steps = mine.steps ?? [];
+/** The steps that Google doesn't have yet. It has as many of them as make its cells the most like the ones here. */
+function stepsLeft(theirs: Tab, mine: Tab): LineStep[] {
+  const [rows, cols] = [stepsOf(mine.steps), stepsOf(mine.steps, true)];
   const before = asBefore(mine);
-  let [best, most] = [steps.length, -1];
-  for (let n = steps.length; n >= 0; n--) {
-    const same = alike(steps.slice(n).reduce((t, s) => tabsAfter([t], t.name, s)[0], theirs), mine, before);
-    if (same > most) [best, most] = [n, same];
+  let [best, most]: [LineStep[], number] = [[], -1];
+  for (let r = rows.length; r >= 0; r--) {
+    for (let c = cols.length; c >= 0; c--) {
+      const left = [...rows.slice(r), ...cols.slice(c)];
+      const same = alike(left.reduce((t, s) => tabsAfter([t], t.name, s)[0], theirs), mine, before);
+      if (same > most) [best, most] = [left, same];
+    }
   }
   return best;
 }
 
-/** The tabs of a fresh copy, with the rows put in and taken out that Google doesn't have yet. */
+/** The tabs of a fresh copy, with the rows and columns put in and taken out that Google doesn't have yet. */
 export function redoSteps({ tabs, behind }: Pick<Book, 'tabs' | 'behind'>, mine: Tab[]): Pick<Book, 'tabs' | 'behind'> {
   for (const tab of mine) {
     const theirs = tabs.find((t) => t.name === tab.name);
-    const left = theirs && tab.steps?.slice(stepsIn(theirs, tab));
+    const left = theirs && tab.steps && stepsLeft(theirs, tab);
     if (!left?.length) continue;
     for (const step of left) [tabs, behind] = [tabsAfter(tabs, tab.name, step), tabsAfter(behind, tab.name, step)];
-    // What is typed in the new rows is for `keepTabs`. This is what they look like.
-    const looks = [...newRows(left)].flatMap((row) => Array.from(tab.cells[row - 1] ?? [], (c, i): TabEntry => ({ row, col: i + 1, to: null, look: tab.looks[c?.s ?? 0] })));
+    // What is typed in the new lines is for `keepTabs`. This is what they look like.
+    const [rows, cols] = [newLines(left), newLines(left, true)];
+    const looks = tab.cells.flatMap((line, r) => Array.from(line, (c, i): TabEntry[] => (c?.s && (rows.has(r + 1) || cols.has(i + 1)) ? [{ row: r + 1, col: i + 1, to: null, look: tab.looks[c.s] }] : [])).flat());
     tabs = tabs.map((t) => (t.name === tab.name ? { ...enterTab(t, looks), steps: left } : t));
   }
   return { tabs, behind };

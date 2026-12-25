@@ -7,6 +7,7 @@ import { flushSync } from 'react-dom';
 import { colLetters } from '../model/xlsx';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
 import { blockOf, type Cell, type Selection } from './Grid';
+import type { Lines } from './LineMenu';
 import { fillDown, onTableKey } from './tableKeys';
 import { widthIn } from './tableView';
 
@@ -14,6 +15,8 @@ const [ROW, HEAD] = [22, 46];
 /** The font that sheets have. Others are wider, and then a number doesn't fit in its column any more. */
 const FONT = "Arial, 'Liberation Sans', sans-serif";
 export const widthInTab = (text: string, bold = false) => widthIn(FONT, bold ? 700 : 400, text);
+/** The least that a column can be made. */
+const NARROWEST = 20;
 /** The most of the window that rows and columns which stay in view can take, so that there is room for the others. */
 const MOST = 0.6;
 
@@ -41,8 +44,8 @@ interface Props {
   size: number;
   rows: number[];
   columns: { col: number; width: number }[];
-  /** The rows that Google doesn't have yet, by their numbers in the sheet. */
-  isNew: Set<number>;
+  /** The rows and columns that Google doesn't have yet, by their numbers in the sheet. */
+  isNew: { rows: Set<number>; columns: Set<number> };
   frozen: Cell;
   cell: (row: number, col: number) => TabCellView;
   selection: Selection;
@@ -60,10 +63,12 @@ interface Props {
   onPaste: (s: Selection, text: string) => void;
   /** Fills these cells with what is in the selection. */
   onFill: (from: Selection, to: Selection) => void;
-  /** Ctrl with + or −, for the rows that are selected. */
-  onRows: (isOut: boolean) => void;
-  /** The right mouse button, or the key for it. What it was on is selected by then. */
-  onMenu: (x: number, y: number) => void;
+  /** Ctrl with + or −, for the rows that are selected, or for the columns when all of them is. */
+  onLines: (what: Lines, isOut: boolean) => void;
+  /** The right mouse button, or the key for it, and what that is about. It is selected by then. */
+  onMenu: (x: number, y: number, what: Lines[]) => void;
+  /** Makes these columns so wide, or as wide as what is in them. Missing when they can't be now. */
+  onWidth?: (columns: number[], width: number | null) => void;
 }
 
 interface Edit {
@@ -121,13 +126,15 @@ const Line = memo(function Line({ index, number, isNew, columns, lefts, frozen, 
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onRows, onMenu }: Props) {
+export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onMenu, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EntryBoxHandle>(null);
   const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
   const [edit, setEdit] = useState<Edit | null>(null);
   const [fill, setFill] = useState<Selection | null>(null);
-  const drag = useRef<'select' | 'rows' | 'columns' | 'fill' | null>(null);
+  const drag = useRef<'select' | 'rows' | 'columns' | 'fill' | 'width' | null>(null);
+  /** The column that is made wider or narrower: where that began, and where its side is now, both in the table. */
+  const [side, setSide] = useState<{ col: number; from: number; to: number } | null>(null);
   /** The cell that was pressed last, when its name went into a formula. The box that it is typed in keeps the focus then. */
   const pointed = useRef<Cell | null>(null);
   const isDown = useRef(false);
@@ -141,6 +148,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   const last = { row: rows.length - 1, col: columns.length - 1 };
   const block = blockOf(selection);
   const { at } = selection;
+  const [wholeRows, wholeColumns] = [block.left === 0 && block.right === last.col, block.top === 0 && block.bottom === last.row];
 
   const look = () => {
     const el = box.current!;
@@ -197,7 +205,8 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== box.current) return;
     onTableKey(e, {
-      selection, last, start, onSelect, onClear, onRows,
+      selection, last, start, onSelect, onClear,
+      onLines: (isOut) => onLines(wholeColumns && !wholeRows ? 'columns' : 'rows', isOut),
       page: Math.max(1, Math.floor(box.current!.clientHeight / high) - frozen.row - 2),
       move: (from, down, across, extend) => select({ row: from.row + down, col: from.col + across }, extend),
       onFill: (across) => {
@@ -217,6 +226,11 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-row], [data-col]');
     return el && box.current!.contains(el) ? { row: Number(el.dataset.row ?? 0), col: Number(el.dataset.col ?? 0) } : null;
   };
+  /** How far to the right something is in the table, however far that is scrolled. */
+  const across = (x: number) => x - box.current!.getBoundingClientRect().left + box.current!.scrollLeft;
+  /** The columns that get another width with this one: all that are selected, when it is one of them. */
+  const together = (col: number) => (wholeColumns && col >= block.left && col <= block.right ? columns.slice(block.left, block.right + 1) : [columns[col]]).map((c) => c.col);
+
   /** Puts the name of these cells in the formula that is being typed, when there is one. */
   const point = (s: Selection) => (edit ? !!editor.current?.take(refer(s)) : onPoint(s));
   useEffect(() => {
@@ -235,7 +249,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     const el = e.target as HTMLElement;
     const c = under(e.clientX, e.clientY);
     if (e.button || !c || el.closest('input')) return;
-    const what = el.closest('.fill') ? 'fill' : el.closest('.tab-letter') ? 'columns' : el.closest('.tab-number') ? 'rows' : 'select';
+    const what = el.closest('.side') ? 'width' : el.closest('.fill') ? 'fill' : el.closest('.tab-letter') ? 'columns' : el.closest('.tab-number') ? 'rows' : 'select';
     if (what === 'select' && point({ at: c, to: c })) {
       pointed.current = c;
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -243,8 +257,10 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     }
     if (edit) finish(0, 0);
     drag.current = what;
-    if (what === 'rows') onSelect({ at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } });
-    else if (what === 'columns') onSelect({ at: { row: 0, col: c.col }, to: { row: last.row, col: c.col } });
+    // With Shift, all rows or columns from the one that was selected up to this one.
+    if (what === 'rows') onSelect({ at: { row: e.shiftKey ? at.row : c.row, col: 0 }, to: { row: c.row, col: last.col } });
+    else if (what === 'columns') onSelect({ at: { row: 0, col: e.shiftKey ? at.col : c.col }, to: { row: last.row, col: c.col } });
+    else if (what === 'width') setSide({ col: c.col, from: across(e.clientX), to: across(e.clientX) });
     else if (what === 'select') select(c, e.shiftKey);
     e.currentTarget.setPointerCapture(e.pointerId);
     box.current!.focus({ preventScroll: true });
@@ -252,6 +268,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   };
   const onMove = (e: PointerEvent) => {
     if (!drag.current && !(pointed.current && e.buttons)) return;
+    if (side) return setSide({ ...side, to: Math.max(side.from - columns[side.col].width + NARROWEST * size, across(e.clientX)) });
     const r = box.current!.getBoundingClientRect();
     // Past an edge, the table scrolls along.
     const c = under(clampIn(e.clientX, r.left + headWidth + 2, r.left + view.width - 2), clampIn(e.clientY, r.top + high + 2, r.top + view.height - 2));
@@ -270,8 +287,10 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   };
   const onUp = () => {
     if (drag.current === 'fill' && fill) onFill(selection, fill);
+    if (side && Math.abs(side.to - side.from) >= 1) onWidth?.(together(side.col), Math.round((columns[side.col].width + side.to - side.from) / size));
     drag.current = null;
     setFill(null);
+    setSide(null);
   };
 
   const filling = fill && blockOf(fill);
@@ -317,7 +336,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         key={rows[index]}
         index={index}
         number={rows[index]}
-        isNew={isNew.has(rows[index])}
+        isNew={isNew.rows.has(rows[index])}
         columns={columns}
         lefts={lefts}
         frozen={frozen.col}
@@ -373,20 +392,24 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         // The key for the menu is about the selection, wherever the mouse is.
         const isKey = e.target === box.current;
         const c = isKey ? null : under(e.clientX, e.clientY);
-        if (el.closest('.tab-letter') || (!c && !isKey)) return;
+        if (!c && !isKey) return;
         if (edit) finish(0, 0);
-        const isRow = !!el.closest('.tab-number');
-        const isIn = !c || (c.row >= block.top && c.row <= block.bottom && (isRow || (c.col >= block.left && c.col <= block.right)));
+        const isRow = isKey ? wholeRows : !!el.closest('.tab-number');
+        const isColumn = isKey ? wholeColumns : !!el.closest('.tab-letter');
+        const isIn = !c || ((isColumn ? wholeColumns : c.row >= block.top && c.row <= block.bottom) && (isRow || (c.col >= block.left && c.col <= block.right)));
         // The menu is about the selection, so that has to be there first.
-        if (!isIn) flushSync(() => onSelect(isRow ? { at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } } : { at: c, to: c }));
+        if (!isIn) flushSync(() => onSelect(isRow ? { at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } } : isColumn ? { at: { row: 0, col: c.col }, to: { row: last.row, col: c.col } } : { at: c, to: c }));
+        const what: Lines[] = isRow ? ['rows'] : isColumn ? ['columns'] : ['rows', 'columns'];
         const at = isKey ? document.getElementById(`tab-${selection.at.row}-${selection.at.col}`)?.getBoundingClientRect() : undefined;
         const [x, y] = at ? [at.left + 12, at.bottom] : [e.clientX, e.clientY];
         // On Windows this comes after the button is let go, and elsewhere before.
-        if (isDown.current && !isKey) opens.current = () => onMenu(x, y);
-        else onMenu(x, y);
+        if (isDown.current && !isKey) opens.current = () => onMenu(x, y, what);
+        else onMenu(x, y, what);
       }}
       onDoubleClick={(e) => {
         const c = under(e.clientX, e.clientY);
+        // The table has the pointer since it went down, so the click doesn't say what it was on.
+        if (c && document.elementFromPoint(e.clientX, e.clientY)?.closest('.side')) return onWidth?.(together(c.col), null);
         if (c && !pointed.current && !(e.target as HTMLElement).closest('input, .tab-letter, .tab-number')) start(c);
       }}
     >
@@ -394,8 +417,9 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         <div role="row" className="tab-row">
           <div className="tab-number" />
           {columns.map(({ col }, i) => (
-            <div role="columnheader" key={col} data-col={i} className={['tab-letter', i >= block.left && i <= block.right && 'on', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={i < frozen.col ? { left: lefts[i] } : undefined}>
+            <div role="columnheader" key={col} data-col={i} title={isNew.columns.has(col) ? 'Google doesn’t have this column yet' : undefined} className={['tab-letter', i >= block.left && i <= block.right && 'on', isNew.columns.has(col) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={i < frozen.col ? { left: lefts[i] } : undefined}>
               {colLetters(col)}
+              {onWidth && <i aria-hidden="true" className="side" title="Drag to make it wider or narrower. A double click fits it to what is in it." />}
             </div>
           ))}
         </div>
@@ -404,6 +428,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
       <div className="tab-body" style={{ height: (rows.length - frozen.row) * high, width: lefts[lefts.length - 1] }}>
         {inView.map((i) => line(i, (i - frozen.row) * high))}
       </div>
+      {side && <i className="new-side" style={{ left: side.to, height: (rows.length + 1) * high }} />}
     </div>
   );
 }

@@ -243,6 +243,24 @@ function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
   return out;
 }
 
+const readSettings = new WeakMap<Tab, AppConfig>();
+/** The settings of the app as they are here: rows and columns that come and go, and a new name for a tab, are in them straight away. */
+export function settingsIn(book: Pick<Book, 'tabs'>): AppConfig {
+  const tab = book.tabs.find((t) => t.name === CONFIG_TAB);
+  const had = tab && readSettings.get(tab);
+  if (had) return had;
+  const config = parseConfig((tab?.cells ?? []).map((line) => Array.from(line, (c) => String(c?.v ?? ''))));
+  if (tab) readSettings.set(tab, config);
+  return config;
+}
+
+type Place = Pick<AppConfig['datasets'][number], 'key' | 'tab' | 'range' | 'workbook'>;
+/** Where something is now that the app reads. `tabs` are those of its workbook. */
+function placeNow(book: Pick<Book, 'tabs'>, d: Place, tabs: Tab[]): Pick<Place, 'tab' | 'range'> {
+  const mine = settingsIn(book).datasets.find((m) => m.key === d.key && m.workbook === d.workbook);
+  return mine && tabs.some((t) => t.name === mine.tab) ? mine : d;
+}
+
 /** What the app reads in the other tabs, and in the other workbooks, worked out again with the figures that there are now. */
 function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = null }: { only?: string[]; prices?: Prices | null } = {}): SheetCopy['datasets'] {
   const calcs = new Map<string, { tabs: Tab[]; calc: Calc } | undefined>([['', { tabs: book.tabs, calc: calcOf(book, now) }]]);
@@ -251,13 +269,12 @@ function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = 
     if (its && !calcs.has(key)) calcs.set(key, { tabs: its.tabs, calc: calcOf(its, now, undefined, undefined, pricesIn(workbookIn(book, key)!, prices)) });
     return calcs.get(key);
   };
-  // Rows that were put in here move what the app reads. That is in the tool's own copy of the settings straight away.
-  const mine = parseConfig((book.tabs.find((t) => t.name === CONFIG_TAB)?.cells ?? []).map((line) => Array.from(line, (c) => String(c?.v ?? '')))).datasets;
   return Object.fromEntries(config.datasets.flatMap((d) => {
     const its = !only || only.includes(d.key) ? of(d.workbook) : undefined;
-    const tab = its?.tabs.find((t) => t.name === d.tab);
-    if (!its || !tab) return [];
-    const range = `${quoteTab(d.tab)}!${mine.find((m) => m.key === d.key && m.tab === d.tab && m.workbook === d.workbook)?.range ?? d.range}`;
+    const now = its && placeNow(book, d, its.tabs);
+    const tab = its?.tabs.find((t) => t.name === now?.tab);
+    if (!its || !now || !tab) return [];
+    const range = `${quoteTab(now.tab)}!${now.range}`;
     const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(range);
     const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
       if (!cell || c < c0 || c > c1) return '';
@@ -276,11 +293,14 @@ const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.ent
 export const planHeadersIn = (part: AppPart | null) => (part ? planHeaders(parseConfig(part.sheet.configGrid)) : {});
 
 /** The tab that the app's settings name for something. Undefined when they name none in this workbook. */
-const tabFor = (part: AppPart | null, key: string) => part ? parseConfig(part.sheet.configGrid).datasets.find((d) => d.key === key && d.workbook === '')?.tab : undefined;
+function tabFor(book: Pick<Book, 'tabs'>, part: AppPart | null, key: string): string | undefined {
+  const d = part && parseConfig(part.sheet.configGrid).datasets.find((x) => x.key === key && x.workbook === '');
+  return d ? placeNow(book, d, book.tabs).tab : undefined;
+}
 /** The tab with the plan by age that the app goes by. */
-export const planTabIn = (part: AppPart | null) => tabFor(part, 'plan');
+export const planTabIn = (book: Pick<Book, 'tabs'>, part: AppPart | null) => tabFor(book, part, 'plan');
 /** The tab with what you bought for your home. */
-export const thingsTabIn = (part: AppPart | null) => tabFor(part, 'assets');
+export const thingsTabIn = (book: Pick<Book, 'tabs'>, part: AppPart | null) => tabFor(book, part, 'assets');
 
 /** What the app reads for the plan by age, with the tool's own figures. Null when the sheet has no such plan. */
 export function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {

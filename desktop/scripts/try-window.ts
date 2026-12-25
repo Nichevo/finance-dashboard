@@ -317,18 +317,22 @@ try {
   await picture(page, '13 resetting the plan');
   await resetting.getByRole('button', { name: 'Cancel' }).click();
   const tabNames = page.getByRole('navigation', { name: 'Tabs' });
+  const inMenuOf = async (tab: string, what: string) => {
+    await page.getByRole('button', { name: `What to do with ${tab}` }).click();
+    await page.getByRole('button', { name: what }).click();
+  };
   const saved = () => variables.locator('.variable').filter({ hasText: 'Saved now' }).locator('strong').textContent();
   const before = await saved();
   await screens.getByRole('button', { name: 'Other tabs' }).click();
-  await tabNames.getByRole('button', { name: 'Loan faster' }).click();
-  await page.getByRole('button', { name: 'Put this tab away' }).click();
+  await tabNames.getByRole('button', { name: 'Loan faster', exact: true }).click();
+  await inMenuOf('Loan faster', 'Put it away');
   await until('a tab that is put away is saved', () => bookInFile().away['Loan faster'] === true);
   await page.getByRole('button', { name: 'Put away (2)' }).waitFor();
-  await tabNames.getByRole('button', { name: 'Rates now' }).click();
-  await page.getByRole('button', { name: 'Move it to the menu' }).click();
+  await tabNames.getByRole('button', { name: 'Rates now', exact: true }).click();
+  await inMenuOf('Rates now', 'Move it to the menu');
   await until('a tab that has its own button now is saved', () => bookInFile().bar['Rates now'] === true);
-  await page.getByRole('button', { name: 'Move it to Other tabs' }).click();
-  await tabNames.getByRole('button', { name: 'Rates now' }).waitFor();
+  await inMenuOf('Rates now', 'Move it to Other tabs');
+  await tabNames.getByRole('button', { name: 'Rates now', exact: true }).waitFor();
   await screens.getByRole('button', { name: 'FIRE' }).click();
   if (!before || (await saved()) !== before) throw new Error('A tab that is put away changes what looks at it.');
 
@@ -354,6 +358,31 @@ try {
   await page.getByLabel('Find in the list').pressSequentially('dryer');
   await page.getByText('2 of 12 things shown.').waitFor();
   await page.getByRole('button', { name: 'Show all', exact: true }).click();
+
+  // A tab of your own, as a copy of another one, with a column more that is as wide as you drag it.
+  await screens.getByRole('button', { name: 'Other tabs' }).click();
+  await tabNames.getByRole('button', { name: '+ New tab' }).click();
+  const making = page.getByRole('dialog');
+  await making.getByLabel('Start with').selectOption({ label: 'a copy of Rates now' });
+  await making.getByLabel('Name').fill('Rates later');
+  await making.getByRole('button', { name: 'Make the copy' }).click();
+  const later = () => bookInFile().tabs.find((t) => t.name === 'Rates later');
+  await until('a copy of a tab is saved', () => later()?.made?.like === 'Rates now');
+  const letterB = page.getByRole('columnheader', { name: 'B', exact: true });
+  await letterB.click({ button: 'right' });
+  await page.getByRole('button', { name: 'Insert a column left of B' }).click();
+  await until('a new column is saved', () => later()?.steps?.[0]?.cols === true && later()?.cells[0]?.[1]?.v === undefined);
+  const side = (await letterB.boundingBox())!;
+  await page.mouse.move(side.x + side.width - 3, side.y + side.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(side.x + side.width + 37, side.y + side.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await until('how wide it was dragged is saved', () => Math.abs((later()?.wide?.[2] ?? 0) - side.width - 40) <= 2);
+  await picture(page, '14b a tab and a column more');
+  await inMenuOf('Rates later', 'Rename');
+  await making.getByLabel('Name').fill('Rates in 2028');
+  await making.getByRole('button', { name: 'Rename it' }).click();
+  await until('its new name is saved', () => !later() && bookInFile().tabs.some((t) => t.name === 'Rates in 2028'));
 
   // The graphs beside the tables, which this window is too narrow for.
   const graphs = page.getByRole('complementary', { name: 'Graphs' });
@@ -407,6 +436,8 @@ try {
 
   await screens.getByRole('button', { name: /^Google/ }).click();
   await page.getByText('2029 is new here').waitFor();
+  await page.getByText('Right-click Rates now, choose Duplicate, and rename the copy to Rates in 2028.').waitFor();
+  await page.getByText('Right-click the letter of column B and choose Insert 1 column left.').waitFor();
   for (const [what, name, right] of [
     ['the forecast', 'Groceries, January 2027', /^=[A-Z]+\d+\*1\.03$/],
     ['the bill', 'Days (Power) to Read by (Power), December 2026', /^31\t0\.3105\t0\.97\t60800\t=([A-Z]+)(\d+)-\1\d+\t=[A-Z]+\2\*[A-Z]+\2\tThem$/],

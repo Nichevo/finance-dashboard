@@ -109,7 +109,7 @@ describe('a new thing in the list', () => {
     expect(at(next, 'G1')!.f).toBe('SUM(G4:G16)');
     expect(value(next, 'G1')).toBeCloseTo(Number(value(book, 'G1')) + 30, 6);
     expect(at(next, 'H15')?.v).toBeUndefined();
-    expect(tabsForGoogle(next)!.rows).toEqual([{ tab: THINGS_AT_HOME, steps: [{ at: 15, n: 1 }] }]);
+    expect(tabsForGoogle(next)!.lines).toEqual([{ tab: THINGS_AT_HOME, steps: [{ at: 15, n: 1 }] }]);
     expect(copyForApp(next, part, now.toISOString()).sheet.datasets.assets.some((line) => line[1] === 'Air cooler')).toBe(true);
   });
 
