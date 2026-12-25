@@ -237,6 +237,13 @@ describe('returns that go up and down', () => {
     ages.forEach((_, i) => expect(low[i] <= mid[i] && mid[i] <= high[i]).toBe(true));
   });
 
+  it('never has more runs that last when a little more goes out', () => {
+    // Each run has its own returns, whatever happened in the runs before it. So no run gets better.
+    const lasts = Array.from({ length: 41 }, (_, i) => chance(30_000 + i * 500, 0.15, 300).lasts);
+    lasts.slice(1).forEach((n, i) => expect(n, `${30_500 + i * 500} a year`).toBeLessThanOrEqual(lasts[i]));
+    expect(lasts[0]).toBeGreaterThan(lasts[40]);
+  });
+
   it('says the same each time', () => {
     expect(chance(40_000)).toEqual(chance(40_000));
     expect(risksOf(book, part, NOW)!.chance).toEqual(risksOf(book, part, NOW)!.chance);

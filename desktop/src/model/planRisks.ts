@@ -81,7 +81,11 @@ const SEED = 12345;
 
 export function chanceOf({ ages, now: worth }: Pick<PlanByAge, 'ages' | 'now'>, growing: Growing, spread: number, runs = 1000): Chance {
   const rand = rng(SEED);
-  const paths = Array.from({ length: runs }, () => goOn(worth[0], growing, () => spread * normal(rand)));
+  const paths = Array.from({ length: runs }, () => {
+    // Drawn for every year, also those after the money is gone: otherwise the next run would have other returns.
+    const draws = growing.growth.map(() => spread * normal(rand));
+    return goOn(worth[0], growing, (i) => draws[i]);
+  });
   const gone = paths.flatMap((p) => runsOut(ages, p) ?? []).sort((a, b) => a - b);
   const at = (q: number) => ages.map((_, i) => Math.max(0, quantile(paths.map((p) => p[i]).sort((a, b) => a - b), q)));
   return {
