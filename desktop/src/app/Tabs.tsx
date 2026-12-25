@@ -3,7 +3,7 @@ import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, use
 import type { AssetRow } from '../../../src/model/extras';
 import { asShown } from '../model/asShown';
 import { planHeadersIn, planTabIn, thingsTabIn } from '../model/forApp';
-import { planIn } from '../model/graphs';
+import { planByAge, planIn } from '../model/graphs';
 import { awayIn, putAway, putInBar, usedBy, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
 import { calcOf } from '../model/tabCalc';
@@ -13,14 +13,16 @@ import { newRows, type RowStep } from '../model/rowSteps';
 import type { Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
 import { insertRows, removeRows, wordsIn } from '../model/tabRows';
-import { cellIn, sizeOf, unknownIn, USUAL_WIDTH, valueOf, type Tab } from '../model/tabs';
+import { cellIn, sameTyped, sizeOf, unknownIn, USUAL_WIDTH, valueOf, type Tab } from '../model/tabs';
 import { addThing, thingsIn, WHOLE, type NewThing } from '../model/things';
+import { differencesIn, spendingIn, spendingRows, withSpending } from '../model/tryOut';
 import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
 import type { EntryBoxHandle } from './EntryBox';
 import { list, plural } from './format';
 import { AgeGraph, Beside, useGraphs } from './Graphs';
 import { blockOf, type Cell, type Selection } from './Grid';
+import { RiskCards } from './PlanRisks';
 import { ResetDialog } from './ResetDialog';
 import { RowMenu, type RowMenuHandle } from './RowMenu';
 import type { Session, State } from './session';
@@ -29,6 +31,7 @@ import { SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
 import { PurchaseDialog, ThingsPanel, ThingsTools, useNarrowed } from './Things';
 import { ageMarks, type Mark } from './thingWords';
+import { TrialBand, TryOutCard, useTrial, type Keeper } from './TryOut';
 
 /** Empty rows and columns behind the last ones, to go on in. A small tab has as many as it takes to look like a sheet. */
 const [MORE_ROWS, MORE_COLS, LEAST_ROWS, LEAST_COLS] = [20, 3, 40, 16];
@@ -193,6 +196,25 @@ function TabScreen({ state, session, tab, title, names, size, onSize, about }: S
   const place = useMemo(() => planIn(tab, headers), [tab, headers]);
   const isMain = useMemo(() => tab.name === planTabIn(part), [tab.name, part]);
 
+  // ---- trying things out ----
+  const trying = useTrial(session, book, tab);
+  const { now: trial, book: typed } = trying;
+  const plan = useMemo(() => place && planByAge(tab, place, calc, null, { row: 0, col: place.worth[0].col }, session.clock().getFullYear()), [tab, place, calc, session]);
+  const spending = useMemo(() => {
+    const col = place && plan ? spendingIn(tab, place, headers) : 0;
+    return { col, rows: plan ? spendingRows(tab, plan, col) : [] };
+  }, [tab, place, plan, headers]);
+  const more = trial?.more ?? 0;
+  const tried = useMemo(() => withSpending(typed, tab.name, spending.col, spending.rows, more), [typed, tab.name, spending, more]);
+  const triedCalc = useMemo(() => (tried === book ? calc : calcOf(tried, session.time())), [tried, book, calc, session]);
+  const shown = typed.tabs.find((t) => t.name === tab.name)!;
+  const triedPlan = useMemo(() => trial && place && planByAge(shown, place, triedCalc, null, { row: 0, col: place.worth[0].col }, session.clock().getFullYear()), [trial, place, shown, triedCalc, session]);
+  const changed = useMemo(() => (shown === tab ? 0 : differencesIn(tab, shown)), [shown, tab]);
+  const keep = () => {
+    session.plan((b) => trial!.steps.reduce((x, step) => step(x), b), `what you tried out in ${tab.name}`, `${tab.name} has ${changed === 1 ? 'the change' : `the ${changed} changes`} that you tried.${more ? ' What you spend is as before, because the plan has no cell for more or less of it.' : ''}`);
+    trying.stop();
+  };
+
   // ---- the list of what you bought ----
   const one = useRef<OneTabHandle>(null);
   const isList = useMemo(() => tab.name === thingsTabIn(part), [tab.name, part]);
@@ -212,13 +234,18 @@ function TabScreen({ state, session, tab, title, names, size, onSize, about }: S
     one.current?.go(row, its.columns.item);
   };
   return (
-    <div className="screen planning other-tabs">
+    <div className={trial ? 'screen planning other-tabs is-trying' : 'screen planning other-tabs'}>
       <header className="screen-head">
         <h1>{title}</h1>
         {names}
         {(place || things) && (
           <div className="actions">
-            {isMain && part && <button onClick={() => setResetting(true)}>Reset the plan…</button>}
+            {isMain && part && !trial && <button onClick={() => setResetting(true)}>Reset the plan…</button>}
+            {plan && !trial && (
+              <button onClick={trying.begin} title="Change anything, and see what becomes of your plan, without changing it">
+                Try things out
+              </button>
+            )}
             {things && <ThingsTools things={things} narrow={narrow} onNarrow={setNarrow} onFirst={() => only?.size && goTo(Math.min(...only))} onAdd={() => setAdding({})} />}
             <Ticks all={[graphs.tick]} />
           </div>
@@ -226,15 +253,22 @@ function TabScreen({ state, session, tab, title, names, size, onSize, about }: S
       </header>
       <OneTab
         ref={one}
-        tab={tab}
-        tabs={book.tabs}
-        calc={calc}
-        session={session}
+        tab={shown}
+        plan={trial ? tab : null}
+        tabs={typed.tabs}
+        calc={triedCalc}
+        session={trying.keeper}
         size={size}
         onSize={onSize}
         only={things && only && { head: things.head, rows: only }}
         marks={marks}
-        graphs={(at) => graphs.isOn && (things ? <ThingsPanel things={things} tab={tab} calc={calc} clock={session.clock} onGo={goTo} onNarrow={setNarrow} onBought={(from) => setAdding({ from })} /> : place && <AgeGraph book={book} tab={tab} place={place} headers={headers} resets={isMain ? book.resets : []} calc={calc} at={at} clock={session.clock} />)}
+        graphs={(at) => graphs.isOn && (things ? <ThingsPanel things={things} tab={tab} calc={calc} clock={session.clock} onGo={goTo} onNarrow={setNarrow} onBought={(from) => setAdding({ from })} /> : place && (
+          <>
+            <AgeGraph book={tried} tab={shown} place={place} headers={headers} resets={isMain ? book.resets : []} calc={triedCalc} at={at} clock={session.clock} itself={tried === book ? undefined : { tab, calc }} />
+            {plan && <TryOutCard book={book} tab={tab} place={place} plan={plan} headers={headers} clock={session.clock} tried={shown} trying={trying} canSpend={spending.rows.length > 0} />}
+            {isMain && part && <RiskCards book={tried} part={part} clock={session.clock} isTrying={tried !== book} more={more} />}
+          </>
+        ))}
         about={
           <>
             {things && only && (
@@ -249,6 +283,7 @@ function TabScreen({ state, session, tab, title, names, size, onSize, about }: S
           </>
         }
       />
+      {trial && plan && <TrialBand trying={trying} changed={changed} plan={plan} tried={triedPlan} onKeep={keep} />}
       {adding && things && <PurchaseDialog things={things} tab={tab} from={adding.from} today={session.today()} onAdd={(typed, name) => add(things, typed, name)} onClose={() => setAdding(null)} />}
       {isResetting && part && <ResetDialog state={state} part={part} session={session} onClose={() => setResetting(false)} />}
     </div>
@@ -281,9 +316,11 @@ interface OneTabHandle {
 interface TabProps {
   ref?: Ref<OneTabHandle>;
   tab: Tab;
+  /** The tab as it is in the plan, while someone is trying things out. */
+  plan: Tab | null;
   tabs: Tab[];
   calc: Calc;
-  session: Session;
+  session: Keeper;
   size: number;
   onSize: (size: number) => void;
   /** What goes beside the table, for someone in this cell. */
@@ -296,7 +333,7 @@ interface TabProps {
   marks: { col: number | undefined; by: Map<number, Mark> } | null;
 }
 
-function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, only, marks }: TabProps) {
+function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, graphs, about, only, marks }: TabProps) {
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const copied = useRef<TabClip>(null);
@@ -332,8 +369,9 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
     const draw = (r: number, c: number): TabCellView => {
       const [row, { col, width }] = [rows[r], columns[c]];
       const has = cellIn(tab, row, col);
-      const isChanged = !!tab.changed && cellName(row, col) in tab.changed;
-      if (!has) return isChanged ? { text: '', className: 'changed' } : NOTHING;
+      const isTried = !!plan && plan !== tab && !sameTyped(has, cellIn(plan, row, col));
+      const isChanged = !isTried && !!tab.changed && cellName(row, col) in tab.changed;
+      if (!has) return isTried || isChanged ? { text: '', className: isTried ? 'tried' : 'changed' } : NOTHING;
       const look = tab.looks[has.s ?? 0];
       const v = valueAt(row, col);
       const text = asShown(valueOf(v), look?.format);
@@ -347,7 +385,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
       };
       const isKept = has.f !== undefined && calc.kept(tab.name, row, col) !== undefined;
       const mark = col === marks?.col ? marks.by.get(row) : undefined;
-      const classes = [isChanged && 'changed', isKept && 'kept', v instanceof Fault && 'fault', mark?.className].filter(Boolean).join(' ');
+      const classes = [isTried && 'tried', isChanged && 'changed', isKept && 'kept', v instanceof Fault && 'fault', mark?.className].filter(Boolean).join(' ');
       const needs = text ? Math.ceil(widthInTab(text, look?.bold) * size) + 9 : 0;
       if (needs > width && typeof v === 'number') {
         // A number without its last digits would be another number, so it gets smaller letters, or none.
@@ -376,7 +414,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
       if (!done.has(id)) done.set(id, draw(r, c));
       return done.get(id)!;
     };
-  }, [tab, calc, rows, columns, size, valueAt, marks]);
+  }, [tab, plan, calc, rows, columns, size, valueAt, marks]);
   const hasKept = useMemo(() => tab.cells.some((line) => line.some((c) => c?.f !== undefined && c.v !== undefined && unknownIn(c.f)?.length !== 0)), [tab]);
 
   // ---- typing, copying, filling ----
@@ -436,7 +474,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
   // ---- putting rows in and taking them out ----
   const chosen = blockOf(selection);
   /** Null when all of them are selected, such as with a click on the letter of a column, and when some are out of view. */
-  const picks = only || (chosen.top === 0 && chosen.bottom === rows.length - 1) ? null : { first: rows[chosen.top], last: rows[chosen.bottom] };
+  const picks = only || plan || (chosen.top === 0 && chosen.bottom === rows.length - 1) ? null : { first: rows[chosen.top], last: rows[chosen.bottom] };
   /** Does it, and selects these rows after it. */
   const step = (how: (b: Book) => Book, s: RowStep, label: string, says?: string) => {
     let now: Book | undefined;
@@ -450,6 +488,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
   /** Whether rows can come and go here. */
   const canStep = () => {
     if (only) session.tell('Show all things first, because you can’t see here what is around a row.');
+    if (plan) session.tell('Go back to your plan first. Rows can’t come and go while you try things out.');
     return !!picks;
   };
   const onInsert = (isBelow: boolean) => {
@@ -473,6 +512,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
   const v = valueAt(row, col);
   const kept = has?.f !== undefined ? calc.kept(tab.name, row, col) : undefined;
   const was = tab.changed?.[cellName(row, col)];
+  const before = plan && cellIn(plan, row, col);
   const picked = useMemo(() => {
     const b = blockOf(selection);
     if (b.top === b.bottom && b.left === b.right) return [];
@@ -491,6 +531,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
   const kinds = new Set(picked.map((p) => kindOf(p.format)));
   const more = picked.length > 1 && (kinds.size > 1 || kinds.has('date')) ? `${picked.length} cells with a number or a date`
     : picked.length > 1 ? sumText(picked.map((p) => p.n), (n) => asShown(Number(n.toPrecision(12)), picked[0].format))
+    : plan && !sameTyped(has, before!) ? `Your plan has ${before ? typedText(before, lookOf(row, col)) : 'nothing'} here.`
     : was !== undefined ? `Google still has ${was ? typedText(was, lookOf(row, col)) : 'nothing'} here.` : undefined;
   return (
     <>
@@ -506,7 +547,7 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
         says={says}
         more={more}
       >
-        {() => <RowMenu ref={menu} rows={picks} about={picks ? wordsIn(tab, picks.first) : ''} isPart={!!only} onInsert={onInsert} onRemove={onRemove} />}
+        {() => <RowMenu ref={menu} rows={picks} about={picks ? wordsIn(tab, picks.first) : ''} isPart={!!only || !!plan} onInsert={onInsert} onRemove={onRemove} />}
       </Bar>
       <Beside graphs={graphs({ row, col })}>
         <TabGrid
@@ -536,7 +577,12 @@ function OneTab({ ref, tab, tabs, calc, session, size, onSize, graphs, about, on
         />
       </Beside>
       <footer className="key small muted">
-        {(tab.changed || tab.steps) && (
+        {plan && plan !== tab && (
+          <>
+            <span className="swatch tried" /> tried, and not in your plan
+          </>
+        )}
+        {(tab.changed || tab.steps) && !plan && (
           <>
             <span className="swatch changed" /> not in Google yet
           </>

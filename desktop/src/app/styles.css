@@ -178,6 +178,123 @@ small,
 .things .bars li:hover b {
   background: var(--accent-dark);
 }
+.graph.old {
+  opacity: 0.55;
+}
+
+/* What there is to try out: a name, and what it is now. */
+.try-out {
+  min-height: 0;
+}
+.try-out ul {
+  margin: 8px 0 4px;
+  font-size: 13px;
+}
+.try-out li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 -8px;
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+.try-out li.tried {
+  background: var(--accent-soft);
+}
+.try-out li > span:first-child {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  min-width: 0;
+  line-height: 1.3;
+}
+.try-out li .link {
+  display: block;
+}
+.try-out select,
+.stepper {
+  flex: none;
+  width: 142px;
+}
+.try-out select {
+  padding: 4px 6px;
+}
+.stepper {
+  display: flex;
+}
+.stepper button {
+  flex: none;
+  width: 28px;
+  padding: 3px 0;
+  border-radius: 8px 0 0 8px;
+}
+.stepper button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.stepper input {
+  width: 0;
+  flex: 1;
+  margin: 0 -1px;
+  padding: 3px 4px;
+  border-radius: 0;
+  text-align: center;
+}
+.stepper input:focus {
+  z-index: 1;
+}
+
+/* What the plan leans on: what is different, what there is then, and by how much. */
+.risks ul {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.risks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 5px 0;
+  border-top: 1px solid var(--grid);
+  line-height: 1.35;
+}
+.risks li:first-child {
+  border-top: 0;
+}
+.risks small {
+  font-size: 12px;
+}
+.risks .amount {
+  text-align: right;
+}
+.risks .bad {
+  color: var(--bad);
+}
+
+/* Below the table while someone is trying things out. */
+.is-trying .tab-grid {
+  border-color: var(--accent);
+}
+.trying {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: 1px solid #b9dbe6;
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.trying > p {
+  flex: 1 1 280px;
+  min-width: 0;
+  font-size: 14px;
+}
+.trying > .actions {
+  flex: none;
+}
+
 .linechart {
   width: 100%;
   margin-top: 8px;
@@ -1521,6 +1638,9 @@ select {
 .swatch.ahead {
   background: oklch(0.88 0.08 150);
 }
+.swatch.tried {
+  background: #cfeaf3;
+}
 .swatch.changed {
   width: 8px;
   height: 8px;
@@ -2271,6 +2391,11 @@ dialog::backdrop {
   inset: 0;
   box-shadow: inset 0 0 0 1px var(--accent);
   background: rgb(15 110 140 / 6%);
+}
+/* It has the colour of its line in the graph, whatever colour the sheet gives it. */
+.tab-cell.tried {
+  background: #cfeaf3 !important;
+  font-weight: 600;
 }
 .tab-cell.changed::after,
 .tab-number.new::after {

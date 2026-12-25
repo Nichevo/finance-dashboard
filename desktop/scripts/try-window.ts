@@ -363,6 +363,22 @@ try {
     const rows = things().cells.flatMap((line, i) => (line[1]?.v === 'Bookcase' ? [i] : []));
     return rows.length === 1 && things().cells[rows[0]][3]?.v === 399 && things().cells[rows[0]][6]?.f === `D${rows[0] + 1}/E${rows[0] + 1}` && things().cells[0][6]?.f === 'SUM(G4:G16)';
   });
+  // Trying things out leaves the plan alone, until it is kept.
+  await screens.getByRole('button', { name: 'FIRE' }).click();
+  await page.getByRole('button', { name: 'Stop at age, more' }).click();
+  await page.getByRole('button', { name: 'Spending, more' }).click();
+  const trying = page.getByRole('status').filter({ hasText: 'You are trying things out.' });
+  await trying.getByText('Different now: 1 cell, and $1,000 a year more spent. The money').waitFor();
+  await graphs.getByText(/with what you are trying out and one thing changed at a time/).waitFor();
+  await graphs.getByText(/^The money lasts past 90 in/).waitFor();
+  await picture(page, '21 trying things out');
+  if ((await inTab(8, 2).textContent()) !== '58') throw new Error('What is tried isn’t in the table.');
+  if (stopEarly().cells[7][1]?.v !== 57) throw new Error('What is only tried is in the master file.');
+  await page.keyboard.press('Control+Z');
+  await trying.getByText(/Different now: 1 cell\. /).waitFor();
+  await trying.getByRole('button', { name: 'Keep this change' }).click();
+  await until('what was tried is in the plan once it is kept', () => stopEarly().cells[7][1]?.v === 58);
+  if (await trying.count()) throw new Error('It still says that this is only being tried.');
   await page.getByRole('checkbox', { name: 'Graphs' }).uncheck();
   if (await graphs.count()) throw new Error('The graphs don’t go away.');
   await devtools.send('Emulation.clearDeviceMetricsOverride');

@@ -266,7 +266,7 @@ export const planTabIn = (part: AppPart | null) => tabFor(part, 'plan');
 export const thingsTabIn = (part: AppPart | null) => tabFor(part, 'assets');
 
 /** What the app reads for the plan by age, with the tool's own figures. Null when the sheet has no such plan. */
-function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
+export function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
   const config = parseConfig(sheet.configGrid);
   const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
   const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), ['plan']) };

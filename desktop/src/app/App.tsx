@@ -12,6 +12,7 @@ import { Settings } from './Settings';
 import type { Session, State, Toast } from './session';
 import { Statements } from './Statements';
 import { OwnTab, Tabs } from './Tabs';
+import { isUndo } from './undoKey';
 import { Welcome } from './Welcome';
 
 type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings' | `tab ${string}`;
@@ -93,10 +94,7 @@ export function App({ session }: { session: Session }) {
     const onFocus = () => void session.refresh();
     const onBlur = () => void session.finish();
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
-      // In a box with something typed in it, Ctrl+Z belongs to the box.
-      const el = document.activeElement;
-      if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value) return;
+      if (!isUndo(e)) return;
       e.preventDefault();
       void session.undo();
     };

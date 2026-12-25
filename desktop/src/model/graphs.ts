@@ -103,6 +103,13 @@ const wordsIn = (tab: Tab, row: number, col: number) => {
   return typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
 };
 
+/** The column with this heading, or 0. "balance#2" is the second one that is called that. */
+export function columnOf(tab: Tab, row: number, header: string | undefined): number {
+  const [name, nth] = (header ?? '').split('#').map((s) => s.trim().toLowerCase());
+  const heads = Array.from({ length: tab.cells[row - 1]?.length ?? 0 }, (_, i) => wordsIn(tab, row, i + 1).toLowerCase());
+  return name ? (heads.flatMap((h, i) => (h === name ? [i + 1] : []))[(Number(nth) || 1) - 1] ?? 0) : 0;
+}
+
 /**
  * Finds the plan in a tab, by the headings that the app's settings name, or else by the usual words for them.
  * `headers` has them in small letters, and "balance#2" is the second one that is called that.
@@ -110,10 +117,7 @@ const wordsIn = (tab: Tab, row: number, col: number) => {
 export function planIn(tab: Tab, headers: Record<string, string> = {}): PlanPlace | null {
   for (let row = 1; row <= Math.min(tab.cells.length, 40); row++) {
     const heads = Array.from({ length: tab.cells[row - 1].length }, (_, i) => wordsIn(tab, row, i + 1));
-    const named = (header: string | undefined) => {
-      const [name, nth] = (header ?? '').split('#').map((s) => s.trim());
-      return name ? (heads.flatMap((h, i) => (h.toLowerCase() === name ? [i + 1] : []))[(Number(nth) || 1) - 1] ?? 0) : 0;
-    };
+    const named = (header: string | undefined) => columnOf(tab, row, header);
     const own = [named(headers.age), named(headers.investments)];
     const isOwn = own[0] > 0 && own[1] > 0;
     const age = isOwn ? own[0] : named('age');
@@ -134,6 +138,9 @@ export interface PlanByAge {
   ages: number[];
   /** The year of each, when the tab has them. */
   years?: number[];
+  /** Where they are in the tab, and the column with what everything is worth. */
+  rows: number[];
+  col: number;
   /** What everything is worth at each age. */
   now: number[];
   /** The same before the changes that were made here. Missing when it comes to the same. */
@@ -169,11 +176,11 @@ export function planByAge(tab: Tab, place: PlanPlace, calc: Calc, before: Calc |
   const least = Math.max(1, ...now.filter(Number.isFinite).map((n) => Math.abs(n) / 2000));
   const isNew = was?.some((n, i) => Math.abs(n - now[i]) >= least || Number.isFinite(n) !== Number.isFinite(now[i]));
   const years = place.year ? { years: rows.map((r) => yearIn(read(calc, r, place.year!))) } : {};
-  return { name: one.name, ages: rows.map((r) => read(calc, r, place.age)), ...years, now, ...(isNew ? { was: was! } : {}), at: rows.indexOf(row) };
+  return { name: one.name, ages: rows.map((r) => read(calc, r, place.age)), ...years, rows, col: one.col, now, ...(isNew ? { was: was! } : {}), at: rows.indexOf(row) };
 }
 
 /** What another plan has at the same time as this one: in the same years, or else at the same ages. */
-export function besidePlan(plan: PlanByAge, other: PlanByAge): number[] {
+export function besidePlan(plan: Pick<PlanByAge, 'ages' | 'years'>, other: Pick<PlanByAge, 'ages' | 'years' | 'now'>): number[] {
   const [mine, its] = plan.years && other.years ? [plan.years, other.years] : [plan.ages, other.ages];
   const at = new Map(its.map((x, i) => [x, other.now[i]]));
   return mine.map((x) => at.get(x) ?? NaN);

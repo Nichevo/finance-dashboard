@@ -160,6 +160,27 @@ was kept, here and in the app, from the last month that was over then.
   now, and the spreadsheet copy has them side by side.
 - As long as the plan was never reset, *On track?* goes by it as it is now.
 
+### Trying things out
+
+A tab with a plan by age, such as FIRE, can be tried out in other ways. Your plan stays as it is all the while, and so do the master file,
+the app's copy and what goes to Google.
+
+- **Try it out**, beside the table, has everything typed in above the plan that makes a difference to it, such as the return and the ages, with
+  a button to make it more or less. What the formulas compare with words, such as `Y`, is a choice. What is only about one column, such as how
+  much dearer it gets in a year, is behind **Show … more**. The first line is for spending more or less in each year ahead.
+- **Try things out**, above the table, does the same for typing: anything that you type in the table is only tried then.
+- What is different has the colour of its line in the graph, and your plan is the dashed line beside it. The bar below the table says what
+  comes of it, and has **Undo**, **Keep these changes** and **Back to my plan**. Spending more or less has no cell in the plan, so it isn't kept.
+- **Plan check** has the plan that the app goes by with one thing changed at a time: no inheritances, spending like the last years, costs that
+  rise faster, lower returns, a market fall in the year that you go part-time or stop, and the pension from the age that the settings plan with.
+- **When returns go up and down** has 1,000 runs with another return in each year, and in how many of them the money lasts. How much returns
+  differ is the app's setting `whatif_volatility`, or else 15%.
+
+The app has these as well, with a model of its own. Here the plan's own formulas do the sums, so everything agrees with the table: a change
+goes into a copy of the plan, and the calculator works that out. How the money grows from one year to the next is found by putting a little
+more in, and looking at what that becomes. In a plan with typed-in years nothing comes of that, and then there are no runs. The code is in
+`src/model/tryOut.ts` and `src/model/planRisks.ts`.
+
 ### What you bought for your home
 
 The list that `AppConfig` names as `assets` has more to it. It stays the way that it is in the sheet, and the sums are the app's own:
@@ -189,6 +210,7 @@ window narrower than about 1,160 pixels they hide by themselves.
 - **FIRE** has what everything is worth at each age, and so has any other tab with a plan by age. **Beside it** has the second line: a plan that
   was kept, the plan without the changes that Google doesn't have yet, or another tab with one, such as a scenario. The headings of the
   columns are those of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
+  Below it is what to try out, and what the plan leans on. See above.
 - The list of **what you bought** has what to replace next. See above.
 
 ## The copy for the app

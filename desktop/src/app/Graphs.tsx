@@ -28,7 +28,7 @@ export function useGraphs(): { isOn: boolean; tick: Tick } {
 const PAUSE = 400;
 
 /** The book as it is once the typing stops, for what takes a moment to work out. Null at first, so that the table is there before its graphs. */
-function useSettled(book: Book): Book | null {
+export function useSettled(book: Book): Book | null {
   const [settled, set] = useState<Book | null>(null);
   const pause = useRef(0);
   useEffect(() => {
@@ -71,10 +71,12 @@ interface Props {
   at: number;
   /** What there is to choose about it. */
   children?: ReactNode;
+  /** Something has changed since, and what comes of that isn't there yet. */
+  isOld?: boolean;
 }
 
-const Graph = ({ title, says, lines, height = 165, at, children, ...how }: Props) => (
-  <section className="card graph">
+export const Graph = ({ title, says, lines, height = 165, at, children, isOld, ...how }: Props) => (
+  <section className={isOld ? 'card graph old' : 'card graph'} aria-busy={isOld}>
     <h2>{title}</h2>
     <p>{says}</p>
     <LineChart fmtY={short} {...how} label={title} lines={lines.filter((l) => !!l)} height={height} defaultAt={at} />
@@ -82,7 +84,7 @@ const Graph = ({ title, says, lines, height = 165, at, children, ...how }: Props
   </section>
 );
 
-const Tone = ({ good, children }: { good?: boolean; children: ReactNode }) => <strong className={good === undefined ? undefined : good ? 'good' : 'bad'}>{children}</strong>;
+export const Tone = ({ good, children }: { good?: boolean; children: ReactNode }) => <strong className={good === undefined ? undefined : good ? 'good' : 'bad'}>{children}</strong>;
 
 /** The year that someone is in against its budget, and what is left over by month. */
 export function PlanningGraphs({ book, figures, column, when }: { book: Book; figures: Figures; column: string; when: string }) {
@@ -284,6 +286,8 @@ interface AgeProps {
   /** The cell that someone is in. */
   at: { row: number; col: number };
   clock: () => Date;
+  /** The plan itself, when this is one that someone is trying out. */
+  itself?: { tab: Tab; calc: Calc };
 }
 
 /** Another plan to put beside it. */
@@ -298,7 +302,7 @@ interface Other {
 const NOTHING = 'nothing';
 
 /** What everything is worth by age, beside what it was before the changes that were made here, or another plan. */
-export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock }: AgeProps) {
+export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock, itself }: AgeProps) {
   const [chosen, choose] = useState<string | null>(null);
   const seen = useSettled(book);
   const before = useMemo(() => {
@@ -314,6 +318,7 @@ export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock }:
   if (!plan) return null;
   const { ages, now: worth, was } = plan;
   const others: Other[] = [
+    ...(itself ? [{ id: 'itself', name: 'Your plan', where: 'In your plan', values: () => { const its = planByAge(itself.tab, place, itself.calc, null, { row, col }, clock().getFullYear()); return its ? besidePlan(plan, its) : undefined; } }] : []),
     ...[...resets].reverse().map((r): Other => ({ id: r.on, name: `The plan of ${dateLabel(r.on)}`, where: `In the plan of ${dateLabel(r.on)}`, values: () => ages.map((age) => r.path.find((p) => p[0] === age)?.[1] ?? NaN) })),
     ...(was ? [{ id: 'before', name: 'Before your changes', where: 'Before your changes', values: () => was }] : []),
     ...elsewhere.map(({ t, its, col, name }): Other => ({
@@ -326,11 +331,13 @@ export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock }:
       },
     })),
   ];
-  const usual = resets.at(-1)?.on ?? (was ? 'before' : NOTHING);
+  const usual = itself ? 'itself' : resets.at(-1)?.on ?? (was ? 'before' : NOTHING);
   const other = chosen === NOTHING ? undefined : (others.find((o) => o.id === chosen) ?? others.find((o) => o.id === usual));
   const beside = other?.values();
   const isThere = !!beside?.some(Number.isFinite);
   const gone = runsOut(ages, worth);
+  /** The other one is there now as well. */
+  const isNow = other?.id === 'itself';
   const went = isThere ? runsOut(ages, beside!) : null;
   const last = (values: number[]) => ages[values.findLastIndex(Number.isFinite)];
   return (
@@ -340,12 +347,12 @@ export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock }:
         <>
           {plan.name && `${plan.name}: `}
           {plan.name ? 'the' : 'The'} money <Tone good={gone === null}>{gone === null ? `lasts past ${last(worth)}` : `runs out at ${gone}`}</Tone>
-          {isThere ? ` now. ${other!.where} it ${went === null ? `lasted past ${last(beside!)}` : `ran out at ${went}`}.` : '.'}
+          {isThere ? ` now. ${other!.where} it ${went === null ? `${isNow ? 'lasts' : 'lasted'} past ${last(beside!)}` : `${isNow ? 'runs' : 'ran'} out at ${went}`}.` : '.'}
         </>
       }
       dates={ages.map(String)}
       lines={[
-        { key: 'now', label: isThere ? 'Now' : 'Investments', values: worth, colour: 'var(--accent)', bold: true },
+        { key: 'now', label: itself ? 'Tried' : isThere ? 'Now' : 'Investments', values: worth, colour: 'var(--accent)', bold: true },
         isThere && { key: 'was', label: other!.name, values: beside!, colour: 'var(--want)', dashed: true },
       ]}
       height={230}
