@@ -264,20 +264,33 @@ try {
   await screens.getByRole('button', { name: 'FIRE' }).click();
   const inTab = (row: number, col: number) => page.locator(`#tab-${row - 1}-${col - 1}`);
   const stopEarly = () => bookInFile().tabs.find((t) => t.name === 'Stop early')!;
-  const spentAt55 = await inTab(21, 5).textContent();
-  await inTab(8, 2).click();
+  // The table starts with its headings. What was above them stands above the table, by name.
+  const inPlan = (row: number, col: number) => inTab(row - 9, col);
+  const variables = page.getByRole('region', { name: 'Variables' });
+  const stopAt = variables.getByRole('textbox', { name: 'Stop at age' });
+  const spentAt55 = await inPlan(21, 5).textContent();
+  await stopAt.click();
   await page.keyboard.type('55');
   await page.keyboard.press('Enter');
-  await until('a figure that was typed into another tab is saved', () => stopEarly().cells[7][1]?.v === 55);
-  if (spentAt55 !== '$0' || (await inTab(21, 5).textContent()) === '$0') throw new Error('Stopping earlier doesn’t change what is spent at 55.');
-  await inTab(11, 9).click();
+  await until('a variable of the plan is saved', () => stopEarly().cells[7][1]?.v === 55);
+  if (spentAt55 !== '$0' || (await inPlan(21, 5).textContent()) === '$0') throw new Error('Stopping earlier doesn’t change what is spent at 55.');
+  await variables.getByRole('button', { name: 'Return a year', exact: true }).click();
+  const naming = page.getByRole('dialog');
+  await naming.getByText('46 formulas go by it, in Growth.').waitFor();
+  await naming.getByLabel('Name').fill('Return');
+  await naming.getByRole('button', { name: 'Save' }).click();
+  await until('a name of your own is saved', () => bookInFile().variables['Stop early']?.['Return a year']?.name === 'Return');
+  await inPlan(12, 6).click();
+  const said = await page.getByLabel('What is in this cell').inputValue();
+  if (said !== '=(C12+D12/2-E12/2)*[Return]' || stopEarly().cells[11][5]?.f !== '(C12+D12/2-E12/2)*$B$4') throw new Error(`A formula doesn’t have the name: ${said}`);
+  await inPlan(11, 9).click();
   await page.keyboard.type('=');
-  await inTab(11, 7).click();
+  await inPlan(11, 7).click();
   await page.keyboard.type('/12');
   await page.keyboard.press('Enter');
-  await inTab(11, 9).click();
+  await inPlan(11, 9).click();
   await page.keyboard.press('Control+C');
-  await inTab(12, 9).click();
+  await inPlan(12, 9).click();
   await page.keyboard.press('Control+V');
   await until('a formula that was copied down looks one row further down', () => stopEarly().cells[10][8]?.f === 'G11/12' && stopEarly().cells[11][8]?.f === 'G12/12');
   await picture(page, '12 other tabs');
@@ -289,7 +302,7 @@ try {
   await resetting.getByLabel(/^Why you reset it/).fill('Stopping earlier');
   await resetting.getByRole('button', { name: 'Reset the plan' }).click();
   await until('the plan of today is kept', () => bookInFile().resets.length === 1 && bookInFile().resets[0].why === 'Stopping earlier' && bookInFile().resets[0].years.length > 40);
-  await inTab(8, 2).click();
+  await stopAt.click();
   await page.keyboard.type('57');
   await page.keyboard.press('Enter');
   await until('a change after that is saved', () => stopEarly().cells[7][1]?.v === 57);
@@ -298,7 +311,8 @@ try {
   await picture(page, '13 resetting the plan');
   await resetting.getByRole('button', { name: 'Cancel' }).click();
   const tabNames = page.getByRole('navigation', { name: 'Tabs' });
-  const owed = await inTab(6, 2).textContent();
+  const saved = () => variables.locator('.variable').filter({ hasText: 'Saved now' }).locator('strong').textContent();
+  const before = await saved();
   await screens.getByRole('button', { name: 'Other tabs' }).click();
   await tabNames.getByRole('button', { name: 'Loan faster' }).click();
   await page.getByRole('button', { name: 'Put this tab away' }).click();
@@ -310,7 +324,7 @@ try {
   await page.getByRole('button', { name: 'Move it to Other tabs' }).click();
   await tabNames.getByRole('button', { name: 'Rates now' }).waitFor();
   await screens.getByRole('button', { name: 'FIRE' }).click();
-  if ((await inTab(6, 2).textContent()) !== owed) throw new Error('A tab that is put away changes what looks at it.');
+  if (!before || (await saved()) !== before) throw new Error('A tab that is put away changes what looks at it.');
 
   // A row more in a list, by the menu of the right mouse button, and one less, by the keys.
   await screens.getByRole('button', { name: 'Things at home' }).click();
@@ -365,14 +379,15 @@ try {
   });
   // Trying things out leaves the plan alone, until it is kept.
   await screens.getByRole('button', { name: 'FIRE' }).click();
-  await page.getByRole('button', { name: 'Stop at age, more' }).click();
-  await page.getByRole('button', { name: 'Spending, more' }).click();
+  await page.getByRole('button', { name: 'Try things out' }).click();
+  await variables.getByRole('button', { name: 'Stop at age, more' }).click();
+  await variables.getByRole('button', { name: 'Spending, more' }).click();
   const trying = page.getByRole('status').filter({ hasText: 'You are trying things out.' });
   await trying.getByText('Different now: 1 cell, and $1,000 a year more spent. The money').waitFor();
   await graphs.getByText(/with what you are trying out and one thing changed at a time/).waitFor();
   await graphs.getByText(/^The money lasts past 90 in/).waitFor();
   await picture(page, '21 trying things out');
-  if ((await inTab(8, 2).textContent()) !== '58') throw new Error('What is tried isn’t in the table.');
+  if ((await stopAt.inputValue()) !== '58' || (await inPlan(24, 5).textContent()) === '$0' || (await inPlan(23, 5).textContent()) !== '$1,000') throw new Error('What is tried isn’t in the table.');
   if (stopEarly().cells[7][1]?.v !== 57) throw new Error('What is only tried is in the master file.');
   await page.keyboard.press('Control+Z');
   await trying.getByText(/Different now: 1 cell\. /).waitFor();

@@ -183,46 +183,9 @@ small,
 }
 
 /* What there is to try out: a name, and what it is now. */
-.try-out {
-  min-height: 0;
-}
-.try-out ul {
-  margin: 8px 0 4px;
-  font-size: 13px;
-}
-.try-out li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0 -8px;
-  padding: 3px 8px;
-  border-radius: 8px;
-}
-.try-out li.tried {
-  background: var(--accent-soft);
-}
-.try-out li > span:first-child {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  min-width: 0;
-  line-height: 1.3;
-}
-.try-out li .link {
-  display: block;
-}
-.try-out select,
 .stepper {
+  display: flex;
   flex: none;
-  width: 142px;
-}
-.try-out select {
-  padding: 4px 6px;
-}
-.stepper {
-  display: flex;
 }
 .stepper button {
   flex: none;
@@ -243,6 +206,115 @@ small,
 }
 .stepper input:focus {
   z-index: 1;
+}
+
+/* The variables of a plan by age, above its table. Each is as wide as its name, so more of them fit side by side. */
+.variables {
+  flex: none;
+  max-height: 42vh;
+  padding: 10px 16px 6px;
+  overflow-y: auto;
+}
+.variables > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.variables h2 {
+  font-size: 14px;
+}
+.variables .links {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+}
+.variables h3 {
+  margin: 8px 0 0;
+  font-weight: 400;
+}
+.variables .items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 4px -6px 0;
+}
+.variables .others {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.variable {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  max-width: 230px;
+  padding: 2px 6px 4px;
+  border-radius: 8px;
+}
+.variable > .name {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  height: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.variable > button.name:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.variable > select,
+.variable > strong,
+.variable > .stepper {
+  width: 124px;
+  height: 28px;
+  font-size: 14px;
+}
+.variable > select {
+  padding: 2px 6px;
+}
+.variable > strong {
+  padding: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.variable .stepper button {
+  width: 23px;
+}
+.variable .stepper input {
+  padding: 3px 1px;
+}
+.variable .bare.bare input {
+  padding: 3px 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.variable.idle > * {
+  opacity: 0.55;
+}
+.variable.tried {
+  background: #cfeaf3;
+}
+.variable.changed::after {
+  content: '';
+  position: absolute;
+  top: 20px;
+  left: 122px;
+  border: 4px solid;
+  border-color: #e07b00 #e07b00 transparent transparent;
+}
+@media (max-width: 1100px) {
+  .variables > header > p {
+    display: none;
+  }
+}
+.variable > .back {
+  height: 16px;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* What the plan leans on: what is different, what there is then, and by how much. */
@@ -2396,6 +2468,11 @@ dialog::backdrop {
 .tab-cell.tried {
   background: #cfeaf3 !important;
   font-weight: 600;
+}
+/* It stands above the table by its name. */
+.tab-cell.moved {
+  color: #a8b0b5 !important;
+  font-weight: 400 !important;
 }
 .tab-cell.changed::after,
 .tab-number.new::after {

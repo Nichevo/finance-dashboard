@@ -39,51 +39,72 @@ export interface PlanReset extends KeptPlan {
 const isWords = (v: unknown): v is string => typeof v === 'string' && /\p{L}{3}/u.test(v);
 const plain = (v: string) => v.trim().replace(/\s+/g, ' ').replace(/\s*:$/, '');
 
-/** What a typed cell is about: the words beside it, or over it, or else the heading of its column. */
-function nameIn(tab: Tab, { head, age }: PlanPlace, row: number, col: number, isInput: (row: number, col: number) => boolean, ageAt: (row: number) => number | null): string {
-  const wordsAt = (r: number, c: number) => {
+/** What a cell is called, and where that stands. */
+export interface Label {
+  name: string;
+  /** Missing when nothing says it, so that it goes by its own name, such as "B4". */
+  at?: { row: number; col: number };
+}
+
+/** What a cell is about: the words beside it, or over it, or else the heading of its column. */
+export function labelOf(tab: Tab, { head, age }: PlanPlace, row: number, col: number, isInput: (row: number, col: number) => boolean, ageAt: (row: number) => number | null): Label {
+  const wordsAt = (r: number, c: number): Label | undefined => {
     const v = r > 0 && c > 0 && !isInput(r, c) ? cellIn(tab, r, c)?.v : undefined;
-    return isWords(v) ? plain(v) : undefined;
+    return isWords(v) ? { name: plain(v), at: { row: r, col: c } } : undefined;
   };
   const heading = wordsAt(head, col);
   if (row > head) {
-    if (!heading || col === age) return heading ?? cellName(row, col);
+    if (!heading || col === age) return heading ?? { name: cellName(row, col) };
     const years = ageAt(row);
-    return `${heading} ${years === null ? `in row ${row}` : `at ${years}`}`;
+    return { ...heading, name: `${heading.name} ${years === null ? `in row ${row}` : `at ${years}`}` };
   }
-  // Numbers in a line can all belong to the words in front of them.
+  // Numbers in a line can all belong to the words in front of them, unless each has a heading right below it.
   let left = col - 1;
   while (left > 0 && typeof cellIn(tab, row, left)?.v === 'number') left--;
+  const below = row + 1 === head ? heading : undefined;
   // Words over a cell are about it, unless they go with what is beside them.
   const beside = cellIn(tab, row - 1, col + 1)?.v;
   const above = beside === undefined || isWords(beside) ? wordsAt(row - 1, col) : undefined;
-  return wordsAt(row, col - 1) ?? above ?? wordsAt(row, left) ?? wordsAt(row - 1, col) ?? heading ?? cellName(row, col);
+  return wordsAt(row, col - 1) ?? above ?? below ?? wordsAt(row, left) ?? wordsAt(row - 1, col) ?? heading ?? { name: cellName(row, col) };
 }
 
-/** What was typed into the plan and is looked at by its formulas. */
-export function inputsIn(tab: Tab, place: PlanPlace, ageAt: (row: number) => number | null): PlanInput[] {
+/** A cell of a tab as one number. */
+export const cellId = (row: number, col: number) => row * 10_000 + col;
+
+/** The cells that the formulas of this tab look at, those in the rows from this one on. */
+export function lookedAt(tab: Tab, from = 1): Set<number> {
   const { rows, cols } = sizeOf(tab.cells);
   const used = new Set<number>();
-  const id = (row: number, col: number) => row * 10_000 + col;
-  for (const line of tab.cells) {
+  for (const line of tab.cells.slice(from - 1)) {
     for (const cell of line) {
       const parts = cell?.f === undefined ? null : partsFor(cell.f);
       if (!parts) continue;
       for (const p of partsOf(parts)) {
         if ((p.is !== 'cell' && p.is !== 'range') || (p.tab !== undefined && p.tab.toLowerCase() !== tab.name.toLowerCase())) continue;
-        if (p.is === 'cell') used.add(id(p.row, p.col));
-        else for (let r = p.top; r <= Math.min(p.bottom, rows); r++) for (let c = p.left; c <= Math.min(p.right, cols); c++) used.add(id(r, c));
+        if (p.is === 'cell') used.add(cellId(p.row, p.col));
+        else for (let r = p.top; r <= Math.min(p.bottom, rows); r++) for (let c = p.left; c <= Math.min(p.right, cols); c++) used.add(cellId(r, c));
       }
     }
   }
-  const isInput = (row: number, col: number) => {
+  return used;
+}
+
+/** Tells whether something was typed into a cell that the formulas go by. */
+export function inputsOf(tab: Tab): (row: number, col: number) => boolean {
+  const used = lookedAt(tab);
+  return (row, col) => {
     const c = cellIn(tab, row, col);
-    return c?.f === undefined && c?.v !== undefined && c.v !== '' && used.has(id(row, col));
+    return c?.f === undefined && c?.v !== undefined && c.v !== '' && used.has(cellId(row, col));
   };
+}
+
+/** What was typed into the plan and is looked at by its formulas. */
+export function inputsIn(tab: Tab, place: PlanPlace, ageAt: (row: number) => number | null): PlanInput[] {
+  const isInput = inputsOf(tab);
   return tab.cells.flatMap((line, r) => Array.from(line, (cell, c): PlanInput[] => {
     const [row, col] = [r + 1, c + 1];
     if (!cell || !isInput(row, col)) return [];
-    return [{ cell: cellName(row, col), name: nameIn(tab, place, row, col, isInput, ageAt), says: typedText(cell, tab.looks[cell.s ?? 0]) }];
+    return [{ cell: cellName(row, col), name: labelOf(tab, place, row, col, isInput, ageAt).name, says: typedText(cell, tab.looks[cell.s ?? 0]) }];
   }).flat());
 }
 
@@ -108,7 +129,9 @@ export function changesIn(was: PlanInput[], now: PlanInput[]): InputChange[] {
     return [];
   });
   for (const { i, at } of others) {
-    const same = [...left.values()].find((x) => x.name === i.name);
+    const there = left.get(i.cell);
+    // The same thing in the same cell, with other words around it, isn't a change.
+    const same = [...left.values()].find((x) => x.name === i.name) ?? (there?.says === i.says ? there : undefined);
     if (same) left.delete(same.cell);
     add(at, same, i);
   }

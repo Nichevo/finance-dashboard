@@ -15,6 +15,7 @@ import { readTabs, writeTabs } from './tabFile';
 import type { PlanReset } from './resets';
 import type { Tab } from './tabs';
 import { catKey, cents, squash } from './text';
+import type { OwnWay } from './variables';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
 
 export interface Txn extends Facts {
@@ -185,6 +186,8 @@ export interface Book {
   away: Record<string, boolean>;
   /** The tabs that you gave a button of their own in the menu, or took it from, by name. */
   bar: Record<string, boolean>;
+  /** What you call the cells above a plan by age, and which of them stand at the top. By tab, and by what the sheet calls them. */
+  variables: Record<string, Record<string, OwnWay>>;
   /** The plan by age as it was each time that it was reset, oldest first. The last one is what counts. */
   resets: PlanReset[];
   /**
@@ -195,7 +198,7 @@ export interface Book {
   changed: ByMonth<{ was: Entry | null; added?: true }>;
 }
 
-export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [], away: {}, bar: {}, resets: [] });
+export const emptyBook = (): Book => ({ version: VERSION, rows: [], statements: [], memoRules: [], rates: emptyRates(), plan: [], forecast: {}, extra: {}, typed: {}, entered: {}, words: {}, holdings: [], worth: {}, expect: {}, days: {}, changed: {}, tabs: [], behind: [], away: {}, bar: {}, variables: {}, resets: [] });
 
 export const rowMonth = (t: Txn) => t.month ?? monthOf(t.date);
 

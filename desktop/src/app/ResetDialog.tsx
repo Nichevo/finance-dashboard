@@ -1,9 +1,10 @@
 /** Resetting the plan by age, and the plans from before that. */
 import { useMemo, useState } from 'react';
 import { dateLabel } from '../model/dates';
-import type { AppPart } from '../model/forApp';
-import { runsOut } from '../model/graphs';
+import { planHeadersIn, type AppPart } from '../model/forApp';
+import { planIn, runsOut } from '../model/graphs';
 import { changesIn, forgetReset, planNow, resetPlan, type InputChange, type PlanReset } from '../model/resets';
+import { ownNames } from '../model/variables';
 import { dollars, plural, short } from './format';
 import { Dialog } from './parts';
 import type { Session, State } from './session';
@@ -13,14 +14,14 @@ const MOST = 12;
 
 const inWords = (says: string) => (says === '' ? 'nothing' : /^\d{5,}(\.\d+)?$/.test(says) ? Number(says).toLocaleString('en-NZ') : says);
 
-function Changes({ all, sameRules }: { all: InputChange[]; sameRules: boolean }) {
+function Changes({ all, sameRules, nameOf }: { all: InputChange[]; sameRules: boolean; nameOf: (cell: string, name: string) => string }) {
   return (
     <>
       {all.length > 0 && (
         <ul className="typed-changes">
           {all.slice(0, MOST).map((c) => (
             <li key={c.cell}>
-              {c.name} <small className="muted">{c.cell}</small>: {inWords(c.was)} → <strong>{inWords(c.now)}</strong>
+              {nameOf(c.cell, c.name)} <small className="muted">{c.cell}</small>: {inWords(c.was)} → <strong>{inWords(c.now)}</strong>
             </li>
           ))}
           {all.length > MOST && <li className="muted">and {plural(all.length - MOST, 'more cell')}</li>}
@@ -46,6 +47,11 @@ export function ResetDialog({ state, part, session, onClose }: { state: State; p
   const now = useMemo(() => planNow(book, part, session.clock(), session.today()), [book, part, session]);
   const [why, setWhy] = useState('');
   const last = resets.at(-1);
+  const nameOf = useMemo(() => {
+    const tab = book.tabs.find((t) => t.name === now?.tab);
+    const place = tab && planIn(tab, planHeadersIn(part));
+    return place ? ownNames(tab, place, book.variables[tab.name]) : (_: string, name: string) => name;
+  }, [book, part, now]);
   const changes = useMemo(() => (last && now ? changesIn(last.inputs, now.inputs) : []), [last, now]);
   if (!now) {
     return (
@@ -108,7 +114,7 @@ export function ResetDialog({ state, part, session, onClose }: { state: State; p
         {last && (
           <section>
             <h3>Typed in differently since then</h3>
-            {changes.length === 0 && last.rules === now.rules ? <p className="small muted">Nothing in {now.tab}. What you change in Planning and Holdings counts in the plan as well.</p> : <Changes all={changes} sameRules={last.rules === now.rules} />}
+            {changes.length === 0 && last.rules === now.rules ? <p className="small muted">Nothing in {now.tab}. What you change in Planning and Holdings counts in the plan as well.</p> : <Changes all={changes} sameRules={last.rules === now.rules} nameOf={nameOf} />}
           </section>
         )}
         <label>
@@ -139,7 +145,7 @@ export function ResetDialog({ state, part, session, onClose }: { state: State; p
                   {before && (
                     <>
                       <p className="small muted">Typed in differently from the one before{changesIn(before.inputs, r.inputs).length ? ':' : ': nothing.'}</p>
-                      <Changes all={changesIn(before.inputs, r.inputs)} sameRules={before.rules === r.rules} />
+                      <Changes all={changesIn(before.inputs, r.inputs)} sameRules={before.rules === r.rules} nameOf={nameOf} />
                     </>
                   )}
                   <button

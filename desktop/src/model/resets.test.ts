@@ -101,6 +101,9 @@ describe('what was typed in differently', () => {
     const moved = first.inputs.map((i): PlanInput => ({ ...i, cell: i.cell.replace(/\d+/, (n) => String(Number(n) + 1)) }));
     expect(changesIn(first.inputs, moved)).toEqual([]);
     expect(changesIn(first.inputs, first.inputs.slice(1))).toEqual([{ name: 'Age now', cell: 'B3', was: '45', now: '' }]);
+    // The words around it can change, with the same thing typed in.
+    const reworded = first.inputs.map((i): PlanInput => (i.cell === 'B8' ? { ...i, name: 'Last day at work' } : i));
+    expect(changesIn(first.inputs, reworded)).toEqual([]);
     expect(changesIn([], first.inputs.slice(0, 1))).toEqual([{ name: 'Age now', cell: 'B3', was: '', now: '45' }]);
   });
 
