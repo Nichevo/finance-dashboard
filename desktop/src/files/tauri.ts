@@ -1,5 +1,5 @@
 /** The real computer: every call goes to a command in `src-tauri/src/main.rs`. */
-import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
+import { Channel, invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ChangedElsewhere, type Computer } from './computer';
 
@@ -55,6 +55,17 @@ export function tauriComputer(): Computer {
     prices: () => call('read_prices'),
     pastPrices: () => call('read_past_prices'),
     wantPrices: (wanted) => call('want_prices', { wanted }),
+    versions: () => call('updates'),
+    lookForVersions: () => call('look_for_updates'),
+    setVersionKey: (key) => call('set_update_key', { key }),
+    setAutoVersions: (on) => call('set_auto_updates', { on }),
+    fetchVersion: (hears) => {
+      const told = new Channel<number>();
+      told.onmessage = hears;
+      return call('fetch_update', { told });
+    },
+    installVersion: () => call('install_update'),
+    openPage: (which) => call('open_page', { which }),
     copy: (text) => navigator.clipboard.writeText(text),
     beforeClose: (finish) => {
       const win = getCurrentWindow();

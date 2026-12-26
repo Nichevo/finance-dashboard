@@ -1,7 +1,7 @@
 {
   "name": "finance-tool",
   "private": true,
-  "version": "0.25.0",
+  "version": "0.26.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "tauri",
-    "try-window": "vite build --ssr scripts/try-window.ts --outDir build && node build/try-window.js"
+    "try-window": "vite build --ssr scripts/try-window.ts --outDir build && node build/try-window.js",
+    "try-update": "vite build --ssr scripts/try-update.ts --outDir build && node build/try-update.js"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

@@ -5,7 +5,7 @@ import { investmentsCopy } from '../sample/investments';
 import type { Wanted } from '../model/prices';
 import { fakePast, fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
-import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type SavedBook, type Settings } from './computer';
+import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type NewVersion, type SavedBook, type Settings, type Versions } from './computer';
 
 const ROOT = 'C:\\Dropbox\\Money';
 const STATEMENTS = `${ROOT}\\Statements`;
@@ -26,6 +26,10 @@ export interface DemoComputer extends Computer {
   /** What is kept of what the app reads, and the locked copy that the app gets. */
   appPart: string | null;
   locked: Uint8Array | null;
+  /** What is published, newest first, which key opens it, and whether something was installed. */
+  published: NewVersion[];
+  versionKey: string;
+  installed: boolean;
   /** What prices were asked for. */
   wanted: Wanted;
 }
@@ -48,6 +52,13 @@ export function demoComputer(options: Options = {}): DemoComputer {
   const investments = { ...investmentsCopy(), path: 'C:\\Downloads\\Investments - sample.xlsx', modified: started - 60 * MINUTE };
   const info = ({ path, name, modified }: FileInfo): FileInfo => ({ path, name, modified });
   let settings: Settings | null = null;
+  let versions: Versions = { now: '1.4.0', before: '1.3.2', since: started - 6 * 24 * 60 * MINUTE, ready: [], got: [], checked: null, auto: true, key: false, can: true };
+  const askGitHub = (hasKey: boolean) => {
+    if (!hasKey) throw new Error('The key is missing. GitHub only shows the versions to someone who has one.');
+    const i = me.published.findIndex((v) => v.version === versions.now);
+    versions = { ...versions, key: true, checked: Date.now(), ready: me.published.slice(0, i), got: me.published.slice(i, i + 1) };
+    return versions;
+  };
   const me: DemoComputer = {
     copied: [],
     saved: null,
@@ -57,6 +68,9 @@ export function demoComputer(options: Options = {}): DemoComputer {
     appPart: null,
     locked: null,
     wanted: { symbols: [], since: {} },
+    published: ['A made-up graph of widgets', 'Widgets sort by size', 'Widgets in two colours'].map((what, i) => ({ version: `1.${i ? 4 : 5}.${i === 1 ? 1 : 0}`, what, at: new Date(started - (i * 3 + 1) * 24 * 60 * MINUTE).toISOString(), bytes: 5_000_000 })),
+    versionKey: 'github_pat_EXAMPLE',
+    installed: false,
     settings: async () => settings,
     saveSettings: async (s) => {
       settings = s;
@@ -104,6 +118,19 @@ export function demoComputer(options: Options = {}): DemoComputer {
     wantPrices: async (wanted) => {
       me.wanted = wanted;
     },
+    versions: async () => versions,
+    lookForVersions: async () => askGitHub(versions.key),
+    setVersionKey: async (key) => {
+      if (!key) return (versions = { ...versions, key: false });
+      if (key !== me.versionKey) throw new Error('The key isn’t right, or it has run out. Make another one.');
+      return askGitHub(true);
+    },
+    setAutoVersions: async (auto) => (versions = { ...versions, auto }),
+    fetchVersion: async (told) => told(1),
+    installVersion: async () => {
+      me.installed = true;
+    },
+    openPage: async () => {},
     copy: async (text) => {
       me.copied.push(text);
       await options.copyToClipboard?.(text);

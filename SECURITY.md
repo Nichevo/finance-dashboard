@@ -21,12 +21,13 @@ anyone. **It holds code and made-up sample data only.**
 | Custom domain, Access policy | Cloudflare dashboard. |
 | Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). The app only sends those stores to Dropbox, never sheet data, the sheet ID or the Google token. |
 | Dropbox app key | Cloudflare Pages environment variable `VITE_DROPBOX_APP_KEY` (optional). No app secret is used (PKCE). |
-| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it, and the other tabs of the sheet. `Finance app data.json` next to it has what the app reads in the sheet and the other workbooks. The tool never goes online: Dropbox does the syncing. |
+| Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it, and the other tabs of the sheet. `Finance app data.json` next to it has what the app reads in the sheet and the other workbooks. The tool doesn't put it online: Dropbox does the syncing. |
 | Finance Tool's copy for the app | `Finance for the app.locked`, in the app's own Dropbox folder: figures and bank rows under AES-256-GCM, so Dropbox can't read them. Optional. |
 | Key of that copy | `settings.json` of the Finance Tool on the PC, and each device that was given it, in IndexedDB as a key that the browser can use but not show. Never in Dropbox and never in this repo. Best also in your password manager. |
 | Finance Tool's spare backup | Copies of the master file, the spreadsheet and the app data, in another folder you choose, such as one on a NAS at home. They aren't encrypted, so keep that folder to yourself. |
 | Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows and tabs in it. |
 | Finance Tool's folders and key | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
+| Key for the Finance Tool's updates | `%APPDATA%\app.financetool.desktop\updates.json` on each PC. It is a fine-grained GitHub token that can only read this repository. It never goes to the screens, and only to `api.github.com`. |
 | Which prices the Finance Tool needs | `%LOCALAPPDATA%\MarketMonitor prices` on each PC: only symbols of shares and exchange rates, for MarketMonitor, which looks them up. Never how many there are or what they are worth. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
 
@@ -62,8 +63,10 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
 
 ## In the Finance Tool (`desktop/`)
 
-- It has no network access: the window may only talk to the app itself (Content-Security-Policy in
-  `desktop/src-tauri/tauri.conf.json`), and the Rust side has no code that goes online.
+- The window has no network access: it may only talk to the app itself (Content-Security-Policy in
+  `desktop/src-tauri/tauri.conf.json`). The Rust side goes online in one place, `desktop/src-tauri/src/updates.rs`, for new versions
+  of the tool: it asks GitHub for the list of releases of this repository, and fetches the installer of the newest one when you
+  say so. It sends the key for that and nothing else. An installer that hasn't the SHA-256 that GitHub gives for it is deleted.
 - The screens can only read files that the app listed for them (statement folders and Downloads) or that you
   chose yourself. Only the master file, its backups, the spreadsheet copy, the app data, the spare backup of these, the copy for
   the app, this PC's settings and the list of symbols that need a price are ever written. That list can only hold symbols:

@@ -25,13 +25,25 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | Which folders to use, and the key of the copy for the app | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 | Prices | `%LOCALAPPDATA%\MarketMonitor prices`, on each PC. See below. |
 
-The tool never goes online. A folder on a NAS is one that Windows opens for it, like any other.
+The tool goes online for one thing: new versions of itself, from GitHub (see below). A folder on a NAS is one that Windows opens for it, like any other.
 
 To go back to a backup, close the tool, and put the backup in the place of `Finance master.json`.
 
 The spreadsheet copy is the way out. It opens in LibreOffice, Excel and Google Sheets, and its last tab says
 how to carry on in it without the tool. If you change it yourself, the tool leaves it alone and makes its
 next copy under another name.
+
+## New versions
+
+**Files and folders** says which version this is and what is new. **Update and restart** fetches the newest one, saves everything,
+closes the tool, installs it and opens it again. **New version** in the menu shows that there is one.
+
+- The versions are releases of this private repository, so GitHub asks for a key, once on each PC: a fine-grained token for
+  this repository alone that can only read its contents. The card has a link to the page where it is made.
+- With a key, the tool looks when it opens and a few times a day, unless you turn that off. It depends on no other program.
+- An installer is only used when it has the SHA-256 that GitHub gives for it. When the last change can't be saved, nothing is installed.
+- When something goes wrong, the tool stays as it is and says why, with a link to the versions on GitHub to install one by hand.
+- Every merge into `main` that changes the version in `package.json` becomes a release, once all checks have passed.
 
 ## The planning table
 
@@ -108,7 +120,7 @@ table has what the newest price comes to, and that changes by itself to the pric
 From the 21st of each month on, the table fills in what the shares were worth on that day, and the exchange rates. They
 are values like the ones that you type, so they also go to the Google sheet.
 
-The prices come from [MarketMonitor](https://github.com/Nichevo/marketmonitor), a program on the same PC that does go
+The prices come from [MarketMonitor](https://github.com/Nichevo/marketmonitor), a program on the same PC that gets them
 online. The two leave each other files in `%LOCALAPPDATA%\MarketMonitor prices`:
 
 - `finance-tool.wanted.json`, from this tool, has the symbols that it needs a price for: `{ "app": "Finance Tool",
@@ -492,4 +504,5 @@ cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 `.github/workflows/desktop.yml` runs all of this, builds the Windows installer, and tries the built app
-on made-up files (`scripts/try-window.ts`). The installer is under Artifacts on the workflow's page.
+on made-up files (`scripts/try-window.ts`), and has it update itself (`scripts/try-update.ts`). The installer is under Artifacts on the workflow's page,
+and under Releases once it is merged.

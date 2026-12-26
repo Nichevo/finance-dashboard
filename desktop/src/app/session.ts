@@ -31,6 +31,7 @@ import { askedIn } from '../model/googlePrices';
 import { growIn } from '../model/priceTables';
 import { followShares } from '../model/linkedShares';
 import { changeInside, inside, takeWorkbook, titlesOf, type WorkbookCheck } from '../model/workbooks';
+import { noNewVersions, NewVersions, type VersionState } from './newVersions';
 import { AppCopy, noAppCopy, withSettings, type AppCopyState, type AppState } from './appCopy';
 
 export type SaveState =
@@ -96,6 +97,8 @@ export interface State {
   /** Prices of shares and exchange rates, or why there are none. Both are empty until MarketMonitor saves some. */
   prices: Prices | null;
   noPrices: string | null;
+  /** This version of the tool, and newer ones. */
+  versions: VersionState;
   toast: Toast | null;
 }
 
@@ -134,7 +137,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, toast: null,
+    spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, versions: noNewVersions(), toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -151,9 +154,11 @@ export class Session {
   private notStatements = new Set<string>();
   private toasts = 0;
   private readonly appCopy: AppCopy;
+  readonly newVersions: NewVersions;
 
   constructor(readonly computer: Computer, private readonly now: () => Date = () => new Date()) {
     this.appCopy = new AppCopy(computer, now, (app) => this.set({ app }));
+    this.newVersions = new NewVersions(computer, now, (versions) => this.set({ versions }));
     computer.beforeClose(() => this.finish());
   }
 
@@ -187,6 +192,7 @@ export class Session {
 
   async start() {
     this.set({ phase: 'starting', why: null });
+    void this.newVersions.start().then((text) => text && this.tell(text));
     try {
       const settings = await this.computer.settings();
       if (!settings) return this.set({ phase: 'first-use' });
@@ -590,6 +596,15 @@ export class Session {
     await Promise.race([this.keepSpare(), new Promise((done) => setTimeout(done, SPARE_WAIT))]);
   }
 
+  /** Fetches the newest version of the tool, saves everything, and lets the installer take over. */
+  async update() {
+    await this.newVersions.install(async () => {
+      await this.finish();
+      const { phase, save } = this.state;
+      if (phase === 'ready' && save.is !== 'saved') throw new Error('Your last change isn’t saved, so nothing was installed.');
+    });
+  }
+
   // ---- the spare backup ----
 
   /** Asks for the folder that the spare backups go in, and makes the first one. */
@@ -754,6 +769,7 @@ export class Session {
   /** When you come back to the window: opens a version that another PC saved, and looks for new statement files. */
   async refresh() {
     const { phase, settings, save } = this.state;
+    void this.newVersions.lookIfDue();
     if (phase !== 'ready' || !settings) return;
     if (save.is === 'saved') {
       const stamp = await this.computer.stamp(settings.folder).catch(() => null);

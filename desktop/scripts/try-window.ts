@@ -4,12 +4,12 @@
  *
  *   npm run try-window -- src-tauri/target/release/finance-tool.exe
  */
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { chromium, type Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { buildLedger } from '../../src/data/ledger';
 import { openKey, unlock } from '../../src/data/locked';
 import { LOCKED_NAME, readToolCopy, sheetDataOf } from '../../src/data/toolCopy';
@@ -21,12 +21,11 @@ import { investmentsCopy, LIST } from '../src/sample/investments';
 import { fakePrices } from '../src/sample/shares';
 import { fakeRows } from '../src/sample/world';
 import { openWorkbook } from '../src/model/xlsx';
+import { openToScripts, picture, pictures, powershell, screenOf, until } from './onWindows';
 
 if (process.platform !== 'win32' || !process.env.CI) throw new Error('This sets the tool up with made-up files, so it only runs on a build machine.');
 
-const PORT = 9333;
 const exe = resolve(process.argv[2]);
-const pictures = resolve('pictures');
 const root = mkdtempSync(join(tmpdir(), 'finance-tool-'));
 const money = join(root, 'Dropbox', 'Money');
 const master = join(money, 'Finance master.json');
@@ -38,30 +37,8 @@ const appFolder = join(root, 'Dropbox', 'Apps', 'Finance app');
 const prices = join(process.env.LOCALAPPDATA!, 'MarketMonitor prices');
 const env = { ...process.env, APPDATA: join(root, 'appdata') };
 
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const powershell = (script: string) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
 const bookInFile = () => readBook(readFileSync(master, 'utf8'));
 const rowsInFile = () => bookInFile().rows;
-
-async function until(what: string, isTrue: () => boolean | Promise<boolean>, seconds = 20) {
-  const start = Date.now();
-  while (!(await isTrue())) {
-    if (Date.now() - start > seconds * 1000) throw new Error(`Never happened: ${what}`);
-    await wait(100);
-  }
-  console.log(`ok  ${what} (${Date.now() - start} ms)`);
-}
-
-/**
- * Lets this script see and use the app's screen. Everything on a build machine runs as an administrator, and then
- * WebView2 takes such a setting from here only, not from the environment.
- */
-function openToScripts() {
-  powershell(`
-    $key = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
-    New-Item -Path $key -Force | Out-Null
-    New-ItemProperty -Path $key -Name '${basename(exe)}' -Value '--remote-debugging-port=${PORT}' -PropertyType String -Force | Out-Null`);
-}
 
 /** Statement files, a copy of the sheet in Downloads, the app's folder, and Dropbox's note about where its own is. */
 function putFiles() {
@@ -86,34 +63,13 @@ function putFiles() {
 /** Starts the app and takes hold of its screen. */
 async function open(): Promise<{ app: ChildProcess; page: Page }> {
   const app = spawn(exe, { env, stdio: 'inherit' });
-  for (let tries = 1; app.exitCode === null; tries++) {
-    try {
-      const page = (await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)).contexts()[0]?.pages()[0];
-      if (page) return { app, page };
-    } catch (e) {
-      if (tries > 30) {
-        console.log(powershell("Get-CimInstance Win32_Process -Filter \"Name = 'msedgewebview2.exe'\" | Select-Object -ExpandProperty CommandLine"));
-        throw e;
-      }
-    }
-    await wait(1000);
-  }
-  throw new Error(`The tool stopped by itself, with code ${app.exitCode}.`);
+  return { app, page: await screenOf(() => app.exitCode === null) };
 }
 
 /** Closes the window as its own button does. What isn't saved yet has to be saved first. */
 async function close(app: ChildProcess) {
   powershell(`(Get-Process -Id ${app.pid}).CloseMainWindow()`);
   await until('the window closes', () => app.exitCode !== null);
-}
-
-/** Takes a picture of the screen, and makes sure that it fits: this window is smaller than most. */
-async function picture(page: Page, name: string) {
-  const jpeg = await page.screenshot({ path: join(pictures, `${name}.jpg`), type: 'jpeg', quality: 60 });
-  // Also in the log, for whoever can't download the pictures from GitHub.
-  console.log(`::group::Picture: ${name}\n${jpeg.toString('base64')}\n::endgroup::`);
-  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  if (over > 0) throw new Error(`In picture "${name}", something sticks out of the window by ${over} pixels.`);
 }
 
 /** The cell of the table in this row and column. */
@@ -137,7 +93,7 @@ async function drag(page: Page, from: string, to: string) {
   await page.mouse.up();
 }
 
-openToScripts();
+openToScripts(basename(exe));
 putFiles();
 let { app, page } = await open();
 try {
