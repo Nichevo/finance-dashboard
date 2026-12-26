@@ -2,7 +2,7 @@
  * Checks on a real Windows machine that the tool can update itself. It is installed, offered a "new version" by a stand-in
  * for GitHub on the same machine (the same installer), and told to install it. GitHub runs it after every Windows build.
  *
- *   npm run try-update -- path/to/the-setup.exe
+ *   npm run try-update
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,7 +15,9 @@ import { openToScripts, picture, pictures, powershell, screenOf, until, wait } f
 
 if (process.platform !== 'win32' || !process.env.CI) throw new Error('This installs the tool, so it only runs on a build machine.');
 
-const setup = resolve(process.argv[2]);
+// Found here, because npm on Windows breaks a path with a space in it.
+const built = resolve('src-tauri/target/release/bundle/nsis');
+const setup = join(built, readdirSync(built).find((name) => name.endsWith('-setup.exe'))!);
 const body = readFileSync(setup);
 const right = createHash('sha256').update(body).digest('hex');
 let sha = right;
