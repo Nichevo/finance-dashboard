@@ -102,8 +102,9 @@ function isTotal(tab: Tab, row: number, first: number, last: number): boolean {
   });
 }
 
-/** The lists of a tab, from top to bottom. */
-export function listsIn(tab: Tab, calc: Reader): TabList[] {
+/** The lists of a tab, from top to bottom. When it is known already what the list is, that is the only one. */
+export function listsIn(tab: Tab, calc: Reader, own?: TabList): TabList[] {
+  if (own) return [own];
   const lines = tab.cells.map((line, r) => Array.from(line ?? [], (c, i) => (c ? sayIn(tab, calc, r + 1, i + 1) : null)));
   const used = lines.map((line) => line.flatMap((s, i) => (s?.text ? [i + 1] : [])));
   const lists: TabList[] = [];
@@ -320,8 +321,8 @@ export function arrangedAfter(view: Arranged, step: LineStep, beside?: { row: nu
 }
 
 /** Finds the list of a view in the tab as it is now, by its headings, and its columns too. Null when it isn't there any more. */
-export function viewIn(tab: Tab, calc: Reader, view: ListView): ListView | null {
-  const lists = listsIn(tab, calc);
+export function viewIn(tab: Tab, calc: Reader, view: ListView, own?: TabList): ListView | null {
+  const lists = listsIn(tab, calc, own);
   const was = view.list;
   if (!view.heads.some(Boolean)) {
     const list = lists.find((l) => !l.head && l.first <= was.last && l.last >= was.first);

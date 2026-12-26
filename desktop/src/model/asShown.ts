@@ -22,6 +22,17 @@ function pieces(format: string): Piece[] {
   return out;
 }
 
+/**
+ * Days go first, also in a format that has the month first, such as mm/dd/yyyy. Google gives that to a cell by itself at
+ * times, and nobody can tell then which of the two 1/10 means. With the month in letters it stays the way that it is.
+ */
+function dayFirst(all: Piece[]): Piece[] {
+  const letters = all.flatMap((p, i) => (p.letter ? [{ ...p, i }] : []));
+  const [m, d] = letters;
+  if (m?.letter !== 'm' || d?.letter !== 'd' || m.text.length > 2 || d.text.length > 2) return all;
+  return all.map((p, i) => (i === m.i ? all[d.i] : i === d.i ? all[m.i] : p));
+}
+
 const pad = (n: number, width: number) => String(n).padStart(width, '0');
 
 function asDate(value: number, all: Piece[]): string {
@@ -94,6 +105,6 @@ export function asShown(value: CellValue | undefined, format = 'General'): strin
   if (!Number.isFinite(value)) return '';
   if (/^general$/i.test(format) || format === '@' || !format) return plain(value);
   const first = pieces(format.split(';')[0]);
-  if (first.some((p) => 'ymdhs'.includes(p.letter ?? '-'))) return asDate(value, first);
+  if (first.some((p) => 'ymdhs'.includes(p.letter ?? '-'))) return asDate(value, dayFirst(first));
   return asNumber(value, format);
 }

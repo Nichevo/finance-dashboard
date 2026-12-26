@@ -47,7 +47,7 @@ export function Dialog({ title, onClose, children, wide }: { title: ReactNode; o
   useEffect(() => {
     ref.current?.showModal();
     // The browser would choose the cross at the top. In a form, typing comes first.
-    ref.current?.querySelector<HTMLElement>('form input')?.focus();
+    ref.current?.querySelector<HTMLElement>('form :is(input, [data-first])')?.focus();
   }, []);
   return (
     <dialog

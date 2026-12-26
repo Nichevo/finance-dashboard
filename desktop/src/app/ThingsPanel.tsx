@@ -2,22 +2,24 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { costNow } from '../../../src/model/assetGroups';
 import type { AssetRow } from '../../../src/model/extras';
-import { insurersList, NO_ROOM, roomsOf, roomTable } from '../model/atHome';
+import { asShown } from '../model/asShown';
+import { insurersList, listTotals, NO_ROOM, roomsOf, roomTable } from '../model/atHome';
 import { betterLife, canGo, countOn, lifespans, type Lifespan } from '../model/lifespans';
 import type { Calc } from '../model/sheetCalc';
 import { removeRows } from '../model/tabRows';
 import type { Tab } from '../model/tabs';
 import { replacing, rowsFor, WHOLE, type Narrow, type Replacing, type Things, type Which } from '../model/things';
 import { monthLabel } from '../model/dates';
+import { cellName } from '../model/sheetFormula';
 import type { Figures } from '../model/figures';
 import { plannedAs } from '../model/planAhead';
-import { dueJobs, jobsFor, upkeepAYear, upkeepByYear, withoutNext, type DueJob, type Upkeep } from '../model/upkeep';
+import { dueJobs, jobsFor, upkeepAYear, toSetUp, upkeepByYear, type DueJob, type ToSetUp, type Upkeep } from '../model/upkeep';
 import { dollars, list, percent, plural } from './format';
 import type { Session } from './session';
 import { Choice } from './TableTools';
 import type { Asked } from './ThingDialogs';
 import { readOver, useSaved } from './tableView';
-import { aboutThing, aboutUpkeep, dueWords, inYears, lastedWords, whenDue } from './thingWords';
+import { aboutThing, aboutUpkeep, dueWords, inYears, lastedWords, namedThing, setUpWords, whenDue } from './thingWords';
 
 /** How many things a list has before the others are asked for. */
 const LISTED = 8;
@@ -30,6 +32,8 @@ interface Kept {
   part: keyof typeof PARTS;
   /** The rooms that were ticked or not by hand, for what an insurer would pay for. */
   rooms: Record<string, boolean>;
+  /** Things that don't need the upkeep that is usual for them, by name. */
+  noUpkeep: string[];
 }
 
 interface PanelProps {
@@ -42,6 +46,8 @@ interface PanelProps {
   figures: Figures;
   /** The row that is selected in the table. */
   row: number;
+  /** The whole sheet is shown, and not a list by itself. */
+  isSheet: boolean;
   onGo: (row: number) => void;
   onNarrow: (n: Narrow) => void;
   onAsk: (asked: Asked) => void;
@@ -50,7 +56,7 @@ interface PanelProps {
 /** Beside the table. */
 export function ThingsPanel(props: PanelProps) {
   const { things, session, row } = props;
-  const [{ part, rooms }, keep] = useSaved<Kept>('things-at-home', readOver<Kept>({ part: 'ahead', rooms: {} }));
+  const [{ part, rooms, noUpkeep }, keep] = useSaved<Kept>('things-at-home', readOver<Kept>({ part: 'ahead', rooms: {}, noUpkeep: [] }));
   const now = session.clock();
   const spans = useMemo(() => lifespans(things, session.clock()), [things, session]);
   const thing = [...things.all, ...things.planned].find((r) => r.row === row);
@@ -59,7 +65,7 @@ export function ThingsPanel(props: PanelProps) {
     <>
       <Choice label="About these things" all={PARTS} value={PARTS[part] ? part : 'ahead'} onChoose={(p) => keep({ part: p })} />
       {thing && <ThisThing {...props} thing={thing} span={spans.find((s) => s.name.trim().toLowerCase() === thing.item.trim().toLowerCase())} due={due} now={now} />}
-      {part === 'held' ? <Held {...props} ticked={rooms} onTick={(more) => keep({ rooms: { ...rooms, ...more } })} /> : part === 'spans' ? <Spans {...props} spans={spans} /> : <Ahead {...props} jobs={due} />}
+      {part === 'held' ? <Held {...props} ticked={rooms} onTick={(more) => keep({ rooms: { ...rooms, ...more } })} /> : part === 'spans' ? <Spans {...props} spans={spans} /> : <Ahead {...props} jobs={due} without={noUpkeep} onWithout={(names) => keep({ noUpkeep: names })} />}
     </>
   );
 }
@@ -119,7 +125,13 @@ const Show = ({ which, onNarrow }: { which: Which; onNarrow: (n: Narrow) => void
   </button>
 );
 
-function Ahead({ things, tab, calc, session, upkeep, jobs, onGo, onNarrow, onAsk }: PanelProps & { jobs: DueJob[] }) {
+/** The names of things that don't need any upkeep, and what changes that. */
+interface Without {
+  without: string[];
+  onWithout: (names: string[]) => void;
+}
+
+function Ahead({ things, tab, calc, session, upkeep, jobs, without, onWithout, onGo, onNarrow, onAsk }: PanelProps & Without & { jobs: DueJob[] }) {
   const its = useMemo(() => replacing(things, session.clock()), [things, session]);
   const [undated, unpriced] = useMemo(() => (['undated', 'unpriced'] as const).map((which) => rowsFor(things, tab, calc, { ...WHOLE, which }).size), [things, tab, calc]);
   return (
@@ -136,7 +148,7 @@ function Ahead({ things, tab, calc, session, upkeep, jobs, onGo, onNarrow, onAsk
           </p>
         )}
       </Next>
-      <Jobs things={things} upkeep={upkeep} due={jobs} onGo={onGo} onAsk={onAsk} />
+      <Jobs things={things} upkeep={upkeep} due={jobs} without={without} onWithout={onWithout} onGo={onGo} onAsk={onAsk} />
       {(its.aside > 0 || jobs.length > 0) && <Costs its={its} jobs={jobs} now={session.clock()} />}
       {things.planned.length > 0 && <ToBuy planned={things.planned} onGo={onGo} onAsk={onAsk} />}
     </>
@@ -192,11 +204,14 @@ const Name = ({ thing: { item, brand, row }, onGo }: { thing: Pick<AssetRow, 'it
   </button>
 );
 
-function Jobs({ things, upkeep, due, onGo, onAsk }: Pick<PanelProps, 'things' | 'upkeep' | 'onGo' | 'onAsk'> & { due: DueJob[] }) {
+function Jobs({ things, upkeep, due, without, onWithout, onGo, onAsk }: Pick<PanelProps, 'things' | 'upkeep' | 'onGo' | 'onAsk'> & Without & { due: DueJob[] }) {
   const [isAll, setAll] = useState(false);
   const late = due.filter((d) => d.years <= 0).length;
-  const quiet = upkeep ? withoutNext(upkeep, due, things) : [];
   const rowOf = (row: number) => things.all.find((r) => r.row === row)!;
+  const keyOf = ({ thing }: ToSetUp) => namedThing(rowOf(thing.row)).toLowerCase();
+  const all = useMemo(() => toSetUp(upkeep, due, things), [upkeep, due, things]);
+  const open = all.filter((s) => !without.includes(keyOf(s)));
+  const isTwin = ({ thing }: ToSetUp) => all.some((s) => s.thing !== thing && s.thing.item === thing.item && s.thing.brand === thing.brand);
   return (
     <section className="card graph things">
       <h2>Upkeep</h2>
@@ -232,13 +247,33 @@ function Jobs({ things, upkeep, due, onGo, onAsk }: Pick<PanelProps, 'things' | 
           )}
         </>
       )}
-      {quiet.length > 0 && (
-        <p className={due.length ? 'small muted' : undefined}>
-          Something was done for {list(quiet.slice(0, LISTED).map((a) => a.item))}
-          {quiet.length > LISTED && ` and ${quiet.length - LISTED} more`}, but nothing says when that is due again.
-        </p>
+      {open.length > 0 && (
+        <>
+          <p>{due.length ? 'Nothing says when these are due:' : 'These usually need something done, and nothing says when. The last time is enough, or none when you don’t know it.'}</p>
+          <ul className="to-buy to-set-up">
+            {open.slice(0, LISTED).map((s) => (
+              <li key={s.thing.row}>
+                <button className="name" title={`Go to row ${s.thing.row}`} onClick={() => onGo(s.thing.row)}>
+                  {s.thing.item} {s.thing.brand && s.thing.brand !== s.thing.item && <small className="muted">{s.thing.brand}</small>}
+                </button>
+                <button className="link small" title={`Leave ${s.thing.item} out of this`} onClick={() => onWithout([...without, keyOf(s)])}>
+                  Not needed
+                </button>
+                <button className="small" onClick={() => onAsk({ is: 'job', thing: rowOf(s.thing.row), setUp: s })}>
+                  Set up…
+                </button>
+                <small className="muted">{[isTwin(s) && rowOf(s.thing.row).room, setUpWords(s)].filter(Boolean).join(': ')}</small>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <p className="small muted">For a service that comes back, click on a thing in the list and on “Upkeep…”.</p>
+      {all.length > open.length && (
+        <button className="link small" onClick={() => onWithout(without.filter((name) => !all.some((s) => keyOf(s) === name)))}>
+          Show the {all.length - open.length} that {all.length - open.length === 1 ? 'needs' : 'need'} nothing
+        </button>
+      )}
+      <p className="small muted">{due.length || open.length ? 'For anything else' : 'To see here when something is due again'}, click on a thing in the list and on “Upkeep…”.</p>
     </section>
   );
 }
@@ -318,7 +353,7 @@ function ToBuy({ planned, onGo, onAsk }: { planned: AssetRow[] } & Pick<PanelPro
 
 // ---- what you have ----
 
-function Held({ things, tab, calc, session, onNarrow, onGo, ticked, onTick }: PanelProps & { ticked: Record<string, boolean>; onTick: (rooms: Record<string, boolean>) => void }) {
+function Held({ things, tab, calc, session, isSheet, onNarrow, onGo, ticked, onTick }: PanelProps & { ticked: Record<string, boolean>; onTick: (rooms: Record<string, boolean>) => void }) {
   const rooms = useMemo(() => roomsOf(things), [things]);
   const isIn = (name: string, isApart: boolean) => ticked[name] ?? !isApart;
   const its = rooms.filter((r) => isIn(r.name, r.isApart));
@@ -329,6 +364,7 @@ function Held({ things, tab, calc, session, onNarrow, onGo, ticked, onTick }: Pa
   const missing = useMemo(() => ({ unpriced: some('unpriced'), oldPrice: some('oldPrice'), maybeGone: some('maybeGone'), undated: some('undated') }), [things, tab, calc]); // eslint-disable-line react-hooks/exhaustive-deps
   const book = session.get().book;
   const table = useMemo(() => roomTable(book, tab, things), [book, tab, things]);
+  const totals = useMemo(() => listTotals(tab, calc, things), [tab, calc, things]);
   const save = async () => {
     const today = session.today();
     const { bytes, count: n } = insurersList(things, tab, calc, its.map((r) => r.name), today, today);
@@ -343,13 +379,21 @@ function Held({ things, tab, calc, session, onNarrow, onGo, ticked, onTick }: Pa
           Buying the {plural(count, 'thing')} in {its.length === rooms.length ? 'all rooms' : 'the ticked rooms'} again costs about <strong>{dollars(anew)}</strong>. {anew === paid ? 'That is what you paid.' : `You paid ${dollars(paid)}.`}
         </p>
         <ul className="rooms">
+          <li className="small muted" aria-hidden="true">
+            <i />
+            <span>Room</span>
+            <span className="amount">Things</span>
+            <span className="amount">Paid</span>
+            <span className="amount">To buy again</span>
+          </li>
           {rooms.map((r) => (
             <li key={r.name} className={isIn(r.name, r.isApart) ? undefined : 'muted'}>
               <input type="checkbox" aria-label={`Count ${r.name}`} checked={isIn(r.name, r.isApart)} onChange={(e) => onTick({ [r.name]: e.target.checked })} />
               <button className="name" disabled={r.name === NO_ROOM} title={r.name === NO_ROOM ? undefined : `Show only what is in ${r.name}`} onClick={() => onNarrow({ ...WHOLE, room: r.name, which: 'use' })}>
                 {r.name}
               </button>
-              <span className="muted">{plural(r.count, 'thing')}</span>
+              <span className="amount muted">{r.count}</span>
+              <span className="amount muted">{r.paid ? dollars(r.paid) : '–'}</span>
               <span className="amount">{r.anew ? dollars(r.anew) : '–'}</span>
             </li>
           ))}
@@ -366,6 +410,22 @@ function Held({ things, tab, calc, session, onNarrow, onGo, ticked, onTick }: Pa
         </footer>
         <p className="small muted">A spreadsheet of what is ticked, room by room. A column that you add yourself, such as a serial number or where the receipt is, comes along.</p>
       </section>
+      {totals.length > 0 && (
+        <section className="card graph things">
+          <h2>Totals of your list</h2>
+          <ul className="totals">
+            {totals.map((t) => (
+              <li key={`${t.row} ${t.col}`} title={`${cellName(t.row, t.col)} of the sheet`}>
+                <span>
+                  {t.name} {t.misses > 0 && <small className="bad">without the last {t.misses === 1 ? 'thing' : plural(t.misses, 'thing')}</small>}
+                </span>
+                <span className="amount">{asShown(t.value, t.format)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="small muted">These are formulas in your sheet, above or below the list.</p>
+        </section>
+      )}
       <section className="card graph things">
         <h2>What a claim would miss</h2>
         {Object.values(missing).every((n) => !n) && <p>Everything has a price and a date.</p>}
@@ -397,7 +457,7 @@ function Held({ things, tab, calc, session, onNarrow, onGo, ticked, onTick }: Pa
             <button className="link" onClick={() => onGo(table.first)}>
               Rows {table.first} to {table.last}
             </button>{' '}
-            have totals by room as well, and no other cell looks at them. They can go, because they are beside the list now.
+            {isSheet ? 'have' : 'of the whole sheet have'} totals by room as well, and no other cell looks at them. They can go, because they are here now.
           </p>
           <footer>
             <button onClick={() => session.plan((b) => removeRows(b, tab.name, table.first, table.last - table.first + 1).book, `taking the totals by room out of ${tab.name}`, `The totals by room are out of ${tab.name}.`)}>Take them out of the sheet</button>

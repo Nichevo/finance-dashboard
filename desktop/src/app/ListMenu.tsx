@@ -1,6 +1,6 @@
 /** Sorts the list that a column is in, or shows only some of its rows. What someone chooses is there straight away. */
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
-import { columnIn, columnName, dayIn, hasRule, hasWords, headsOf, keyOf, listFor, listsIn, type Arranged, type ColumnKind, type ListColumn, type ListView, type Rule } from '../model/lists';
+import { columnIn, columnName, dayIn, hasRule, hasWords, headsOf, keyOf, listFor, listsIn, type Arranged, type ColumnKind, type ListColumn, type ListView, type Rule, type TabList } from '../model/lists';
 import type { Calc } from '../model/sheetCalc';
 import { readTyped, typedText } from '../model/tabEdit';
 import type { Tab } from '../model/tabs';
@@ -21,6 +21,8 @@ interface Props {
   tab: Tab;
   calc: Calc;
   view: Arranged | null;
+  /** What it is about, when the tab doesn't have to say so itself. */
+  own?: TabList;
   onView: (view: ListView | null) => void;
   /** It was closed, so the table can go on. */
   onDone: () => void;
@@ -33,7 +35,7 @@ interface Open {
   y: number;
 }
 
-export function ListMenu({ ref, tab, calc, view, onView, onDone }: Props) {
+export function ListMenu({ ref, tab, calc, view, own, onView, onDone }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<Open | null>(null);
   useImperativeHandle(ref, () => ({ openAt: (x, y, col, row) => setOpen({ x, y, col, row }) }));
@@ -63,13 +65,13 @@ export function ListMenu({ ref, tab, calc, view, onView, onDone }: Props) {
         setOpen(null);
       }}
     >
-      {open && <About key={open.col} {...open} tab={tab} calc={calc} view={view} onView={onView} />}
+      {open && <About key={open.col} {...open} tab={tab} calc={calc} view={view} own={own} onView={onView} />}
     </div>
   );
 }
 
-function About({ col, row, tab, calc, view, onView }: Pick<Props, 'tab' | 'calc' | 'view' | 'onView'> & Pick<Open, 'col' | 'row'>) {
-  const lists = useMemo(() => listsIn(tab, calc), [tab, calc]);
+function About({ col, row, tab, calc, view, own, onView }: Pick<Props, 'tab' | 'calc' | 'view' | 'own' | 'onView'> & Pick<Open, 'col' | 'row'>) {
+  const lists = useMemo(() => listsIn(tab, calc, own), [tab, calc, own]);
   const list = useMemo(() => listFor(tab, calc, lists, row, col), [tab, calc, lists, row, col]);
   const mine = list && view && view.list.first === list.first ? view : null;
   const rules = mine?.rules;

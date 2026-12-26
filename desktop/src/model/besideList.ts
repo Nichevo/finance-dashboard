@@ -1,4 +1,5 @@
 /** Where the list of what you bought ends, and the table beside it that says what was done to keep those things going. */
+import { newLines } from './rowSteps';
 import { cellIn, sizeOf, type Tab } from './tabs';
 import type { Things } from './things';
 
@@ -29,6 +30,7 @@ export const nameAt = (tab: Tab, { head }: Things, col: number) => headingAt(tab
 /** Its headings are on the row of the list's own, or on the one above or below it. It starts with the thing, or with a number for it. */
 export function tableBeside(tab: Tab, { head, columns: its }: Things): TableBeside | null {
   const width = sizeOf(tab.cells).cols;
+  const fresh = newLines(tab.steps, true);
   const from = Math.max(...Object.values(its)) + 1;
   const fits = (field: JobField, name: string) => FITS.find(([, f]) => f.test(name))?.[0] === field;
   for (const row of [head, head - 1, head + 1]) {
@@ -37,9 +39,12 @@ export function tableBeside(tab: Tab, { head, columns: its }: Things): TableBesi
       const isNumbered = item > from && fits('id', headingAt(tab, row, item - 1));
       const columns: TableBeside['columns'] = isNumbered ? { id: item - 1, item } : { item };
       let last = item;
-      for (let name; (name = headingAt(tab, row, last + 1)); last++) {
+      for (let col = item + 1, name; (name = headingAt(tab, row, col)) || fresh.has(col); col++) {
+        // One that was put in just now has no name yet.
+        if (!name) continue;
         const field = FITS.find(([f, fit]) => !columns[f] && fit.test(name))?.[0];
-        if (field) columns[field] = last + 1;
+        if (field) columns[field] = col;
+        last = col;
       }
       if (columns.day && columns.cost) return { head: row, first: isNumbered ? item - 1 : item, last, columns };
     }

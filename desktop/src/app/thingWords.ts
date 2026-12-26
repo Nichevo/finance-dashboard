@@ -4,7 +4,7 @@ import type { Asset, AssetRow } from '../../../src/model/extras';
 import { dateLabel } from '../model/dates';
 import { lastedFor, type Lifespan } from '../model/lifespans';
 import type { Things, Which } from '../model/things';
-import type { DueJob, Job } from '../model/upkeep';
+import { isDone, type DueJob, type Job, type ToSetUp } from '../model/upkeep';
 import { dollars, plural } from './format';
 
 /** "5 months" or "3 years". Less than a month is "" */
@@ -72,13 +72,23 @@ export function aboutThing(row: AssetRow, asset: Asset | undefined, span: Lifesp
 }
 
 /** What there is to say about the upkeep of one thing: what was done so far, the last one first, and what is due. */
-export function aboutUpkeep(jobs: Job[], due: DueJob[]): string[] {
+export function aboutUpkeep(all: Job[], due: DueJob[]): string[] {
   const says: string[] = [];
+  const jobs = all.filter(isDone);
   const cost = jobs.reduce((n, j) => n + (j.cost > 0 ? j.cost : 0), 0);
   const last = jobs.find((j) => Number.isFinite(j.day));
   if (jobs.length) says.push(`Upkeep so far: ${plural(jobs.length, 'job')}${cost ? ` for ${dollars(cost)}` : ''}${last ? `, ${jobs.length > 1 ? 'the last ' : ''}on ${dayOf(last.day)}` : ''}.`);
   for (const { job, years } of due) says.push(`${job.what || 'Upkeep'}: ${dueWords(years)}.`);
   return says;
+}
+
+/** "Kettle, Boilwell, Kitchen": enough to know which one it is. */
+export const namedThing = ({ item, brand, room }: Pick<AssetRow, 'item' | 'brand' | 'room'>) => [item, brand !== item && brand, room].filter(Boolean).join(', ');
+
+/** "Service, about every year. Last done on 12 November 2020" */
+export function setUpWords({ what, every, last }: ToSetUp): string {
+  const day = last ? (Number.isFinite(last.day) ? `. Last done on ${dayOf(last.day)}` : '. The last time has no date') : '';
+  return `${what}, about every ${every === 1 ? 'year' : `${every} years`}${day}`;
 }
 
 /** "due in 3 months", "due now" or "3 months late" */

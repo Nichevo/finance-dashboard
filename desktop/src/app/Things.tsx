@@ -9,7 +9,9 @@ import { NotAFormula } from '../model/sheetFormula';
 import { readTyped, typedText } from '../model/tabEdit';
 import { cellIn, sizeOf, type Tab } from '../model/tabs';
 import { isWhole, moreFields, roomsIn, rowsFor, usualLife, WHOLE, type Narrow, type NewThing, type Things, type Which } from '../model/things';
+import type { PartName } from '../model/listParts';
 import { Dialog } from './parts';
+import type { Asked } from './ThingDialogs';
 import { lastedWords, WHICH } from './thingWords';
 
 /** The part of the list that someone asked for. Null when it is all of it. */
@@ -23,17 +25,24 @@ export function useNarrowed(things: Things | null, tab: Tab, calc: Calc) {
   return { narrow, setNarrow, only: now.rows };
 }
 
+/** The lists of the tab by themselves, and the sheet that they stand in. */
+export const PARTS = { things: 'Things', buy: 'To buy', upkeep: 'Upkeep', sheet: 'Whole sheet' } satisfies Record<PartName | 'sheet', string>;
+export type Shown = keyof typeof PARTS;
+
 interface ToolsProps {
   things: Things;
+  shown: Shown;
   narrow: Narrow;
   onNarrow: (n: Narrow) => void;
   /** Goes to the first of them. */
   onFirst: () => void;
-  onAdd: () => void;
+  onAsk: (asked: Asked) => void;
 }
 
 /** The part of the list to show, above the table. */
-export function ThingsTools({ things, narrow, onNarrow, onFirst, onAdd }: ToolsProps) {
+export function ThingsTools({ things, shown, narrow, onNarrow, onFirst, onAsk }: ToolsProps) {
+  if (shown === 'buy') return null;
+  if (shown === 'upkeep') return <button onClick={() => onAsk({ is: 'job' })}>+ Write down upkeep</button>;
   return (
     <>
       <select aria-label="Room" value={narrow.room} onChange={(e) => onNarrow({ ...narrow, room: e.target.value })}>
@@ -50,7 +59,7 @@ export function ThingsTools({ things, narrow, onNarrow, onFirst, onAdd }: ToolsP
         ))}
       </select>
       <input type="search" className="find" placeholder="Find" aria-label="Find in the list" value={narrow.find} onChange={(e) => onNarrow({ ...narrow, find: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onFirst()} />
-      <button onClick={onAdd}>+ Add a purchase</button>
+      <button onClick={() => onAsk({ is: 'add' })}>+ Add a purchase</button>
     </>
   );
 }

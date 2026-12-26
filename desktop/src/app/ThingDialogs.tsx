@@ -10,15 +10,18 @@ import { costColumns, plannedAs, putInPlan } from '../model/planAhead';
 import type { Tab } from '../model/tabs';
 import { toAmount } from '../model/text';
 import { addThing, PRICE_RISE, type Things } from '../model/things';
-import { addJob, jobsFor, type Job, type NewJob, type Upkeep } from '../model/upkeep';
+import { addJob, isLast, jobsFor, type Job, type NewJob, type ToSetUp, type Upkeep } from '../model/upkeep';
 import { dollars, list, percent } from './format';
 import { Dialog } from './parts';
 import type { Session } from './session';
 import { GoneDialog, PurchaseDialog } from './Things';
-import { dayOf } from './thingWords';
+import { dayOf, namedThing } from './thingWords';
 
-/** What was clicked, and for which thing. `like` is the job that is due. */
-export type Asked = { is: 'add'; thing?: AssetRow } | { is: 'gone' | 'plan'; thing: AssetRow } | { is: 'job'; thing: AssetRow; like?: Job };
+/**
+ * What was clicked, and for which thing. `like` is the job that is due, and `setUp` is what it usually needs. Without a
+ * thing, it can be any of them.
+ */
+export type Asked = { is: 'add'; thing?: AssetRow } | { is: 'gone' | 'plan'; thing: AssetRow } | { is: 'job'; thing?: AssetRow; like?: Job; setUp?: ToSetUp };
 
 interface Props {
   asked: Asked;
@@ -70,14 +73,16 @@ export function ThingDialogs({ asked, book, tab, things, upkeep, figures, sessio
   if (is === 'job') {
     return (
       <UpkeepDialog
-        thing={thing}
+        first={thing}
+        things={things}
         like={asked.like}
+        setUp={asked.setUp}
         upkeep={upkeep}
         today={today}
         onClose={onClose}
-        onAdd={(typed) => {
-          const { book: next, row } = addJob(session.get().book, tab, things, upkeep, thing, typed);
-          session.plan(() => next, `writing down upkeep for ${thing.item}`, `It is in row ${row} of the upkeep beside the list.`);
+        onAdd={(typed, its) => {
+          const { book: next, row } = addJob(session.get().book, tab, things, upkeep, its, typed, isLast(asked.setUp?.last, typed.day) ? asked.setUp!.last : undefined);
+          session.plan(() => next, `writing down upkeep for ${its.item}`, `${its.item} is in row ${row} of the upkeep.`);
           onClose();
         }}
       />
@@ -102,22 +107,31 @@ export function ThingDialogs({ asked, book, tab, things, upkeep, figures, sessio
 const typedDay = (iso: string) => iso.split('-').reverse().map(Number).join('/');
 
 interface UpkeepProps {
-  thing: AssetRow;
+  /** Missing when someone still has to say which thing it is about. */
+  first?: AssetRow;
+  things: Things;
   like?: Job;
+  setUp?: ToSetUp;
   upkeep: Upkeep | null;
   today: string;
-  onAdd: (typed: NewJob) => void;
+  onAdd: (typed: NewJob, thing: AssetRow) => void;
   onClose: () => void;
 }
 
 /** How many of the jobs before this one it shows. */
 const BEFORE = 5;
 
-function UpkeepDialog({ thing, like, upkeep, today, onAdd, onClose }: UpkeepProps) {
+function UpkeepDialog({ first, things, like, setUp, upkeep, today, onAdd, onClose }: UpkeepProps) {
   const known = useId();
-  const before = useMemo(() => (upkeep ? jobsFor(upkeep, thing.row) : []), [upkeep, thing.row]);
+  const [thing, setThing] = useState(first);
+  const all = useMemo(() => things.all.filter((r) => !r.gone).sort((a, b) => namedThing(a).localeCompare(namedThing(b))), [things]);
+  const before = useMemo(() => (upkeep && thing ? jobsFor(upkeep, thing.row) : []), [upkeep, thing]);
   const text = (n: number | undefined) => (n && Number.isFinite(n) ? String(n) : '');
-  const [typed, setTyped] = useState<NewJob>({ what: like?.what ?? '', day: typedDay(today), cost: '', by: like?.by ?? '', every: text(like?.every) });
+  const [typed, setTyped] = useState<NewJob>(() => {
+    if (!setUp) return { what: like?.what ?? '', day: typedDay(today), cost: '', by: like?.by ?? '', every: text(like?.every) };
+    const { what, every, last } = setUp;
+    return { what, day: last && Number.isFinite(last.day) ? typedDay(new Date(last.day).toISOString().slice(0, 10)) : '', cost: text(last?.cost), by: last?.by ?? '', every: String(every) };
+  });
   const [wrong, setWrong] = useState('');
   const set = (part: Partial<NewJob>) => (setTyped({ ...typed, ...part }), setWrong(''));
   const words = (of: (j: Job) => string) => [...new Set([...before, ...(upkeep?.jobs ?? [])].map(of).filter((t) => t && t.length < 60))];
@@ -135,10 +149,10 @@ function UpkeepDialog({ thing, like, upkeep, today, onAdd, onClose }: UpkeepProp
     if (cost === null || cost < 0) return setWrong('What it cost has to be an amount, such as 180.');
     if (every === null || every <= 0) return setWrong('How long until it is due again has to be a number of years, such as 1 or 0.5.');
     if (!typed.day.trim() && !typed.every.trim()) return setWrong('Type the day that it was done, or after how many years it is due.');
-    onAdd({ ...typed, cost: cost ? String(cost) : '', every: typed.every.trim() ? String(every) : '' });
+    onAdd({ ...typed, cost: cost ? String(cost) : '', every: typed.every.trim() ? String(every) : '' }, thing!);
   };
   return (
-    <Dialog title={`Upkeep: ${thing.item}`} onClose={onClose}>
+    <Dialog title={first ? `Upkeep: ${first.item}` : 'Write down upkeep'} onClose={onClose}>
       <form
         className="plan-form purchase"
         onSubmit={(e) => {
@@ -147,9 +161,22 @@ function UpkeepDialog({ thing, like, upkeep, today, onAdd, onClose }: UpkeepProp
         }}
       >
         <div>
+          {!first && (
+            <label>
+              For
+              <select value={thing?.row ?? ''} required data-first onChange={(e) => setThing(all.find((r) => r.row === Number(e.target.value)))}>
+                <option value="">Choose a thing</option>
+                {all.map((r) => (
+                  <option key={r.row} value={r.row}>
+                    {namedThing(r)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {has('what') && (
             <label>
-              What was done
+              {setUp ? 'What it needs' : 'What was done'}
               <input value={typed.what} list={`${known}-what`} placeholder="Such as Service" onChange={(e) => choose(e.target.value)} />
               <datalist id={`${known}-what`}>
                 {words((j) => j.what).map((w) => (
@@ -159,8 +186,8 @@ function UpkeepDialog({ thing, like, upkeep, today, onAdd, onClose }: UpkeepProp
             </label>
           )}
           <label>
-            Done on
-            <input value={typed.day} placeholder="Not done yet" onChange={(e) => set({ day: e.target.value })} />
+            {setUp ? 'Last done on' : 'Done on'}
+            <input value={typed.day} placeholder={setUp ? 'Empty when you don’t know' : 'Not done yet'} onChange={(e) => set({ day: e.target.value })} />
           </label>
           <label>
             Cost
@@ -193,7 +220,7 @@ function UpkeepDialog({ thing, like, upkeep, today, onAdd, onClose }: UpkeepProp
             ))}
           </ul>
         )}
-        <p className="small muted">{upkeep ? 'It goes in the table beside the list. For a job that still has to be done, leave the day empty: it counts from the day that you bought the thing.' : 'It goes in a new table beside the list, with a row for each job.'}</p>
+        <p className="small muted">{upkeep ? 'It goes in the list under Upkeep.' : 'It goes in a new list, under Upkeep.'} {setUp ? 'You don’t need what was done before. Without a day it is due now, or later for something that is new.' : 'For a job that still has to be done, leave the day empty.'}</p>
         {wrong && (
           <p role="alert" className="bad">
             {wrong}
@@ -203,7 +230,7 @@ function UpkeepDialog({ thing, like, upkeep, today, onAdd, onClose }: UpkeepProp
           <button type="button" onClick={onClose}>
             Cancel
           </button>
-          <button className="primary">Write it down</button>
+          <button className="primary">{setUp ? 'Set it up' : 'Write it down'}</button>
         </footer>
       </form>
     </Dialog>

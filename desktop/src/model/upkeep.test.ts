@@ -4,7 +4,7 @@ import { THINGS_AT_HOME } from '../sample/whatIfs';
 import type { Book } from './book';
 import { removeColumns } from './tabRows';
 import { addThing } from './things';
-import { addJob, dueJobs, jobsFor, upkeepAYear, upkeepByYear, upkeepIn, withoutNext, type NewJob } from './upkeep';
+import { addJob, dueJobs, isDone, isLast, jobsFor, toSetUp, upkeepAYear, upkeepByYear, upkeepIn, type NewJob } from './upkeep';
 
 const now = new Date('2026-12-01T00:00:00Z');
 const { book, tabOf, calc, listOf, at, type } = await thingsAtHome(now);
@@ -42,7 +42,6 @@ describe('what was done for the things at home', () => {
 describe('what is due again', () => {
   it('counts from the last time, the first due on top', () => {
     expect(said(book)).toEqual([['Heat pump', 'Service', -0.6, 180], ['Lawn mower', 'Oil and blades', -0.1, 95], ['Heat pump', 'New filters', 0.6, 48]]);
-    expect(withoutNext(upkeepOf(book)!, dueIn(book), listOf(book)).map((a) => a.item).sort()).toEqual(['Dishwasher', 'Fridge']);
   });
 
   it('knows how often and for how much from the time before', () => {
@@ -56,6 +55,15 @@ describe('what is due again', () => {
     expect(said(type(book, { H11: 46300 })).map(([item]) => item)).toEqual(['Lawn mower']);
   });
 
+  it('is due now at the most when nobody knows when it was done', () => {
+    // The lawn mower was bought in 2013.
+    const never = type(book, { K7: null, L7: null, M7: null, N7: null, O7: null, P7: null, K10: 'Lawn mower', L10: 'Service', P10: 1 });
+    expect(said(never).find(([item]) => item === 'Lawn mower')).toEqual(['Lawn mower', 'Service', 0, NaN]);
+    expect(upkeepAYear(dueIn(never))).toBeCloseTo(180 / 2 + 48, 6);
+    const its = upkeepOf(never)!.jobs.find((j) => j.row === 10)!;
+    expect([isDone(its), upkeepOf(never)!.jobs.filter(isDone)]).toEqual([false, expect.objectContaining({ length: 5 })]);
+  });
+
   it('adds up for a year, and for each year ahead with prices rising', () => {
     const due = dueIn(book);
     expect(upkeepAYear(due)).toBeCloseTo(180 / 2 + 95 + 48, 6);
@@ -65,6 +73,48 @@ describe('what is due again', () => {
     expect(by.get(2027)!.names).toEqual(['Lawn mower (Oil and blades)', 'Heat pump (New filters)']);
     expect(by.get(2027)!.cost).toBeCloseTo(95 * 1.025 + 48 * 1.025 ** 0.55, 1);
     expect(by.get(2028)!.names).toHaveLength(3);
+  });
+});
+
+describe('what usually needs doing', () => {
+  const setUp = (b: Book) => toSetUp(upkeepOf(b), dueIn(b), listOf(b)).map(({ thing, what, every, last }) => [thing.item, thing.row, what, every, last?.row]);
+
+  it('names what usually needs something, unless a job says when', () => {
+    expect(setUp(book)).toEqual([]);
+    expect(setUp(type(book, { B9: 'Carpet', B13: 'E-bike', B14: 'Smoke alarms' }))).toEqual([['E-bike', 13, 'Service', 1, undefined], ['Smoke alarms', 14, 'Test, or a new battery', 1, undefined]]);
+    // The one in row 20 is gone.
+    expect(setUp(type(book, { B13: 'Gas heater', B20: 'Car' }))).toEqual([['Gas heater', 13, 'Service', 2, undefined]]);
+  });
+
+  it('starts with the last time when there was one, and puts how often beside it', () => {
+    // Nothing says how often the heat pump needs it.
+    const bare = type(book, { P4: null, P6: null, P9: null });
+    expect(setUp(bare)).toEqual([['Heat pump', HEAT_PUMP, 'Service', 1, 6]]);
+    const [its] = toSetUp(upkeepOf(bare), dueIn(bare), listOf(bare));
+    const { book: next, row } = addJob(bare, tabOf(bare), listOf(bare), upkeepOf(bare), listOf(bare).all[HEAT_PUMP - 4], { what: 'Service', day: '12/04/2024', cost: '180', by: 'Warm Air Co', every: '2' }, its.last);
+    expect(row).toBe(6);
+    expect(['K6', 'L6', 'M6', 'N6', 'O6', 'P6'].map((c) => at(next, c)!.v)).toEqual(['Heat pump', 'Service', 45394, 180, 'Warm Air Co', 2]);
+    expect(said(next)[0]).toEqual(['Heat pump', 'Service', -0.6, 180]);
+    expect(at(next, 'K10')).toBeUndefined();
+  });
+
+  it('knows that one without a day further down came later, and gives it its day', () => {
+    // The service in row 6 has a day, and somebody forgot it for the next one.
+    const open = type(book, { P4: null, P6: null, P9: null, K10: 'Heat pump', L10: 'Service', N10: 195 });
+    const [its] = toSetUp(upkeepOf(open), dueIn(open), listOf(open));
+    expect([its.last!.row, isDone(its.last!), its.last!.day]).toEqual([10, true, NaN]);
+    expect([isLast(its.last, ''), isLast(its.last, '12/04/2026'), isLast(undefined, '12/04/2026')]).toEqual([false, true, false]);
+    const { book: next, row } = addJob(open, tabOf(open), listOf(open), upkeepOf(open), listOf(open).all[HEAT_PUMP - 4], { what: 'Service', day: '12/04/2026', cost: '195', by: '', every: '2' }, its.last);
+    expect(row).toBe(10);
+    expect(said(next).at(-1)).toEqual(['Heat pump', 'Service', 1.4, 195]);
+    const before = upkeepOf(book)!.jobs.find((j) => j.row === 6);
+    expect([isLast(before, '12/04/2024'), isLast(before, '13/04/2024'), isLast(before, 'soon')]).toEqual([true, false, false]);
+  });
+
+  it('works without any upkeep written down', () => {
+    const none = type(book, { K3: null, B13: 'Car' });
+    expect(upkeepOf(none)).toBeNull();
+    expect(toSetUp(null, [], listOf(none)).map((s) => s.thing.item)).toEqual(['Car', 'Heat pump', 'Lawn mower']);
   });
 });
 

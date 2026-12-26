@@ -11,7 +11,7 @@ import { makeXlsx, type OutCell, type OutTab } from './makeXlsx';
 import { partsFor, type Calc } from './sheetCalc';
 import { partsOf } from './sheetFormula';
 import { textIn } from './tabCalc';
-import { cellIn, sizeOf, type Tab } from './tabs';
+import { cellIn, lookIn, sizeOf, type Tab } from './tabs';
 import type { Things } from './things';
 
 export const NO_ROOM = 'No room';
@@ -148,26 +148,30 @@ export interface RoomTable {
 }
 
 /**
- * The rows below the list with a total for each room, and the headings above them. They say the same as what the tool
- * shows beside the list. Null when there are none, or when a formula somewhere else needs them.
+ * How far down a formula goes that adds up something from the list, or null when it is about something else. The list can
+ * have rows below that, which it misses then.
  */
-export function roomTable(book: Book, tab: Tab, { columns, all, last, planned }: Things): RoomTable | null {
+function endInList(f: string, { all, last }: Things): number | null {
+  const [parts, first] = [partsFor(f), all[0].row];
+  if (!parts) return null;
+  const ends = [...partsOf(parts)].flatMap((p) => (p.is === 'range' && !p.tab && p.top <= first && p.bottom >= (first + last) / 2 ? [p.bottom] : []));
+  return ends.length ? Math.min(...ends) : null;
+}
+
+/** The rows below the list with a total for each room, and the headings above them. They say the same as what the tool shows beside the list. */
+export function roomTotals(tab: Tab, things: Things): RoomTable | null {
+  const { columns, all, last, planned } = things;
   const { room } = columns;
   if (!room) return null;
   const names = new Set(all.map((r) => r.room.toLowerCase()).filter(Boolean));
   const width = sizeOf(tab.cells).cols;
   const line = (row: number) => Array.from({ length: width }, (_, i) => cellIn(tab, row, i + 1));
   const isFilled = (row: number) => line(row).some((c) => c && (c.v !== undefined || c.f !== undefined));
-  /** It adds up something from the list. */
-  const looksAtList = (f: string) => {
-    const parts = partsFor(f);
-    return !!parts && [...partsOf(parts)].some((p) => p.is === 'range' && !p.tab && p.top <= all[0].row && p.bottom >= last);
-  };
   const isTotal = (row: number) => {
     const cells = line(row);
     return names.has(String(cells[room - 1]?.v ?? '').trim().toLowerCase())
       && cells.some((c) => c?.f !== undefined)
-      && cells.every((c, i) => i === room - 1 || !c || (c.f === undefined ? c.v === undefined || c.v === '' : looksAtList(c.f)));
+      && cells.every((c, i) => i === room - 1 || !c || (c.f === undefined ? c.v === undefined || c.v === '' : endInList(c.f, things) !== null));
   };
   const isWords = (row: number) => isFilled(row) && line(row).every((c) => c?.f === undefined && typeof (c?.v ?? '') === 'string');
   const from = Math.max(last, ...planned.map((p) => p.row)) + 1;
@@ -178,6 +182,14 @@ export function roomTable(book: Book, tab: Tab, { columns, all, last, planned }:
   // One row by itself can be about anything.
   if (first > tab.cells.length || end === first) return null;
   while (first - 1 >= from && isWords(first - 1)) first--;
+  return { first, last: end };
+}
+
+/** The totals by room, when no formula somewhere else needs them. */
+export function roomTable(book: Book, tab: Tab, things: Things): RoomTable | null {
+  const table = roomTotals(tab, things);
+  if (!table) return null;
+  const { first, last: end } = table;
   const isIn = (row: number) => row >= first && row <= end;
   for (const t of [...book.tabs, ...book.behind]) {
     for (const [r, cells] of t.cells.entries()) {
@@ -194,5 +206,35 @@ export function roomTable(book: Book, tab: Tab, { columns, all, last, planned }:
       }
     }
   }
-  return { first, last: end };
+  return table;
+}
+
+// ---- the list's own totals ----
+
+/** A cell outside the list that adds up one of its columns. */
+export interface ListTotal {
+  row: number;
+  col: number;
+  /** What the column is called that it stands in. */
+  name: string;
+  value: number;
+  format?: string;
+  /** So many things at the end of the list aren't in it. */
+  misses: number;
+}
+
+/** The totals above the list, and right below it, by column. */
+export function listTotals(tab: Tab, calc: Calc, things: Things): ListTotal[] {
+  const { head, last, planned } = things;
+  const [from, to] = widthOfList(tab, things);
+  const end = Math.min(roomTotals(tab, things)?.first ?? Infinity, ...planned.map((p) => p.row), tab.cells.length + 1);
+  const rows = tab.cells.flatMap((_, i) => (i + 1 < head || (i + 1 > last && i + 1 < end) ? [i + 1] : []));
+  return rows.flatMap((row) => Array.from({ length: to - from + 1 }, (_, i) => from + i).flatMap((col): ListTotal[] => {
+    const f = cellIn(tab, row, col)?.f;
+    const name = nameAt(tab, things, col);
+    const bottom = f === undefined || !name ? null : endInList(f, things);
+    if (bottom === null) return [];
+    const value = calc.value(tab.name, row, col);
+    return typeof value === 'number' ? [{ row, col, name, value, format: lookIn(tab, row, col).format, misses: things.all.filter((r) => r.row > bottom).length }] : [];
+  }));
 }

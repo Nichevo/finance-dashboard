@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Asset, AssetRow } from '../../../src/model/extras';
 import type { Things } from '../model/things';
 import type { DueJob, Job } from '../model/upkeep';
-import { aboutThing, aboutUpkeep, ageMarks, dueWords, inYears, lastedWords, whenDue } from './thingWords';
+import { aboutThing, aboutUpkeep, ageMarks, dueWords, inYears, lastedWords, setUpWords, whenDue } from './thingWords';
 
 describe('how old things are', () => {
   it('says how long a thing is over, or still has to go', () => {
@@ -43,7 +43,17 @@ describe('one thing', () => {
     const due = [{ job: { what: 'Service' }, years: -0.6 }, { job: { what: '' }, years: 0.5 }] as DueJob[];
     expect(aboutUpkeep(jobs, due)).toEqual(['Upkeep so far: 2 jobs for $48, the last on 20 June 2026.', 'Service: 7 months late.', 'Upkeep: due in 6 months.']);
     expect([aboutUpkeep([], []), aboutUpkeep(jobs.slice(1), [])]).toEqual([[], ['Upkeep so far: 1 job.']]);
+    // What was never done isn't a job so far.
+    const never = { what: 'Clean', day: NaN, cost: 90, every: 1 } as Job;
+    expect(aboutUpkeep([never], [{ job: never, years: 0 } as DueJob])).toEqual(['Clean: due now.']);
     expect([0.01, -2.1, 1.9].map(dueWords)).toEqual(['due now', '2 years late', 'due in 2 years']);
+  });
+
+  it('says what something usually needs, and when that was done last', () => {
+    const its = { thing: {} as Asset, what: 'Service', every: 1 };
+    expect(setUpWords(its)).toBe('Service, about every year');
+    expect(setUpWords({ ...its, every: 2, last: { day: Date.UTC(2020, 10, 12) } as Job })).toBe('Service, about every 2 years. Last done on 12 November 2020');
+    expect(setUpWords({ ...its, last: { day: NaN } as Job })).toBe('Service, about every year. The last time has no date');
   });
 
   it('writes years the way that people say them', () => {

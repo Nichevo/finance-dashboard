@@ -6,7 +6,7 @@
 import type { Asset, AssetRow } from '../../../src/model/extras';
 import { tableBeside, type JobField, type TableBeside } from './besideList';
 import type { Book } from './book';
-import { fromSerial } from './dates';
+import { fromDmy, fromSerial, toSerial } from './dates';
 import type { Calc } from './sheetCalc';
 import { textIn } from './tabCalc';
 import { enterCells, readTyped, type TabEntry } from './tabEdit';
@@ -110,9 +110,9 @@ export function dueJobs({ jobs }: Upkeep, { inUse }: Things, now: Date): DueJob[
       const cost = inOrder.findLast((j) => j.cost > 0)?.cost ?? NaN;
       const job = { ...inOrder[inOrder.length - 1], every, cost };
       const thing = there.get(job.thing!.row)!;
-      // One that was never done counts from the day that the thing was bought.
-      const from = Number.isFinite(job.day) ? job.day : job.thing!.bought;
-      return [{ job, thing, years: Number.isFinite(from) ? (from - now.getTime()) / YEAR + every : 0 }];
+      const ahead = (from: number) => (Number.isFinite(from) ? (from - now.getTime()) / YEAR + every : 0);
+      // Without a day it counts from the day that the thing was bought. Nobody knows how late it is then, so it is due now at the most.
+      return [{ job, thing, years: Number.isFinite(job.day) ? ahead(job.day) : Math.max(0, ahead(job.thing!.bought)) }];
     })
     .sort((a, b) => a.years - b.years);
 }
@@ -139,13 +139,60 @@ export function upkeepByYear(due: DueJob[], years: number[], now: Date): Map<num
 /** The jobs that were done for a thing, the last one first. */
 export const jobsFor = ({ jobs }: Upkeep, row: number) => jobs.filter((j) => j.thing?.row === row).sort((a, b) => (b.day || 0) - (a.day || 0) || b.row - a.row);
 
-/** What you have that something was done for, without a job that says when it is due again. */
-export function withoutNext({ jobs }: Upkeep, due: DueJob[], { inUse }: Things): Asset[] {
-  const rows = new Set(jobs.map((j) => j.thing?.row));
-  return inUse.filter((a) => rows.has(a.row) && !due.some((d) => d.thing.row === a.row));
+/** Something that was done, and not only something to do. */
+export const isDone = (job: Job) => Number.isFinite(job.day) || !(job.every > 0);
+
+// ---- what usually needs doing ----
+
+/** What things usually need, by a word in their name, and about how often. That is only what to start with. */
+const USUAL: [thing: RegExp, what: string, years: number, isLike: RegExp][] = [
+  [/\b(car|van|ute|motorbike|motorcycle|campervan)\b/i, 'Service', 1, /servic/i],
+  [/\b(e-?bike|bike|bicycle)\b/i, 'Service', 1, /servic/i],
+  [/heat ?pump|air ?con/i, 'Clean or service', 1, /servic|clean/i],
+  [/mower|chain ?saw|line trimmer/i, 'Service', 1, /servic|oil|blade/i],
+  [/water filter|purifier|ventilation/i, 'New filter', 1, /filter/i],
+  [/(smoke|carbon monoxide) (alarm|detector)/i, 'Test, or a new battery', 1, /batter|test/i],
+  [/(wood|log) ?burner|fire ?place|chimney/i, 'Sweep the chimney', 1, /sweep|chimney|clean/i],
+  [/gas (heater|fire)|boiler|water heater|hot water/i, 'Service', 2, /servic/i],
+];
+
+/** Something that a thing usually needs, while nothing says when. */
+export interface ToSetUp {
+  thing: Asset;
+  what: string;
+  every: number;
+  /** The last time that something like it was written down. */
+  last?: Job;
+}
+
+/** What you have that usually needs something, and that no job says a number of years for. It doesn't take a history. */
+export function toSetUp(upkeep: Upkeep | null, due: DueJob[], { inUse }: Things): ToSetUp[] {
+  return inUse.flatMap((thing): ToSetUp[] => {
+    const usual = USUAL.find(([name]) => name.test(thing.item));
+    if (!usual || due.some((d) => d.thing.row === thing.row)) return [];
+    const [, what, every, isLike] = usual;
+    const were = upkeep ? jobsFor(upkeep, thing.row).filter((j) => isLike.test(j.what) && isDone(j)) : [];
+    const dated = were.find((j) => Number.isFinite(j.day));
+    // Jobs are written down one below the other, so one without a day further down came later.
+    const last = were.find((j) => !Number.isFinite(j.day) && j.row > (dated?.row ?? 0)) ?? dated;
+    return [{ thing, what: last?.what || what, every, last }];
+  }).sort((a, b) => a.thing.item.localeCompare(b.thing.item) || a.thing.row - b.thing.row);
 }
 
 // ---- another one ----
+
+/** What a job has under this heading already, the way that a cell has it. */
+const upkeepValue = (job: Job, field: JobField): string | number | undefined =>
+  field === 'day' ? (Number.isFinite(job.day) ? toSerial(new Date(job.day).toISOString().slice(0, 10)) : undefined) : field === 'id' ? undefined : job[field];
+
+/**
+ * Whether this is the day of the last time, which is in the table already then. One without a day gets it now, and
+ * without any day it is something to do.
+ */
+export function isLast(last: Job | undefined, day: string): boolean {
+  if (!last || !day.trim()) return false;
+  return !Number.isFinite(last.day) || Date.parse(fromDmy(day.trim()) ?? '') === last.day;
+}
 
 /** What is typed for a job. */
 export type NewJob = Record<Exclude<JobField, 'id' | 'item'>, string>;
@@ -153,8 +200,11 @@ export type NewJob = Record<Exclude<JobField, 'id' | 'item'>, string>;
 /** A free column between the list and the table. */
 const GAP = 1;
 
-/** Writes down a job in the first free row of the table, which is made beside the list when there is none. */
-export function addJob(book: Book, tab: Tab, things: Things, upkeep: Upkeep | null, thing: Pick<AssetRow, 'row' | 'item'>, typed: NewJob): { book: Book; row: number } {
+/**
+ * Writes down a job in the first free row of the table, which is made beside the list when there is none. With `onto`, it
+ * is one that was written down before, and says more now.
+ */
+export function addJob(book: Book, tab: Tab, things: Things, upkeep: Upkeep | null, thing: Pick<AssetRow, 'row' | 'item'>, typed: NewJob, onto?: Job): { book: Book; row: number } {
   const entries: TabEntry[] = [];
   const headLook = lookIn(tab, things.head, things.columns.item!);
   let at = upkeep;
@@ -177,8 +227,8 @@ export function addJob(book: Book, tab: Tab, things: Things, upkeep: Upkeep | nu
     const c = cellIn(tab, row, col);
     return !c || (c.f === undefined && (c.v === undefined || c.v === ''));
   });
-  let row = Math.max(at.head, ...at.jobs.map((j) => j.row)) + 1;
-  while (!isEmpty(row)) row++;
+  let row = onto?.row ?? Math.max(at.head, ...at.jobs.map((j) => j.row)) + 1;
+  while (!onto && !isEmpty(row)) row++;
   const put = (field: JobField, text: string) => {
     const col = columns[field];
     if (!col || !text.trim()) return;
@@ -186,11 +236,13 @@ export function addJob(book: Book, tab: Tab, things: Things, upkeep: Upkeep | nu
     const like = at.jobs.findLast((j) => cellIn(tab, j.row, col)?.v !== undefined);
     const look = like && lookIn(tab, like.row, col);
     const { look: said, ...to } = readTyped(text.trim(), look?.format ? look : undefined);
+    // What it says already stays the way that it is, such as a sum.
+    if (onto && to.v !== undefined && upkeepValue(onto, field) === to.v) return;
     entries.push({ row, col, to, look: look?.format ? look : (said ?? look) });
   };
-  const idAt = numberColumn(tab, things, at);
+  const idAt = onto ? undefined : numberColumn(tab, things, at);
   if (idAt) put('id', String(cellIn(tab, thing.row, idAt)?.v ?? ''));
-  put('item', thing.item);
+  if (!onto) put('item', thing.item);
   for (const f of ['what', 'day', 'cost', 'by', 'every'] as const) put(f, typed[f]);
   return { book: enterCells(book, tab.name, entries), row };
 }

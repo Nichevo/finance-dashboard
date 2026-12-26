@@ -340,15 +340,19 @@ try {
   await screens.getByRole('button', { name: 'Things at home' }).click();
   const things = () => bookInFile().tabs.find((t) => t.name === 'Things at home')!;
   const [ninth, below] = [things().cells[8][1]!.v, things().cells[9][1]!.v];
-  await page.getByRole('rowheader').and(page.locator('[data-row="6"]')).click({ button: 'right' });
+  // Only the list is there, which starts in row 4, and it has names above its columns.
+  const inList = (row: number, col: number) => inTab(row - 3, col);
+  const named = async () => (await page.locator('.tab-letter > span').allTextContents()).join(', ');
+  if ((await named()) !== 'Room, Item, Bought, Paid, Lasts, Years, A year, Gone, Why') throw new Error(`The columns of the list are called ${await named()}.`);
+  await page.getByRole('rowheader', { name: '7', exact: true }).click({ button: 'right' });
   await page.getByRole('button', { name: 'Insert a row above row 7' }).click();
   for (const text of ['Kitchen', 'Toaster', '25/11/2026', '120', '4']) {
     await page.keyboard.type(text);
     await page.keyboard.press('Tab');
   }
   await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G21)');
-  if ((await inTab(7, 7).textContent()) !== '$30') throw new Error(`The new row comes to ${await inTab(7, 7).textContent()} a year.`);
-  await inTab(10, 2).click();
+  if ((await inList(7, 7).textContent()) !== '$30') throw new Error(`The new row comes to ${await inList(7, 7).textContent()} a year.`);
+  await inList(10, 2).click();
   await page.keyboard.press('Control+Minus');
   await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G20)');
   await page.getByText(`${ninth}).`).waitFor();
@@ -475,6 +479,37 @@ try {
   await until('a big purchase is in the plan, with a note', () => bookInFile().entered['2028-06']?.['# one-off costs'] === 2750 && bookInFile().words['2028-06']?.['# comment'] === 'Heat pump');
   for (let n = 0; n < 2; n++) await page.keyboard.press('Control+Z');
   await until('both are undone', () => JSON.stringify(things().cells) === asWas && !bookInFile().words['2028-06']?.['# comment']);
+
+  // Another name for a column, which the app hears of too.
+  const itsSettings = () => JSON.stringify(bookInFile().tabs.find((t) => t.name === 'AppConfig')?.cells);
+  const asSet = itsSettings();
+  await page.getByRole('columnheader', { name: 'Lasts', exact: true }).dblclick();
+  await page.getByLabel('Name of the column').fill('Years that it should last');
+  await page.keyboard.press('Enter');
+  await until('a column has another name, in both lists and in the settings of the app', () => things().cells.filter((line) => line[4]?.v === 'Years that it should last').length === 2 && itsSettings().includes('life=Years that it should last'));
+  await graphs.getByRole('heading', { name: 'What to replace next' }).waitFor();
+  await picture(page, '20f names above the columns');
+  // Something that usually needs a service, and nothing says when.
+  await inList(13, 2).click();
+  await page.keyboard.type('E-bike');
+  await page.keyboard.press('Enter');
+  const which = page.getByRole('group', { name: 'Which list' });
+  await which.getByRole('button', { name: 'Upkeep' }).click();
+  if ((await named()) !== 'Item, What was done, Done on, Cost, By, Again after (years)') throw new Error(`The columns of the upkeep are called ${await named()}.`);
+  await upkeep.getByRole('listitem').filter({ hasText: 'E-bike' }).getByRole('button', { name: 'Set up…' }).click();
+  await page.getByRole('dialog', { name: 'Upkeep: E-bike' }).getByLabel('Cost').fill('150');
+  await picture(page, '20g setting up upkeep');
+  await page.getByRole('button', { name: 'Set it up' }).click();
+  await until('what it needs is in the upkeep, without a day', () => things().cells.some((line) => line[10]?.v === 'E-bike' && line[11]?.v === 'Service' && line[12]?.v === undefined && line[15]?.v === 1));
+  await upkeep.getByText('Service, due now').waitFor();
+  await picture(page, '20h the upkeep by itself');
+  await which.getByRole('button', { name: 'To buy' }).click();
+  if ((await named()) !== 'Room, Item, Bought, Paid, Years that it should last') throw new Error(`The columns of what to buy are called ${await named()}.`);
+  await which.getByRole('button', { name: 'Whole sheet' }).click();
+  await page.getByRole('columnheader', { name: 'A', exact: true }).waitFor();
+  await which.getByRole('button', { name: 'Things' }).click();
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Control+Z');
+  await until('all of that is undone', () => JSON.stringify(things().cells) === asWas && itsSettings() === asSet);
 
   // Trying things out leaves the plan alone, until it is kept.
   await screens.getByRole('button', { name: 'FIRE' }).click();
