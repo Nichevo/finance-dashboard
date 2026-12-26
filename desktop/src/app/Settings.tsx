@@ -16,7 +16,7 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
   return (
     <div className="screen settings">
       <header className="screen-head">
-        <h1>Files and folders</h1>
+        <h1>Settings</h1>
       </header>
       <VersionCard state={state} session={session} />
       <section className="card">

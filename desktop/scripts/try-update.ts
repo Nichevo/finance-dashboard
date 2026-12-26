@@ -63,7 +63,7 @@ try {
   openToScripts('finance-tool.exe');
   const app = spawn(exe, { env: { ...process.env, FINANCE_TOOL_VERSIONS: SITE }, stdio: 'inherit' });
   const page = await screenOf(() => app.exitCode === null);
-  await page.getByRole('button', { name: 'Files and folders' }).click();
+  await page.getByRole('button', { name: /^Settings/ }).click();
   await page.getByText(`Finance Tool ${version}`).waitFor();
   const key = page.getByLabel('Key for GitHub');
   await key.fill('github_pat_WRONG');

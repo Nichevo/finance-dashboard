@@ -783,6 +783,57 @@ describe('the copy for the app', () => {
   });
 });
 
+describe('syncing', () => {
+  it('brings everything up to date, and says when', async () => {
+    let now = new Date('2027-01-05T09:00:00');
+    const { pc, s } = await begun(demoComputer(), () => now);
+    await s.chooseAppFolder();
+    expect(s.get().sync).toEqual({ busy: false, at: null });
+    s.enter([{ when: '2027-03', key: 'groceries', entry: 5000 }], 'a change');
+    const [stamp, locked] = [pc.saved!.stamp, pc.locked];
+    now = new Date('2027-01-05T12:50:00');
+    const done = s.sync();
+    expect(s.get().sync.busy).toBe(true);
+    await done;
+    expect(s.get()).toMatchObject({ sync: { busy: false, at: now.getTime() }, save: { is: 'saved' }, copy: { at: now.getTime() } });
+    expect(pc.saved!.stamp).not.toBe(stamp);
+    expect(pc.locked).not.toBe(locked);
+    expect(s.get().toast?.bad).toBeUndefined();
+    // Leaving the tool does the same.
+    now = new Date('2027-01-05T14:00:00');
+    await s.finish();
+    expect(s.get().sync.at).toBe(now.getTime());
+  });
+
+  it('opens what another PC saved', async () => {
+    const { pc, s } = await begun();
+    const other = new Session(pc);
+    await other.start();
+    other.enter([{ when: '2027-03', key: 'groceries', entry: 5000 }], 'a change');
+    await other.save();
+    await s.sync();
+    expect(s.get().book).toEqual(other.get().book);
+    expect(s.get().save.is).toBe('saved');
+  });
+
+  it('says why when something can’t be done, and keeps the time of the last one that worked', async () => {
+    let now = new Date('2027-01-05T09:00:00');
+    const { pc, s } = await begun(demoComputer(), () => now);
+    await s.sync();
+    const { at } = s.get().sync;
+    const write = pc.writeSpreadsheet;
+    pc.writeSpreadsheet = async () => Promise.reject(new Error('It is open in another program.'));
+    now = new Date('2027-01-05T10:00:00');
+    s.add();
+    await s.sync();
+    expect(s.get()).toMatchObject({ sync: { busy: false, at }, toast: { bad: true, text: 'Not everything is synced. It is open in another program.' } });
+    expect(s.notSynced()).toHaveLength(1);
+    pc.writeSpreadsheet = write;
+    await s.sync();
+    expect([s.notSynced(), s.get().sync.at]).toEqual([[], now.getTime()]);
+  });
+});
+
 describe('saving', () => {
   it('waits a moment, then saves once', async () => {
     const { pc, s } = await begun();

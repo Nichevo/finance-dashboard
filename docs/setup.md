@@ -69,7 +69,7 @@ The app syncs when it opens, when you come back to it, and when you switch away.
 The app can show the figures of the Finance Tool on your PC (`desktop/README.md`), without Google. This goes through the same
 Dropbox folder, so do the steps above first, on at least one device.
 
-1. In the tool: load a fresh copy of the sheet on the **Google** screen. Then **Files and folders** → **The copy for your app** →
+1. In the tool: load a fresh copy of the sheet on the **Google** screen. Then **Settings** → **The copy for your app** →
    **Use the app's folder in Dropbox**. Load the other workbooks that it lists there too.
 2. **Copy** the key, and keep it in your password manager.
 3. On each device: More → **Finance Tool on your PC** → paste the key → **Save the key** → **Show the tool's figures**.

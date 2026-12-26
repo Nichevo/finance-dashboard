@@ -79,10 +79,13 @@ const day = new Intl.DateTimeFormat('en-NZ', { day: 'numeric', month: 'short', y
 /** "10:42 am" */
 export const clock = (ms: number) => time.format(ms);
 
+/** "10:42 am" for earlier today, or "3 Dec 2026". */
+export const clockOrDay = (ms: number, now = Date.now()) => (new Date(ms).toDateString() === new Date(now).toDateString() ? clock(ms) : day.format(ms));
+
 /** "2 minutes ago", "10:42 am" for earlier today, or "3 Dec 2026". */
 export function when(ms: number, now = Date.now()): string {
   const minutes = Math.round((now - ms) / 60_000);
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${plural(minutes, 'minute')} ago`;
-  return new Date(ms).toDateString() === new Date(now).toDateString() ? clock(ms) : day.format(ms);
+  return clockOrDay(ms, now);
 }

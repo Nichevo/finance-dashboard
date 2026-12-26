@@ -6,7 +6,7 @@ import { KINDS } from '../model/statements';
 import { titlesOf } from '../model/workbooks';
 import { Breakdowns } from './Breakdowns';
 import type { Place } from './chosen';
-import { clock } from './format';
+import { clock, clockOrDay } from './format';
 import { Google } from './Google';
 import { Holdings } from './Holdings';
 import { Planning } from './Planning';
@@ -30,10 +30,37 @@ function SaveStatus({ state, session }: { state: State; session: Session }) {
       <button className="plain undo" disabled={!last} onClick={() => void session.undo()} title={last ? `Undo ${last.label} (Ctrl+Z)` : 'Nothing to undo'}>
         ↶ Undo
       </button>
-      <span role="status" className={save.is === 'failed' || save.is === 'elsewhere' ? 'bad' : 'muted'}>
-        {save.is === 'saved' ? (save.at ? `Saved ${clock(save.at)}` : 'Saved') : save.is === 'failed' || save.is === 'elsewhere' ? 'Not saved' : 'Saving…'}
+      <span role="status" title={save.is === 'saved' && save.at ? `Your master file was saved at ${clock(save.at)}` : undefined} className={save.is === 'failed' || save.is === 'elsewhere' ? 'bad' : 'muted'}>
+        {save.is === 'saved' ? 'Saved' : save.is === 'failed' || save.is === 'elsewhere' ? 'Not saved' : 'Saving…'}
       </span>
     </div>
+  );
+}
+
+/** The small pictures at the bottom of the menu. */
+const ICONS = {
+  settings:
+    'M10.3 3h3.4l.5 2.6 1.7 1 2.5-.9 1.7 3-2 1.7v2.2l2 1.7-1.7 3-2.5-.9-1.7 1-.5 2.6h-3.4l-.5-2.6-1.7-1-2.5.9-1.7-3 2-1.7v-2.2l-2-1.7 1.7-3 2.5.9 1.7-1zM15 11.5a3 3 0 1 1-6 0a3 3 0 1 1 6 0z',
+  sync: 'M5 13a7 7 0 0 0 12.3 4.2M19 11A7 7 0 0 0 6.7 6.8M6.5 3v4h4M17.5 21v-4h-4',
+};
+const Icon = ({ of }: { of: keyof typeof ICONS }) => (
+  <svg className={`icon ${of}`} viewBox="0 0 24 24" aria-hidden="true">
+    <path d={ICONS[of]} />
+  </svg>
+);
+
+/** Says when everything was last up to date, and brings it up to date again. */
+function SyncButton({ state, session }: { state: State; session: Session }) {
+  const { sync, save } = state;
+  const why = session.notSynced();
+  const isBad = why.length > 0 || save.is === 'failed' || save.is === 'elsewhere';
+  const does = 'Looks for changes from another PC, new statements and new prices, and brings your spreadsheet, the copy for your app and the spare backup up to date. Google isn’t part of it.';
+  return (
+    <button className={sync.busy ? 'busy' : undefined} aria-disabled={sync.busy} title={[...why, does].join('\n')} onClick={() => void session.sync()}>
+      <Icon of="sync" />
+      <span role="status">{sync.busy ? 'Syncing…' : isBad ? 'Not synced' : sync.at ? `Synced ${clockOrDay(sync.at)}` : 'Sync now'}</span>
+      {isBad && !sync.busy && <span className="count hot">!</span>}
+    </button>
   );
 }
 
@@ -141,7 +168,7 @@ export function App({ session }: { session: Session }) {
   const left = waiting(state.book).length;
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
   const own = bar.find((b) => screenOf(b.tab) === screen);
-  const titles = titlesOf(book.workbooks, ['Statements', 'Planning', 'Breakdowns', 'Holdings', 'Other tabs', 'Google', ...bar.map((b) => b.label)]);
+  const titles = titlesOf(book.workbooks, ['Statements', 'Planning', 'Breakdowns', 'Holdings', 'Other tabs', 'Google', 'Settings', ...bar.map((b) => b.label)]);
   const workbook = book.workbooks.find((w) => screen === `workbook ${w.key}`);
   /** A tab whose button is gone, such as by an undo, is among the others. */
   const isOther = screen === 'tabs' || (screen.startsWith('tab ') && !own);
@@ -159,32 +186,37 @@ export function App({ session }: { session: Session }) {
     <div className="app">
       <nav className="menu" aria-label="Screens">
         <p className="brand">Finance Tool</p>
-        {menu.map(([id, label, n, hot]) => (
-          <button key={id} aria-current={screen === id || (id === 'tabs' && isOther) ? 'page' : undefined} onClick={() => go(id)}>
-            {label}
-            {n > 0 && <span className={hot ? 'count hot' : 'count'}>{n.toLocaleString('en-NZ')}</span>}
-          </button>
-        ))}
-        <span className="grow" />
+        <div className="screens">
+          {menu.map(([id, label, n, hot]) => (
+            <button key={id} aria-current={screen === id || (id === 'tabs' && isOther) ? 'page' : undefined} onClick={() => go(id)}>
+              {label}
+              {n > 0 && <span className={hot ? 'count hot' : 'count'}>{n.toLocaleString('en-NZ')}</span>}
+            </button>
+          ))}
+        </div>
         {newest && (
           <button className="newer" title={newest.what} onClick={() => go('settings')}>
             New version {newest.version}
           </button>
         )}
         <SaveStatus state={state} session={session} />
-        <button aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
-          Files and folders
-          {state.versions.badKey && (
-            <span className="count hot" title="GitHub doesn’t take the key for new versions any more">
-              !
-            </span>
-          )}
-          {session.isSpareLate() && (
-            <span className="count hot" title="There hasn’t been a spare backup for a week">
-              !
-            </span>
-          )}
-        </button>
+        <div className="bottom">
+          <button aria-current={screen === 'settings' ? 'page' : undefined} title="Your files and folders, the copy for your app, and new versions" onClick={() => go('settings')}>
+            <Icon of="settings" />
+            Settings
+            {state.versions.badKey && (
+              <span className="count hot" title="GitHub doesn’t take the key for new versions any more">
+                !
+              </span>
+            )}
+            {session.isSpareLate() && (
+              <span className="count hot" title="There hasn’t been a spare backup for a week">
+                !
+              </span>
+            )}
+          </button>
+          <SyncButton state={state} session={session} />
+        </div>
       </nav>
       <main>
         <SaveProblem state={state} session={session} />
