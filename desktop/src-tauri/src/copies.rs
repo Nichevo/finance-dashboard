@@ -26,8 +26,26 @@ fn whole_name(name: &str) -> Option<String> {
         .then(|| format!("{NAME}{title}.xlsx"))
 }
 
+/// A list for the insurer is called "For the insurer 2026-12-26.xlsx", or has a number behind that. It isn't a copy of
+/// everything, so it isn't among the newest ones.
+fn is_for_insurer(name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix("For the insurer ")
+        .and_then(|r| r.strip_suffix(".xlsx"))
+    else {
+        return false;
+    };
+    let (day, number) = rest.split_once(' ').unwrap_or((rest, "1"));
+    let is_day = day.len() == 10
+        && day.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    is_day && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+}
+
 fn check(name: &str) -> Result<(), String> {
-    if whole_name(name).is_some() {
+    if whole_name(name).is_some() || is_for_insurer(name) {
         Ok(())
     } else {
         Err(format!("{name} isn’t the name of a spreadsheet copy."))
@@ -118,6 +136,31 @@ mod tests {
             assert_eq!(whole_name(bad), None, "{bad}");
             assert!(write(Path::new("."), bad, b"").is_err());
             assert!(read(Path::new("."), bad).is_err());
+        }
+    }
+
+    #[test]
+    fn saves_a_list_for_the_insurer_too() {
+        let dir = tempdir().unwrap();
+        for good in [
+            "For the insurer 2026-12-26.xlsx",
+            "For the insurer 2026-12-26 2.xlsx",
+        ] {
+            write(dir.path(), good, b"list").unwrap();
+            assert_eq!(read(dir.path(), good), Ok(b"list".to_vec()));
+            assert_eq!(whole_name(good), None);
+        }
+        assert!(newest(dir.path()).unwrap().is_empty());
+        for bad in [
+            "For the insurer.xlsx",
+            "For the insurer 2026-12-26 .xlsx",
+            "For the insurer 2026-12-26 2a.xlsx",
+            "For the insurer 2026-1-26.xlsx",
+            "For the insurer 2026/12/26.xlsx",
+            "For the insurer ../../../x.xlsx",
+            "For the insurer 2026-12-26.xlsm",
+        ] {
+            assert!(write(dir.path(), bad, b"").is_err(), "{bad}");
         }
     }
 

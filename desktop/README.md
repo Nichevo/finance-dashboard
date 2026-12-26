@@ -130,6 +130,7 @@ forecast that you change in the planning table goes on into them straight away.
 
 - Click a cell and type a number, a percentage, a date, words or a formula. While you type a formula, click a cell to put its
   name in, or drag over more of them. To look at another tab, type its name as in the sheet: `='Stop early'!B4`.
+- Dates are day, month, year everywhere, also in a cell where Google has the month first.
 - Copy, paste, cut, fill down (Ctrl+D), fill to the right (Ctrl+R), the small square and undo work as in a sheet, and
   formulas move along to where they go. Two numbers or more that go up by the same step go on that way.
 - An orange corner is a change that isn't in Google yet. The Google screen has those to copy, and the line above the table
@@ -250,14 +251,41 @@ more in, and looking at what that becomes. In a plan with typed-in years nothing
 The list that `AppConfig` names as `assets` has more to it. It stays the way that it is in the sheet, and the sums are the app's own:
 what the columns are called comes from `asset_columns`, and how long things of a kind last from the same settings as there.
 
-- The choices above the table show a part of the list: a room, what is past its life or due within a year, what has no purchase date or no
+- **Things**, **To buy** and **Upkeep** each show one list of the tab by itself: its own headings are where the letters of the columns would
+  be, and there are no titles or totals around it. Rows keep the numbers that they have in the sheet, and the box above the table still says
+  which cell it is, for formulas. **Whole sheet** has everything the way that it stands in the tab. A cell in a column without a heading is
+  only there, and the line below the table says so.
+- A double click on a heading gives the column another name, and a new column asks for one straight away. When the app finds the column by
+  its name, `asset_columns` in `AppConfig` goes along. A name that would make the tool lose a column is refused, with the reason.
+- The choices above the things show a part of the list: a room, what is past its life or due within a year, what has no purchase date or no
   price, what is gone, or the rows with some words in them. A row stays while you type in it, also when it no longer belongs there. Rows can
   be put in and taken out again once the whole list is shown.
-- Beside it is what to replace next, with what it costs now, and what replacing costs in each year from now on, or a year by kind or by
-  room. A click on a name goes to its row. A thing without a purchase date has no age, so it never counts as due.
+- Beside it are three parts. A click on a name goes to its row, and the row that is selected stands on top: how old it is, how long the ones
+  before it lasted, what was done for it, and what is planned.
+  - **Plan ahead** has what to replace next with what it costs now, the upkeep that is due, and what both cost in each year from now on. A
+    thing without a purchase date has no age, so it never counts as due.
+  - **What you have** has all the totals: what there is by room, what you paid for it and what buying it again costs, and the formulas above
+    or below the list that add up a column of it. Rooms with only a house or cars in them aren't ticked,
+    because those have an insurance of their own. **Make a list for the insurer** saves a spreadsheet of what is ticked next to the master
+    file. A column that you add to the list yourself, such as a serial number or where the receipt is, comes along. Below it is what a claim
+    would miss: things without a price or a date, with only a price from years ago, or that may be gone.
+  - **Lifespans** has how long things lasted, from the day that you bought them to the day that they went, beside what the list counts on.
+    When at least two of them say something else, one click counts on that for the ones that you have.
+- When the tab has totals by room under the list and no other cell looks at them, **What you have** offers to take those rows out of the sheet.
 - **+ Add a purchase** puts one at the end of the list, with the formulas that most of the last ones have. It goes into the first empty row,
   as long as the totals and the app's range go past it. Before those run out it puts another row in, so that nothing is left out.
 - Rows further down with the same headings above them are what you mean to buy. **Bought it** moves one to the list, with what it cost in the end.
+- **It's gone** writes down the day and what happened. The thing stays in the list, which is how the tool knows how long such things last.
+- Upkeep doesn't take a complete history. What usually needs something, such as a car or a heat pump, is under **Upkeep** in **Plan ahead**
+  for as long as nothing says when. **Set up…** asks what it needs, after how many years, and when that was done last. The day can stay
+  empty: then it is due now, or later for something that is new. **Not needed** takes it off, on this PC.
+- **Upkeep** is a table beside the list, on the same row as its headings: which thing, what was done, on what day, for how much, by whom, and
+  after how many years again. The headings can be anything like that, and the numbers of the things can be in it too, under the same heading
+  as in the list. The last job of each kind counts, with how often and for how much from the time before when it doesn't say. **Upkeep…**
+  writes one down, in a new table when there is none, and **Done** does that for one that is due. Its rows are rows of the things too, so
+  they can't come and go by themselves. When a thing is taken out of the list, what stood beside it goes to the end of the upkeep.
+- **Plan it** puts what a new one costs in a month of **Planning**, on top of what is there, with a note where the plan has a column for that.
+  It starts with the month that the thing is due, at what it costs by then.
 
 ### The app's settings
 
@@ -360,7 +388,9 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
-  - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`)
+  - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`), what there is by room and the list
+    for the insurer (`atHome.ts`), its lists each by itself with their names (`listParts.ts`), how long things lasted (`lifespans.ts`),
+    the table beside the list with what was done for them (`besideList.ts`, `upkeep.ts`), and a purchase in the plan (`planAhead.ts`)
   - plans that were kept, what was typed in differently since then, and tabs that are put away (`resets.ts`)
   - the app's settings: reading them as they are here (`appSettings.ts`), which columns they mean when names differ from Google's
     (`appColumns.ts`), what is wrong with them (`settingsCheck.ts`, `near.ts`), what they are for (`settingsHelp.ts`), and rows for something
@@ -371,7 +401,7 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx`, `LookMenu.tsx` and
   `TabMenu.tsx` are its menus.
-  `Things.tsx` has what goes with the list of what you bought, and `AppSettings.tsx` what goes with the app's settings. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  `Things.tsx`, `ThingsPanel.tsx` and `ThingDialogs.tsx` have what goes with the list of what you bought, and `AppSettings.tsx` what goes with the app's settings. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.

@@ -1,6 +1,7 @@
 /**
  * A tab of the workbook the way that a sheet shows it: letters above the columns, numbers beside the rows, the sheet's
- * own colours and widths, and the rows and columns that stay in view. It draws only the rows in view.
+ * own colours and widths, and the rows and columns that stay in view. A list by itself has its headings there instead of
+ * the letters. It draws only the rows in view.
  */
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { flushSync } from 'react-dom';
@@ -12,6 +13,8 @@ import { fillDown, onTableKey, type LookKey } from './tableKeys';
 import { widthIn } from './tableView';
 
 const [ROW, HEAD] = [22, 46];
+/** How high a line of a heading is, how many there can be, and what is around them. */
+const [NAME_LINE, NAME_LINES, NAME_EDGE] = [15, 3, 8];
 /** The font that sheets have. Others are wider, and then a number doesn't fit in its column any more. */
 const FONT = "Arial, 'Liberation Sans', sans-serif";
 export const widthInTab = (text: string, bold = false) => widthIn(FONT, bold ? 700 : 400, text);
@@ -29,8 +32,18 @@ export interface TabCellView {
   over?: number;
 }
 
+/** What a column is called, with the colours that its heading has in the sheet. */
+export interface ColumnName {
+  text: string;
+  style?: CSSProperties;
+  /** Google has another name there, or none. */
+  isChanged: boolean;
+}
+
 export interface TabGridHandle {
   focus(): void;
+  /** Lets someone type what this column is called. */
+  name(column: number): void;
   /** Scrolls no further than it takes to have this cell in view. */
   reveal(c: Cell): void;
   /** Puts this name into the formula that is being typed in the table. False when none is. */
@@ -49,6 +62,10 @@ interface Props {
   /** The rows and columns that Google doesn't have yet, by their numbers in the sheet. */
   isNew: { rows: Set<number>; columns: Set<number> };
   frozen: Cell;
+  /** What the columns are called, for a list by itself. Without it, they have their letters. */
+  names?: ColumnName[];
+  /** Gives a column another name. */
+  onName?: (column: number, name: string) => void;
   /** The list that is sorted or that shows only some of its rows: which rows of the sheet it has, and what each column does to it. */
   listed: { first: number; last: number; by: ReadonlyMap<number, Listing> } | null;
   /** Opens what sorts and filters by this column, at this place in the window. */
@@ -140,9 +157,23 @@ const Line = memo(function Line({ index, number, isNew, isListed, columns, lefts
   );
 });
 
+/** Over how many lines the names of the columns go. */
+function linesOf(names: ColumnName[], columns: Props['columns'], size: number): number {
+  const linesIn = (text: string, width: number) => {
+    let [lines, line] = [1, ''];
+    for (const word of text.split(' ')) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && widthInTab(next, true) * size > width) [lines, line] = [lines + 1, word];
+      else line = next;
+    }
+    return lines;
+  };
+  return Math.min(NAME_LINES, Math.max(1, ...names.map((n, i) => linesIn(n.text, columns[i].width - NAME_EDGE))));
+}
+
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, listed, onList, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
+export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, names, onName, listed, onList, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EntryBoxHandle>(null);
   const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
@@ -157,10 +188,13 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   /** The menu that opens once the button is let go, because that would close it again. */
   const opens = useRef<(() => void) | null>(null);
   const high = Math.round(ROW * size);
+  const headHigh = useMemo(() => (names ? Math.max(high, Math.round(linesOf(names, columns, size) * NAME_LINE * size + NAME_EDGE)) : high), [names, columns, size, high]);
+  /** The column that gets another name now. */
+  const [naming, setNaming] = useState<number | null>(null);
   const headWidth = Math.round(HEAD * size);
   const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
   // In a small window nothing would be left to scroll.
-  const fits = { row: (n: number) => (n + 1) * high <= view.height * MOST, col: (n: number) => (lefts[n] ?? Infinity) <= view.width * MOST };
+  const fits = { row: (n: number) => n * high + headHigh <= view.height * MOST, col: (n: number) => (lefts[n] ?? Infinity) <= view.width * MOST };
   const frozen = { row: fits.row(wanted.row) ? wanted.row : 0, col: fits.col(wanted.col) ? wanted.col : 0 };
   const last = { row: rows.length - 1, col: columns.length - 1 };
   const block = blockOf(selection);
@@ -182,7 +216,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
 
   const reveal = (c: Cell) => {
     const el = box.current!;
-    const height = el.clientHeight - (frozen.row + 1) * high;
+    const height = el.clientHeight - frozen.row * high - headHigh;
     const top = (c.row - frozen.row) * high;
     if (c.row >= frozen.row) {
       if (top < el.scrollTop) el.scrollTop = top;
@@ -193,7 +227,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (right > el.scrollLeft) el.scrollLeft = Math.min(left, right);
   };
-  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
+  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, name: (column) => (reveal({ row: at.row, col: column }), setNaming(column)), take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
 
   const select = (to: Cell, extend = false) => {
     const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };
@@ -233,7 +267,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     onTableKey(e, {
       selection, last, start, onSelect, onClear, onLook,
       onLines: (isOut) => onLines(wholeColumns && !wholeRows ? 'columns' : 'rows', isOut),
-      page: Math.max(1, Math.floor(box.current!.clientHeight / high) - frozen.row - 2),
+      page: Math.max(1, Math.floor((box.current!.clientHeight - headHigh) / high) - frozen.row - 1),
       move: (from, down, across, extend) => select({ row: from.row + down, col: from.col + across }, extend),
       onFill: (across) => {
         if (!across) {
@@ -297,7 +331,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     if (side) return setSide({ ...side, to: Math.max(side.from - columns[side.col].width + NARROWEST * size, across(e.clientX)) });
     const r = box.current!.getBoundingClientRect();
     // Past an edge, the table scrolls along.
-    const c = under(clampIn(e.clientX, r.left + headWidth + 2, r.left + view.width - 2), clampIn(e.clientY, r.top + high + 2, r.top + view.height - 2));
+    const c = under(clampIn(e.clientX, r.left + headWidth + 2, r.left + view.width - 2), clampIn(e.clientY, r.top + headHigh + 2, r.top + view.height - 2));
     if (!c) return;
     // Over more cells, it is their range that goes into the formula.
     if (pointed.current) return void point({ at: pointed.current, to: c });
@@ -383,6 +417,12 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     e.preventDefault();
     if (isCut) onClear(selection);
   };
+  /** What there is to say about the heading of a column. */
+  const titleOf = (i: number) => {
+    const { col } = columns[i];
+    const says = [names && `${names[i].text ? `${names[i].text}, column` : 'Column'} ${colLetters(col)} of the sheet`, isNew.columns.has(col) ? 'Google doesn’t have this column yet' : names?.[i].isChanged && 'Google has another name here', onName && 'A double click gives it another name'];
+    return says.filter(Boolean).join('. ') || undefined;
+  };
   const from = view.first + frozen.row;
   const inView = rows.slice(from, from + view.count).map((_, i) => from + i);
   // The row that something is typed in stays, so that one can scroll to the cells that a formula needs.
@@ -437,15 +477,31 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         const c = under(e.clientX, e.clientY);
         // The table has the pointer since it went down, so the click doesn't say what it was on.
         if (c && document.elementFromPoint(e.clientX, e.clientY)?.closest('.side')) return onWidth?.(together(c.col), null);
+        const letter = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tab-letter');
+        if (c && letter && onName && !(e.target as HTMLElement).closest('input, .by')) return setNaming(c.col);
         if (c && !pointed.current && !(e.target as HTMLElement).closest('input, .tab-letter, .tab-number')) start(c);
       }}
     >
       <div className="tab-head">
-        <div role="row" className="tab-row">
+        <div role="row" className="tab-row" style={names && { height: headHigh }}>
           <div className="tab-number" />
           {columns.map(({ col }, i) => (
-            <div role="columnheader" key={col} data-col={i} aria-label={colLetters(col)} title={isNew.columns.has(col) ? 'Google doesn’t have this column yet' : undefined} className={['tab-letter', i >= block.left && i <= block.right && 'on', isNew.columns.has(col) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={i < frozen.col ? { left: lefts[i] } : undefined}>
-              {colLetters(col)}
+            <div role="columnheader" key={col} data-col={i} aria-label={names?.[i].text || colLetters(col)} title={titleOf(i)} className={['tab-letter', names && (names[i].text ? 'named' : 'named none'), i >= block.left && i <= block.right && 'on', (isNew.columns.has(col) || names?.[i].isChanged) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={{ ...names?.[i].style, ...(i < frozen.col ? { left: lefts[i] } : {}) }}>
+              {naming === i ? (
+                <NameBox
+                  name={names?.[i].text ?? ''}
+                  width={Math.max(columns[i].width, NAME_BOX)}
+                  onDone={(name) => {
+                    setNaming(null);
+                    box.current?.focus({ preventScroll: true });
+                    if (name !== null) onName?.(col, name);
+                  }}
+                />
+              ) : names ? (
+                <span>{names[i].text || colLetters(col)}</span>
+              ) : (
+                colLetters(col)
+              )}
               <ListButton its={listed?.by.get(col)} onOpen={() => (edit && finish(0, 0), openList(i))} />
               {onWidth && <i aria-hidden="true" className="side" title="Drag to make it wider or narrower. A double click fits it to what is in it." />}
             </div>
@@ -458,6 +514,38 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
       </div>
       {side && <i className="new-side" style={{ left: side.to, height: (rows.length + 1) * high }} />}
     </div>
+  );
+}
+
+/** The least width of the box for a name. */
+const NAME_BOX = 190;
+
+/** The box over the heading of a column, to type its name in. Nothing changes with Escape. */
+function NameBox({ name, width, onDone }: { name: string; width: number; onDone: (name: string | null) => void }) {
+  const isDone = useRef(false);
+  const done = (to: string | null) => {
+    if (isDone.current) return;
+    isDone.current = true;
+    onDone(to === name ? null : to);
+  };
+  return (
+    <input
+      className="naming"
+      aria-label="Name of the column"
+      placeholder="Name"
+      autoFocus
+      defaultValue={name}
+      style={{ width }}
+      onFocus={(e) => e.target.select()}
+      onBlur={(e) => done(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter' || e.key === 'Tab') done(e.currentTarget.value);
+        else if (e.key === 'Escape') done(null);
+        else return;
+        e.preventDefault();
+      }}
+    />
   );
 }
 

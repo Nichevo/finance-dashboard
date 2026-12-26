@@ -180,7 +180,7 @@ it('reads a master file of before looks could change here', () => {
   const tab = type(addTab(type(insertRows(book, THINGS, 5, 1, 4), { B5: 'Oven', J9: '$12' }), 'Picnic'), { B1: '$900' }, 'Picnic');
   const before = { ...tab, tabs: tab.tabs.map(({ dressed: _, ...t }) => t) };
   const read = readBook(writeBook(before).replace('"version": 6', '"version": 5'));
-  expect(Object.keys(tabOf(read).dressed!).sort()).toEqual(['C5', 'D5', 'F5', 'G5', 'J9']);
+  expect(Object.keys(tabOf(read).dressed!).sort()).toEqual(['C5', 'D5', 'F5', 'G5', 'J9', 'M5', 'N5']);
   expect(tabOf(read, 'Picnic').dressed).toEqual({ B1: 0 });
   expect(read.tabs.filter((t) => t.dressed)).toHaveLength(2);
   expect([look(load(read), 'D5'), look(load(read), 'J9')]).toEqual([look(book, 'D4'), { format: '"$"#,##0.00' }]);
@@ -241,6 +241,6 @@ describe('what only looks another way here', () => {
     expect(new Set(all.map((c) => c.hex)).size).toBe(all.length);
     expect(all.every((c) => /^[0-9A-F]{6}$/.test(c.hex) && !c.name.includes('undefined'))).toBe(true);
     expect([colourName(YELLOW), colourName('990000'), colourName('123456')]).toEqual(['light yellow 3', 'dark red 2', '#123456']);
-    expect(coloursIn(tabOf(dress(book, 'A20:A29', { fill: YELLOW })), 'fill')[0]).toBe(YELLOW);
+    expect(coloursIn(tabOf(dress(book, 'A20:B29', { fill: YELLOW })), 'fill')[0]).toBe(YELLOW);
   });
 });

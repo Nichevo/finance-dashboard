@@ -9,6 +9,8 @@ import { ASSET_DEFS, costNow, groupLives, groupOf, groupRules, groupSummaries, l
 import { assetColumns, assetRows, readAssets, type Asset, type AssetRow } from '../../../src/model/extras';
 import { defaultsOf } from '../../../src/model/scenario';
 import { configOf, settingsIn } from './appSettings';
+import { hasOldPrice, maybeGone } from './atHome';
+import { widthOfList } from './besideList';
 import type { Book } from './book';
 import type { AppPart } from './forApp';
 import { partsFor, type Calc } from './sheetCalc';
@@ -39,13 +41,20 @@ export interface Things {
 }
 
 const fromOne = <T extends { row: number }>(x: T): T => ({ ...x, row: x.row + 1 });
+/** The time of a day in a cell, as the app counts it. */
+const timeOf = (serial: number) => (Math.floor(serial) - 25569) * 864e5;
 
 /** Null when the tab has no such list. */
 export function thingsIn(tab: Tab, calc: Calc, part: AppPart, now: Date): Things | null {
   const config = configOf(part.sheet.configGrid);
   const grid = textIn(tab, calc);
   const at = assetColumns(grid, config);
-  const rows = assetRows(grid, config).map(fromOne);
+  /** The day itself where the cell has one. What it shows can have the month first. */
+  const dayAt = (row: number, field: string, shown: number) => {
+    const v = (at?.col[field] ?? -1) < 0 ? null : calc.value(tab.name, row, at!.col[field] + 1);
+    return typeof v === 'number' ? timeOf(v) : shown;
+  };
+  const rows = assetRows(grid, config).map(fromOne).map((r) => ({ ...r, bought: dayAt(r.row, 'bought', r.bought), ended: dayAt(r.row, 'ended', r.ended) }));
   const all = rows.filter((r) => !r.planned);
   if (!at || !all.length) return null;
   return {
@@ -95,6 +104,8 @@ export interface Replacing {
 
 /** The same as in the app before anything is changed there. */
 const USUAL = defaultsOf(ASSET_DEFS);
+/** How much dearer things get in a year. */
+export const PRICE_RISE = USUAL.priceRise;
 
 export function replacing({ inUse, config }: Things, now: Date): Replacing {
   const skipped = skippedGroups(config);
@@ -113,13 +124,13 @@ export function replacing({ inUse, config }: Things, now: Date): Replacing {
     kinds,
     rooms: shares(things.map((a) => ({ ...a, group: a.room || 'No room' }))),
     aside: kinds.reduce((n, k) => n + k.aside, 0),
-    rise: USUAL.priceRise,
+    rise: PRICE_RISE,
   };
 }
 
 // ---- a part of the list ----
 
-export type Which = 'all' | 'use' | 'due' | 'undated' | 'unpriced' | 'gone';
+export type Which = 'all' | 'use' | 'due' | 'undated' | 'unpriced' | 'oldPrice' | 'maybeGone' | 'gone';
 
 export interface Narrow {
   /** All of them when it is empty. */
@@ -136,14 +147,18 @@ export const isWhole = (n: Narrow) => !n.room && n.which === 'all' && !n.find.tr
 const SOON = 1;
 
 /** The rows of the list that are asked for. */
-export function rowsFor({ all, inUse }: Things, tab: Tab, calc: Calc, { room, which, find }: Narrow): Set<number> {
+export function rowsFor(things: Things, tab: Tab, calc: Calc, { room, which, find }: Narrow): Set<number> {
+  const { all, inUse } = things;
   const used = new Map(inUse.map((a) => [a.row, a]));
+  const maybe = which === 'maybeGone' ? maybeGone(things) : [];
   const is: Record<Which, (r: AssetRow, a: Asset | undefined) => boolean> = {
     all: () => true,
     use: (_, a) => !!a,
     due: (_, a) => !!a && a.life - a.age <= SOON,
     undated: (_, a) => !!a && !Number.isFinite(a.age),
     unpriced: (_, a) => !!a && !Number.isFinite(costNow(a)),
+    oldPrice: (_, a) => !!a && hasOldPrice(a),
+    maybeGone: (_, a) => !!a && maybe.includes(a),
     gone: (r) => r.gone,
   };
   const words = find.toLowerCase().split(/\s+/).filter(Boolean);
@@ -172,17 +187,19 @@ const LIKE = 10;
 export function moreFields(tab: Tab, things: Things): MoreField[] {
   const known = new Set(Object.values(things.columns));
   const rows = things.all.map((r) => r.row);
-  return Array.from({ length: sizeOf(tab.cells).cols }, (_, i) => i + 1).flatMap((col): MoreField[] => {
+  const [first, last] = widthOfList(tab, things);
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i).flatMap((col): MoreField[] => {
     const name = String(cellIn(tab, things.head, col)?.v ?? '').trim();
     const words = rows.filter((r) => typeof cellIn(tab, r, col)?.v === 'string' && cellIn(tab, r, col)?.f === undefined).length;
     return name && !known.has(col) && words * 3 >= rows.length ? [{ col, name }] : [];
   });
 }
 
-/** How long a thing like this usually lasts: the last one by that name, or else what the app has for its kind. */
+/** How long a thing like this usually lasts: the last one by that name, one that is still there first, or else what the app has for its kind. */
 export function usualLife({ all, config }: Things, item: string, room: string): number {
   const name = item.trim().toLowerCase();
-  const same = all.findLast((r) => !r.lifeGuessed && r.item.toLowerCase() === name);
+  const named = all.filter((r) => !r.lifeGuessed && r.item.trim().toLowerCase() === name);
+  const same = named.findLast((r) => !r.gone) ?? named.at(-1);
   return same?.life ?? lifeOf(groupLives(config), groupOf(item, groupRules(config), room, roomRules(config)));
 }
 
@@ -254,6 +271,14 @@ export function addThing(book: Book, tab: Tab, things: Things, typed: NewThing, 
     return [{ row, col, to: usual === undefined ? null : { f: usual }, look }];
   });
   next = enterCells(next, tab.name, entries);
-  if (bought) next = removeRows(next, tab.name, bought.row + (goesIn ? 1 : 0), 1).book;
+  if (bought) next = withoutRow(next, tab.name, widthOfList(tab, things), bought.row + (goesIn ? 1 : 0));
   return { book: next, row };
+}
+
+/** Takes a thing out of the list. The row stays when something beside the list has something in it, such as what was done for upkeep. */
+function withoutRow(book: Book, name: string, [first, last]: [number, number], row: number): Book {
+  const cells = book.tabs.find((t) => t.name === name)!.cells[row - 1] ?? [];
+  const isBeside = cells.some((c, i) => (i + 1 < first || i + 1 > last) && (c?.v !== undefined || c?.f !== undefined));
+  if (!isBeside) return removeRows(book, name, row, 1).book;
+  return enterCells(book, name, Array.from({ length: last - first + 1 }, (_, i) => ({ row, col: first + i, to: null })));
 }

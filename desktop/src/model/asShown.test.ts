@@ -11,6 +11,9 @@ describe('asShown', () => {
     expect(asShown(day, 'yyyy')).toBe('2026');
     expect(asShown(day, 'd/mm/yyyy')).toBe('5/10/2026');
     expect(asShown(day, 'yyyy\\-mm\\-dd')).toBe('2026-10-05');
+    // Google gives cells the American order at times, and then nobody can tell which one is the month.
+    expect(['mm/dd/yyyy', 'm/d/yy', 'M/d/yyyy h:mm'].map((f) => asShown(day, f))).toEqual(['05/10/2026', '5/10/26', '5/10/2026 0:00']);
+    expect(asShown(day, 'mmm d, yyyy')).toBe('Oct 5, 2026');
     expect(asShown(day, '[$-1409]ddd d mmmm yy')).toBe('Mon 5 October 26');
     expect(asShown(day + 0.5 + 5 / 1440, 'dd-mm-yyyy h:mm:ss')).toBe('05-10-2026 12:05:00');
     expect(asShown(day + 0.75, 'h:mm AM/PM')).toBe('6:00 PM');

@@ -178,6 +178,108 @@ small,
 .things .bars li:hover b {
   background: var(--accent-dark);
 }
+/* What upkeep costs goes on where replacing ends. */
+.things .bars i:has(.upkeep) {
+  display: flex;
+  gap: 2px;
+}
+.things .bars li b.upkeep,
+.things .keys .bar.upkeep {
+  background: var(--want);
+}
+.things .keys .bar.upkeep {
+  margin-left: 12px;
+}
+.things .jobs-due .name small {
+  display: block;
+  font-weight: 400;
+  white-space: normal;
+}
+.things .to-set-up li > small {
+  grid-column: 1 / -1;
+  margin: -2px 0 3px;
+}
+.this-thing p + p {
+  margin-top: 6px;
+}
+.things > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.graphs > .zoom {
+  flex: none;
+}
+.graphs > .zoom button {
+  flex: 1;
+  padding: 5px 6px;
+}
+.this-thing {
+  padding-bottom: 14px;
+}
+.this-thing h2 small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.things .totals {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.things .rooms {
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  column-gap: 9px;
+}
+.things .rooms li {
+  align-items: center;
+}
+.things .rooms input {
+  margin: 0;
+}
+.things .rooms li.muted :is(.name, .amount) {
+  color: var(--muted);
+  font-weight: 400;
+}
+/* How long things lasted: a bar, with a line at what the list counts on. */
+.things .spans i,
+.things .keys .bar {
+  position: relative;
+}
+.things .spans s {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  outline: 1px solid var(--card);
+}
+.things .keys i {
+  display: inline-block;
+  vertical-align: -1px;
+}
+.things .keys .bar {
+  width: 18px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.things .keys .mark {
+  width: 2px;
+  height: 14px;
+  margin: 0 2px 0 12px;
+  background: var(--text);
+  vertical-align: -3px;
+}
+.things .spans .more {
+  display: block;
+  margin: 0 0 6px;
+  padding: 2px 0 8px 10px;
+  border-left: 2px solid var(--accent);
+}
+.things .spans .more ul {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  margin-top: 4px;
+}
 .graph.old {
   opacity: 0.55;
 }
@@ -2247,6 +2349,22 @@ select {
   padding: 7px 10px;
   color: var(--text);
 }
+.purchase select {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 7px 10px;
+  color: var(--text);
+}
+/* What was done before, under what is typed. */
+.jobs {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 14px;
+}
+.jobs li {
+  display: contents;
+}
 .measures ul {
   display: flex;
   flex-direction: column;
@@ -2753,6 +2871,40 @@ dialog::backdrop {
   z-index: 3;
   left: 0;
 }
+/* A list by itself: its headings are where the letters are, as long as they are. */
+.tab-letter.named {
+  display: flex;
+  align-items: flex-end;
+  padding: 3px 4px;
+  color: var(--text);
+  font-weight: 600;
+  line-height: calc(15px * var(--size, 1));
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tab-letter.named.none {
+  color: #98a1ad;
+  font-weight: 400;
+}
+.tab-letter.named.on {
+  box-shadow: inset 0 -3px 0;
+}
+.tab-letter > .naming {
+  position: absolute;
+  z-index: 7;
+  bottom: 1px;
+  left: 1px;
+  padding: 2px 4px;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  background: #fff;
+  color: var(--text);
+  font: inherit;
+}
+.tab-letter:has(> .naming) {
+  z-index: 8;
+  overflow: visible;
+}
 /* What sorts the rows by it, or shows only some of them. Without either it is there for the mouse. */
 .tab-letter > .by {
   display: flex;
@@ -2772,10 +2924,15 @@ dialog::backdrop {
   line-height: 1;
   opacity: 0;
 }
+.tab-letter.named > .by {
+  top: auto;
+  height: calc(var(--row) - 4px);
+  color: var(--muted);
+}
 .tab-letter:hover > .by {
   opacity: 1;
 }
-.tab-letter > .by.on {
+.tab-letter > .by.by.on {
   background: var(--accent);
   color: #fff;
   font-weight: 700;

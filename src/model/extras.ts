@@ -75,6 +75,9 @@ const YEAR_MS = 365.25 * 864e5;
 /** A blank date counts as the end of 1899 in a sheet's own formula for the years, so nothing without a date is really this old. */
 const TOO_OLD = 100;
 
+/** A status with one of these in it says that a thing is gone. */
+export const GONE_WORDS = /died|replaced|sold|gone|given|gave|broken|dead/i;
+
 /** Everything in the list, also what is gone and what you only mean to buy. */
 export interface AssetRow {
   /** Its row in the grid, counted from 0. */
@@ -114,7 +117,6 @@ export function assetRows(grid: Grid | undefined, cfg: AppConfig): AssetRow[] {
   if (!grid || !at) return [];
   const { head: hi, col: c } = at;
   const get = (r: string[], k: string) => (c[k] >= 0 ? (r[c[k]] ?? '').trim() : '');
-  const goneWords = /died|replaced|sold|gone|given|gave|broken|dead/i;
   const rules = groupRules(cfg);
   const rooms = roomRules(cfg);
   const lives = groupLives(cfg);
@@ -139,7 +141,7 @@ export function assetRows(grid: Grid | undefined, cfg: AppConfig): AssetRow[] {
       item, group, room: get(r, 'room'), brand: get(r, 'item') ? get(r, 'brand') : '',
       boughtText: get(r, 'bought').split(' ')[0], bought,
       ended: parseDay(get(r, 'ended')),
-      gone: !!get(r, 'ended') || goneWords.test(get(r, 'status')),
+      gone: !!get(r, 'ended') || GONE_WORDS.test(get(r, 'status')),
       years: Number.isFinite(bought) || years < TOO_OLD ? years : NaN,
       life: lifeGuessed ? lifeOf(lives, group) : given,
       lifeGuessed,

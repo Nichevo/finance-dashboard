@@ -1,22 +1,18 @@
-/** What goes with the list of what you bought for your home: what to replace next, what that costs, and a new thing in the list. */
-import { useMemo, useState, type ReactNode } from 'react';
+/** What goes with the list of what you bought for your home: which part of it to show, a new thing in it, and one that is gone. */
+import { useMemo, useState } from 'react';
 import { costNow } from '../../../src/model/assetGroups';
 import type { AssetRow } from '../../../src/model/extras';
 import { fromDmy } from '../model/dates';
+import { lifespans, waysToGo } from '../model/lifespans';
 import type { Calc } from '../model/sheetCalc';
 import { NotAFormula } from '../model/sheetFormula';
 import { readTyped, typedText } from '../model/tabEdit';
 import { cellIn, sizeOf, type Tab } from '../model/tabs';
-import { isWhole, moreFields, replacing, roomsIn, rowsFor, usualLife, WHOLE, type Narrow, type NewThing, type Replacing, type Things, type Which } from '../model/things';
-import { dollars, percent, plural } from './format';
+import { isWhole, moreFields, roomsIn, rowsFor, usualLife, WHOLE, type Narrow, type NewThing, type Things, type Which } from '../model/things';
+import type { PartName } from '../model/listParts';
 import { Dialog } from './parts';
-import { Choice } from './TableTools';
-import { WHICH, whenDue } from './thingWords';
-
-/** How many things a list has before the others are asked for. */
-const LISTED = 8;
-/** One thing that takes more than this part of all the money is worth a word. */
-const LARGE = 1 / 3;
+import type { Asked } from './ThingDialogs';
+import { lastedWords, WHICH } from './thingWords';
 
 /** The part of the list that someone asked for. Null when it is all of it. */
 export function useNarrowed(things: Things | null, tab: Tab, calc: Calc) {
@@ -29,17 +25,24 @@ export function useNarrowed(things: Things | null, tab: Tab, calc: Calc) {
   return { narrow, setNarrow, only: now.rows };
 }
 
+/** The lists of the tab by themselves, and the sheet that they stand in. */
+export const PARTS = { things: 'Things', buy: 'To buy', upkeep: 'Upkeep', sheet: 'Whole sheet' } satisfies Record<PartName | 'sheet', string>;
+export type Shown = keyof typeof PARTS;
+
 interface ToolsProps {
   things: Things;
+  shown: Shown;
   narrow: Narrow;
   onNarrow: (n: Narrow) => void;
   /** Goes to the first of them. */
   onFirst: () => void;
-  onAdd: () => void;
+  onAsk: (asked: Asked) => void;
 }
 
 /** The part of the list to show, above the table. */
-export function ThingsTools({ things, narrow, onNarrow, onFirst, onAdd }: ToolsProps) {
+export function ThingsTools({ things, shown, narrow, onNarrow, onFirst, onAsk }: ToolsProps) {
+  if (shown === 'buy') return null;
+  if (shown === 'upkeep') return <button onClick={() => onAsk({ is: 'job' })}>+ Write down upkeep</button>;
   return (
     <>
       <select aria-label="Room" value={narrow.room} onChange={(e) => onNarrow({ ...narrow, room: e.target.value })}>
@@ -56,159 +59,8 @@ export function ThingsTools({ things, narrow, onNarrow, onFirst, onAdd }: ToolsP
         ))}
       </select>
       <input type="search" className="find" placeholder="Find" aria-label="Find in the list" value={narrow.find} onChange={(e) => onNarrow({ ...narrow, find: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onFirst()} />
-      <button onClick={onAdd}>+ Add a purchase</button>
+      <button onClick={() => onAsk({ is: 'add' })}>+ Add a purchase</button>
     </>
-  );
-}
-
-interface PanelProps {
-  things: Things;
-  tab: Tab;
-  calc: Calc;
-  clock: () => Date;
-  onGo: (row: number) => void;
-  onNarrow: (n: Narrow) => void;
-  onBought: (thing: AssetRow) => void;
-}
-
-/** Beside the table. */
-export function ThingsPanel({ things, tab, calc, clock, onGo, onNarrow, onBought }: PanelProps) {
-  const its = useMemo(() => replacing(things, clock()), [things, clock]);
-  const [undated, unpriced] = useMemo(() => (['undated', 'unpriced'] as const).map((which) => rowsFor(things, tab, calc, { ...WHOLE, which }).size), [things, tab, calc]);
-  const show = (which: Which) => (
-    <button className="link" onClick={() => onNarrow({ ...WHOLE, which })}>
-      Show them
-    </button>
-  );
-  return (
-    <>
-      <Next its={its} onGo={onGo}>
-        {undated > 0 && (
-          <p className="small muted">
-            {plural(undated, 'thing')} {undated === 1 ? 'has' : 'have'} no purchase date, so nothing says how old {undated === 1 ? 'it is' : 'they are'}. {show('undated')}
-          </p>
-        )}
-        {unpriced > 0 && (
-          <p className="small muted">
-            {plural(unpriced, 'thing')} {unpriced === 1 ? 'has' : 'have'} no price, so {unpriced === 1 ? 'it counts' : 'they count'} as nothing here. {show('unpriced')}
-          </p>
-        )}
-      </Next>
-      {its.aside > 0 && <Costs its={its} />}
-      {things.planned.length > 0 && <ToBuy planned={things.planned} onGo={onGo} onBought={onBought} />}
-    </>
-  );
-}
-
-function Next({ its, onGo, children }: { its: Replacing; onGo: (row: number) => void; children: ReactNode }) {
-  const [part, choose] = useState<'over' | 'ahead' | null>(null);
-  const [isAll, setAll] = useState(false);
-  const { over, overCost, due } = its;
-  // Without a choice it is about what is over, for as long as there is any.
-  const shown = part ?? (over ? 'over' : 'ahead');
-  const all = due.filter((d) => d.years <= 0 === (shown === 'over'));
-  const first = over ? due[0] : undefined;
-  const isLarge = !!first && over > 1 && first.cost > overCost * LARGE;
-  return (
-    <section className="card graph things">
-      <h2>What to replace next</h2>
-      <p>
-        {over ? (
-          <>
-            <strong className="bad">{plural(over, 'thing')}</strong> {over === 1 ? 'is' : 'are'} past the years that {over === 1 ? 'it' : 'they'} usually {over === 1 ? 'lasts' : 'last'}. New ones cost about <strong>{dollars(overCost)}</strong>
-            {isLarge && <>, and {dollars(first.cost)} of that is for “{first.thing.item}”</>}.
-          </>
-        ) : (
-          'Nothing is past the years that it usually lasts.'
-        )}
-      </p>
-      <Choice label="Which ones" all={{ over: `Past its life (${over})`, ahead: 'Coming up' }} value={shown} onChoose={(p) => (choose(p), setAll(false))} />
-      <ul>
-        {(isAll ? all : all.slice(0, LISTED)).map(({ thing, years, cost }) => (
-          <li key={thing.row}>
-            <Name thing={thing} onGo={onGo} />
-            <span className="muted">{whenDue(years)}</span>
-            <span className="amount">{Number.isFinite(cost) ? dollars(cost) : '–'}</span>
-          </li>
-        ))}
-      </ul>
-      {all.length === 0 && <p className="small muted">Nothing here.</p>}
-      {all.length > LISTED && (
-        <button className="link small" onClick={() => setAll(!isAll)}>
-          {isAll ? `Only the first ${LISTED}` : `Show all ${all.length}`}
-        </button>
-      )}
-      {children}
-    </section>
-  );
-}
-
-const Name = ({ thing: { item, brand, row }, onGo }: { thing: Pick<AssetRow, 'item' | 'brand' | 'row'>; onGo: (row: number) => void }) => (
-  <button className="name" title={`Go to row ${row}`} onClick={() => onGo(row)}>
-    {item} {brand !== item && <small className="muted">{brand}</small>}
-  </button>
-);
-
-const BY = { years: 'What it costs in each year', kinds: 'How much a year, by kind', rooms: 'How much a year, by room' };
-
-function Costs({ its }: { its: Replacing }) {
-  const [by, choose] = useState<keyof typeof BY>('years');
-  const bars = by === 'years' ? its.years.map((y) => ({ name: String(y.year), n: y.cost, about: y.names.join(', ') || 'Nothing' })) : its[by].map((s) => ({ name: s.name, n: s.aside, about: plural(s.count, 'thing') }));
-  const most = Math.max(...bars.map((b) => b.n), 1);
-  return (
-    <section className="card graph things">
-      <h2>What replacing costs</h2>
-      <p>
-        With <strong>{dollars(its.aside)} a year</strong> put aside, there is money for each thing once it wears out.
-      </p>
-      <label className="beside">
-        Show
-        <select value={by} onChange={(e) => choose(e.target.value as keyof typeof BY)}>
-          {(Object.keys(BY) as (keyof typeof BY)[]).map((k) => (
-            <option key={k} value={k}>
-              {BY[k]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <ul className="bars">
-        {bars.map((b) => (
-          <li key={b.name} title={b.about}>
-            <span>{b.name}</span>
-            <i>
-              <b style={{ width: `${(b.n / most) * 100}%` }} />
-            </i>
-            <span className="amount">{dollars(b.n)}</span>
-          </li>
-        ))}
-      </ul>
-      {by === 'years' && <p className="small muted">What is past its life counts in {its.years[0]?.year}. Prices rise {percent(its.rise)} a year.</p>}
-    </section>
-  );
-}
-
-function ToBuy({ planned, onGo, onBought }: { planned: AssetRow[]; onGo: (row: number) => void; onBought: (thing: AssetRow) => void }) {
-  const costs = planned.map(costNow);
-  const [total, unknown] = [costs.reduce((n, c) => n + (Number.isFinite(c) ? c : 0), 0), costs.filter((c) => !Number.isFinite(c)).length];
-  return (
-    <section className="card graph things">
-      <h2>To buy</h2>
-      <p>
-        {plural(planned.length, 'thing')}, for about <strong>{dollars(total)}</strong>
-        {unknown > 0 && ` without the ${unknown} that ${unknown === 1 ? 'has' : 'have'} no price`}.
-      </p>
-      <ul className="to-buy">
-        {planned.map((p, i) => (
-          <li key={p.row}>
-            <Name thing={p} onGo={onGo} />
-            <span className="amount">{Number.isFinite(costs[i]) ? dollars(costs[i]) : '–'}</span>
-            <button className="small" onClick={() => onBought(p)}>
-              Bought it
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -244,6 +96,8 @@ export function PurchaseDialog({ things, tab, from, today, onAdd, onClose }: For
   const [wrong, setWrong] = useState('');
   const set = (part: Partial<typeof typed>) => (setTyped({ ...typed, ...part }), setWrong(''));
   const usual = String(usualLife(things, typed.item, typed.room));
+  const spans = useMemo(() => lifespans(things, new Date(`${today}T00:00:00Z`)), [things, today]);
+  const span = spans.find((s) => s.name.trim().toLowerCase() === typed.item.trim().toLowerCase());
   /** What is in this column already, the most used first. */
   const had = (texts: string[]) => {
     const count = new Map<string, number>();
@@ -300,6 +154,7 @@ export function PurchaseDialog({ things, tab, from, today, onAdd, onClose }: For
           {box('paid', 'Paid', typed.paid, (paid) => set({ paid }), { hint: 'Such as 249.90' })}
           {at.life && box('life', 'Lasts, in years', typed.life, (life) => set({ life }), { hint: typed.item.trim() ? `${usual}, as usual` : 'As long as usual' })}
         </div>
+        {span && <p className="small">{lastedWords(span, 'that you had')}</p>}
         <p className="small muted">
           {from ? `It moves from what you mean to buy to the end of the list in ${tab.name}` : `It goes at the end of the list in ${tab.name}`}, with the formulas that the others have.
         </p>
@@ -313,6 +168,73 @@ export function PurchaseDialog({ things, tab, from, today, onAdd, onClose }: For
             Cancel
           </button>
           <button className="primary">{from ? 'Move it to the list' : 'Add it'}</button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+
+// ---- something is gone ----
+
+interface GoneProps {
+  things: Things;
+  thing: AssetRow;
+  today: string;
+  onGone: (day: string, why: string) => void;
+  onClose: () => void;
+}
+
+export function GoneDialog({ things, thing, today, onGone, onClose }: GoneProps) {
+  const { ended, status } = things.columns;
+  const [day, setDay] = useState(today.split('-').reverse().map(Number).join('/'));
+  const [why, setWhy] = useState('');
+  const [wrong, setWrong] = useState('');
+  const ways = useMemo(() => waysToGo(things), [things]);
+  const done = () => {
+    const on = fromDmy(day.trim());
+    if (ended && !on) return setWrong('The date has to be a day, a month and a year, such as 24/12/2026.');
+    if (ended && Date.parse(on!) < thing.bought) return setWrong('That is before the day that you bought it.');
+    onGone(ended ? day.trim() : '', why);
+  };
+  return (
+    <Dialog title={`${thing.item} is gone`} onClose={onClose}>
+      <form
+        className="plan-form purchase"
+        onSubmit={(e) => {
+          e.preventDefault();
+          done();
+        }}
+      >
+        <div>
+          {ended && (
+            <label>
+              Since
+              <input value={day} placeholder="Day/month/year" onChange={(e) => (setDay(e.target.value), setWrong(''))} />
+            </label>
+          )}
+          {status && (
+            <label>
+              What happened
+              <input value={why} list="ways-to-go" placeholder="Such as Broken, Sold or Given away" onChange={(e) => setWhy(e.target.value)} />
+              <datalist id="ways-to-go">
+                {ways.map((w) => (
+                  <option key={w} value={w} />
+                ))}
+              </datalist>
+            </label>
+          )}
+        </div>
+        <p className="small muted">It stays in the list, which says how long such things last. It no longer counts for what you have and what to replace.</p>
+        {wrong && (
+          <p role="alert" className="bad">
+            {wrong}
+          </p>
+        )}
+        <footer>
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="primary">It’s gone</button>
         </footer>
       </form>
     </Dialog>
