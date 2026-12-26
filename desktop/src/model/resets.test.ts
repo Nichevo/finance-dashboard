@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 describe('resetting the plan', () => {
   it('keeps the plan as it is on that day', () => {
-    expect(planTabIn(book, part)).toBe('Stop early');
+    expect(planTabIn(part)).toBe('Stop early');
     expect([first.tab, first.on, first.from.year, first.from.month]).toEqual(['Stop early', '2026-12-01', 2026, 11]);
     expect(first.from.worth).toBeCloseTo(onTrackIn(book, part, NOW)!.actual, 6);
     expect(first.path[0][0]).toBe(45);

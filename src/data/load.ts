@@ -10,7 +10,7 @@
  * columns found last time, and checks that the AppConfig tab and the header
  * rows are still the same. Only if they changed does it read again step by step.
  */
-import type { AppConfig } from '../config/appConfig';
+import type { AppConfig, FieldDef } from '../config/appConfig';
 import { CONFIG_RANGE, headerRow, parseConfig } from '../config/appConfig';
 import { parseSpreadsheetId } from '../google/sheets';
 import { indexToCol, quoteTab } from './a1';
@@ -51,7 +51,8 @@ export interface LoadStats {
 /** Opens another workbook (for datasets kept outside the main sheet). */
 export type OpenWorkbook = (spreadsheetId: string) => SheetSource;
 
-const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+/** Headers are the same when they only differ in spaces, new lines and capitals. */
+export const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Finds the nth (1-based) column whose header matches; -1 if there is none. */
 export function findHeader(headers: string[], header: string, occurrence = 1): number {
@@ -80,25 +81,22 @@ type Parts = Omit<SheetData, 'loadedAt' | 'signature' | 'stats' | 'configGrid'> 
 const headerRange = (config: AppConfig, tab: string) => `${quoteTab(tab)}!${headerRow(config, tab)}:${headerRow(config, tab)}`;
 const fieldTabs = (config: AppConfig) => [...new Set(Object.values(config.fields).map((f) => f.tab))];
 
+/** Why a field has no column in the header row of its tab. */
+export function whyMissing(config: AppConfig, f: FieldDef, headers: string[] | null | undefined): string {
+  if (!headers) return `tab "${f.tab}" not found or its header row ${headerRow(config, f.tab)} is empty`;
+  const count = headers.filter((h) => norm(h ?? '') === norm(f.header)).length;
+  return count ? `"${f.header}" appears ${count} time(s) in ${f.tab}, not ${f.occurrence}` : `no column headed "${f.header}" in ${f.tab}`;
+}
+
 /** Finds each field's column in the header rows. */
 function locate(config: AppConfig, headersByTab: Record<string, string[] | null>) {
   const missing: SheetData['missing'] = [];
   const located: { key: string; tab: string; col: string }[] = [];
   for (const f of Object.values(config.fields)) {
     const headers = headersByTab[f.tab];
-    if (!headers) {
-      missing.push({ key: f.key, reason: `tab "${f.tab}" not found or its header row ${headerRow(config, f.tab)} is empty` });
-      continue;
-    }
-    const idx = findHeader(headers, f.header, f.occurrence);
+    const idx = headers ? findHeader(headers, f.header, f.occurrence) : -1;
     if (idx < 0) {
-      const count = headers.filter((h) => norm(h) === norm(f.header)).length;
-      missing.push({
-        key: f.key,
-        reason: count
-          ? `"${f.header}" appears ${count} time(s) in ${f.tab}, not ${f.occurrence}`
-          : `no column headed "${f.header}" in ${f.tab}`,
-      });
+      missing.push({ key: f.key, reason: whyMissing(config, f, headers) });
       continue;
     }
     located.push({ key: f.key, tab: f.tab, col: indexToCol(idx) });

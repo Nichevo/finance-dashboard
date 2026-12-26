@@ -245,6 +245,22 @@ what the columns are called comes from `asset_columns`, and how long things of a
   as long as the totals and the app's range go past it. Before those run out it puts another row in, so that nothing is left out.
 - Rows further down with the same headings above them are what you mean to buy. **Bought it** moves one to the list, with what it cost in the end.
 
+### The app's settings
+
+The tab `AppConfig` tells the app what to show and where that is (`docs/appconfig.md` has all of it). A change to it counts in this tool
+straight away, such as for which plan is on the FIRE screen, and in the app from its next copy on. Google doesn't have to have it first.
+
+- Beside the tab is what the app finds, and what is wrong: a heading that no column has, a tab that isn't there, a key that no row has, a
+  row that is there twice. When something looks like what is meant, one click puts it in. Such rows are red in the table, and grey where it
+  may well be meant like that.
+- For the row that is selected it says what it is for and what it finds, such as which column, and the figure in the last month that is over.
+  **Tab** and **Column** are lists to choose from, and below them is what goes in each cell of that kind of row.
+- A category or a holding that was made in this tool is listed there with **Add it to the app**. That puts its rows in, like those of what stands
+  beside it.
+- When a column gets another name here, its rows follow, and the app finds it by the old name in Google and by the new one here.
+- Changes have an orange corner and go to Google like those in any other tab. A fresh copy leaves them alone.
+- What the panel says about the settings is read from `docs/appconfig.md`, so a new setting only has to be written down there.
+
 ## Another workbook
 
 The app can read more than one Google workbook: `AppConfig` has the links of the others, such as the one with your investments.
@@ -293,8 +309,8 @@ The finance app in this repository can show the figures of this tool instead of 
 folders → The copy for your app**, the tool puts a locked file in the folder that the app has in Dropbox. Each device opens
 it with the key that the tool shows there. Dropbox only ever has the locked file.
 
-- What the app shows is in the sheet's `AppConfig` tab (see `docs/appconfig.md`), so the tool goes by that too. It reads it
-  whenever a copy of the sheet is loaded. The other workbooks that the app reads are recognised by their tabs.
+- What the app shows is in the tab `AppConfig`, so the tool goes by that too, with everything that was changed in it here. See *The
+  app's settings* above. The other workbooks that the app reads are recognised by their tabs.
 - Bank rows, the planning table with its years and budgets, breakdowns, holdings and the other tabs of the sheet come from the
   tool, and so do the tabs of another workbook that the tool has a copy of.
 - The file is `FINLOCK1`, 4 bytes that tell which key, 12 random bytes, and the rest: JSON, gzipped, under AES-256-GCM.
@@ -331,13 +347,16 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
   - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`)
   - plans that were kept, what was typed in differently since then, and tabs that are put away (`resets.ts`)
+  - the app's settings: reading them as they are here (`appSettings.ts`), which columns they mean when names differ from Google's
+    (`appColumns.ts`), what is wrong with them (`settingsCheck.ts`, `near.ts`), what they are for (`settingsHelp.ts`), and rows for something
+    new (`settingsAdd.ts`)
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
     `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx`, `LookMenu.tsx` and
   `TabMenu.tsx` are its menus.
-  `Things.tsx` has what goes with the list of what you bought. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  `Things.tsx` has what goes with the list of what you bought, and `AppSettings.tsx` what goes with the app's settings. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.

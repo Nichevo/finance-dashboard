@@ -175,7 +175,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   small_band: '5',
 };
 
-const COLS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
+/** The columns of the tab, by their headings in small letters. */
+export const CONFIG_COLUMNS = ['type', 'key', 'label', 'tab', 'header', 'occurrence', 'parent', 'group', 'formula', 'value', 'notes'] as const;
 
 export function emptyConfig(): AppConfig {
   return { settings: { ...DEFAULT_SETTINGS }, fields: {}, categories: [], sources: [], buckets: [], balances: [], bankTables: [], bankCategories: [], merchants: [], tasks: [], datasets: [], benchmarks: [], gapSteps: [], targets: [], csp: [], problems: [] };
@@ -188,8 +189,8 @@ export function parseConfig(grid: Grid): AppConfig {
     return cfg;
   }
   const header = grid[0].map((h) => h.trim().toLowerCase());
-  const at = Object.fromEntries(COLS.map((c) => [c, header.indexOf(c)]));
-  const cell = (row: string[], c: (typeof COLS)[number]) => (at[c] >= 0 ? (row[at[c]] ?? '').trim() : '');
+  const at = Object.fromEntries(CONFIG_COLUMNS.map((c) => [c, header.indexOf(c)]));
+  const cell = (row: string[], c: (typeof CONFIG_COLUMNS)[number]) => (at[c] >= 0 ? (row[at[c]] ?? '').trim() : '');
 
   grid.slice(1).forEach((row, i) => {
     const type = cell(row, 'type').toLowerCase();

@@ -31,7 +31,7 @@ import { askedIn } from '../model/googlePrices';
 import { growIn } from '../model/priceTables';
 import { followShares } from '../model/linkedShares';
 import { changeInside, inside, takeWorkbook, titlesOf, type WorkbookCheck } from '../model/workbooks';
-import { AppCopy, noAppCopy, type AppCopyState } from './appCopy';
+import { AppCopy, noAppCopy, withSettings, type AppCopyState, type AppState } from './appCopy';
 
 export type SaveState =
   | { is: 'saved'; at: number | null }
@@ -89,7 +89,7 @@ export interface State {
   /** The spare backups: what is there, or why the last one wasn't made. */
   spare: { busy: boolean; kept: Kept | null; why: string | null };
   /** The locked copy for the app. */
-  app: AppCopyState;
+  app: AppState;
   check: SheetCheck | null;
   /** The same for the other workbooks, by their key. */
   checks: Record<string, WorkbookCheck>;
@@ -134,7 +134,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    spare: { busy: false, kept: null, why: null }, app: noAppCopy(), check: null, checks: {}, prices: null, noPrices: null, toast: null,
+    spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -166,8 +166,10 @@ export class Session {
     return () => this.listeners.delete(f);
   };
 
-  private set(part: Partial<State>) {
-    this.state = { ...this.state, ...part };
+  private set({ app, ...part }: Partial<Omit<State, 'app'>> & { app?: AppCopyState }) {
+    const next = { ...this.state, ...part };
+    // The settings of the app are in the book, and so is much of what they name.
+    this.state = app || part.book ? { ...next, app: withSettings(app ?? next.app, next.book, this.time()) } : next;
     for (const f of this.listeners) f();
   }
 
@@ -453,7 +455,7 @@ export class Session {
     const key = workbookOf(this.state.app.part, wb);
     if (key === undefined) return false;
     const { book, check } = takeWorkbook(this.state.book, key, wb, file);
-    await this.appCopy.look(wb, file);
+    await this.appCopy.look(wb, file, key);
     this.change(this.follow(book), `loading ${file.name}`);
     this.set({ checks: { ...this.state.checks, [key]: check } });
     await this.price();
@@ -627,8 +629,8 @@ export class Session {
   // ---- the copy for the app ----
 
   private async makeAppCopy() {
-    const { phase, settings, save, book, prices } = this.state;
-    if (phase === 'ready' && save.is === 'saved') await this.appCopy.make(settings?.app, book, this.stamp, prices);
+    const { phase, settings, save, book, prices, app } = this.state;
+    if (phase === 'ready' && save.is === 'saved') await this.appCopy.make(settings?.app, book, app.part, this.stamp, prices);
   }
 
   /** Asks for the app's folder. The key stays the same, so that the app can still open the next one. */

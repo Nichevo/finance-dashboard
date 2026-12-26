@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { appSheet } from '../sample/app';
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
+import { partNow } from './appSettings';
 import { emptyBook, type Book } from './book';
 import { planFor, planHeadersIn, readForApp, type AppPart } from './forApp';
 import { readGoogleCopy } from './googleCopy';
@@ -26,16 +27,13 @@ const type = (b: Book, cells: Record<string, string>) => enterCells(b, PLAN, Obj
   return { ...placeOf(cell), to, ...(look ? { look } : {}) };
 }));
 /** The app's settings with other values in them. */
-const withSettings = (p: AppPart, to: Record<string, string>): AppPart => ({
-  ...p,
-  sheet: {
-    ...p.sheet,
-    configGrid: [
-      ...p.sheet.configGrid.filter((line) => !(line[0] === 'setting' && line[1] in to)),
-      ...Object.entries(to).map(([key, value]) => ['setting', key, '', '', '', '', '', '', '', value]),
-    ],
-  },
-});
+const withSettings = (b: Book, to: Record<string, string>): Book => Object.entries(to).reduce((now, [key, v]) => {
+  const { cells } = now.tabs.find((t) => t.name === 'AppConfig')!;
+  const at = cells.findIndex((line) => line[0]?.v === 'setting' && line[1]?.v === key);
+  const row = (at < 0 ? cells.length : at) + 1;
+  return enterCells(now, 'AppConfig', [{ row, col: 1, to: { v: 'setting' } }, { row, col: 2, to: { v: key } }, { row, col: 10, to: { v } }]);
+}, b);
+const partOf = (b: Book) => partNow(b, part, sheetTime(NOW));
 const rowsOfPlan = Array.from({ length: 46 }, (_, i) => i + 11);
 
 beforeAll(async () => {
@@ -56,12 +54,12 @@ beforeAll(async () => {
   });
   // The app reads the new columns too.
   const row = full.tabs.find((t) => t.name === 'AppConfig')!.cells.findIndex((line) => line.some((c) => c?.v === 'A10:G56')) + 1;
-  full = enterCells(full, 'AppConfig', [{ row, col: 5, to: { v: 'A10:K56' } }]);
-  fullPart = withSettings(part, {
+  full = withSettings(enterCells(full, 'AppConfig', [{ row, col: 5, to: { v: 'A10:K56' } }]), {
     plan_columns: 'age=Age; year=Year; investments=At the start; added=Put in; expenses=Spent; income=Pay packet; pension=State money; inheritance=Legacy; model=Usual costs',
     plan_compare_spending: 'all_spending',
     pension_planning_age: '67',
   });
+  fullPart = partOf(full);
 });
 
 interface Plan {
@@ -190,7 +188,7 @@ describe('the plan with one thing changed at a time', () => {
   });
 
   it('takes the figures of the app’s settings', () => {
-    expect(risksOf(full, withSettings(fullPart, { pension_planning_age: '70' }), NOW)!.cases.map((c) => c.key)).not.toContain('pension');
+    expect(risksOf(full, partOf(withSettings(full, { pension_planning_age: '70' })), NOW)!.cases.map((c) => c.key)).not.toContain('pension');
     expect(risksOf(book, part, NOW)!.chance!.spread).toBe(0.15);
   });
 

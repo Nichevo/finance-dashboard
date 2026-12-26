@@ -22,6 +22,8 @@ import { colLetters, type Look } from '../model/xlsx';
 import { addThing, thingsIn, WHOLE, type NewThing } from '../model/things';
 import { differencesIn, spendingIn, spendingRows, withSpending } from '../model/tryOut';
 import { cellNames, isAtTop, setVariable, variablesIn, withNames, withoutNames, withOwnWays, type CellNames, type Variable } from '../model/variables';
+import { CONFIG_TAB } from '../../../src/config/appConfig';
+import { AppSettings, useAppSettings } from './AppSettings';
 import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
 import type { EntryBoxHandle } from './EntryBox';
@@ -85,9 +87,10 @@ interface Props {
 
 export function Tabs({ state, session, bar, first, toGoogle, toOwn }: Props) {
   const { book } = state;
-  const [view, setView] = useSaved('other-tabs', readView, (v) => (first ? { ...v, tab: first } : v));
   const { part } = state.app;
   const away = useMemo(() => awayIn(book, part), [book, part]);
+  // One that is put away is only there with the others that are.
+  const [view, setView] = useSaved('other-tabs', readView, (v) => (first ? { ...v, tab: first, away: v.away || away.has(first) } : v));
   const others = book.tabs.filter((t) => !bar.some((b) => b.tab === t.name));
   const listed = others.filter((t) => !away.has(t.name));
   /** Where in the list it was. When it is gone, or got another name, the one that is there now is the next to look at. */
@@ -228,7 +231,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
   const graphs = useGraphs();
   const headers = useMemo(() => planHeadersIn(part), [part]);
   const place = useMemo(() => planIn(tab, headers), [tab, headers]);
-  const isMain = useMemo(() => tab.name === planTabIn(book, part), [tab.name, book, part]);
+  const isMain = useMemo(() => tab.name === planTabIn(part), [tab.name, part]);
 
   // ---- trying things out ----
   const trying = useTrial(session, book, tab);
@@ -259,7 +262,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
   const above = useMemo(() => (place && given.length && !view.above ? aboveIn(shown, place.head, variables) : null), [place, given, view.above, shown, variables]);
 
   // ---- the list of what you bought ----
-  const isList = useMemo(() => tab.name === thingsTabIn(book, part), [tab.name, book, part]);
+  const isList = useMemo(() => tab.name === thingsTabIn(part), [tab.name, part]);
   const things = useMemo(() => (isList && part ? thingsIn(tab, calc, part, session.clock()) : null), [isList, tab, calc, part, session]);
   const marks = useMemo(() => things && { col: things.columns.age, by: ageMarks(things) }, [things]);
   const { narrow, setNarrow, only } = useNarrowed(things, tab, calc);
@@ -275,6 +278,8 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
     setNarrow(WHOLE);
     one.current?.go(row, its.columns.item);
   };
+  // ---- the settings of the app ----
+  const settings = useAppSettings(book, part, tab);
   // While something is tried out, the tab stays what it is.
   const menu = !trial && <TabMenu book={book} session={session} tab={tab} onOpen={onOpen} isAway={isAway} more={choices} />;
   return (
@@ -322,13 +327,13 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
         above={above}
         called={called}
         only={things && only && { head: things.head, rows: only }}
-        marks={marks}
-        graphs={(at) => graphs.isOn && (things ? <ThingsPanel things={things} tab={tab} calc={calc} clock={session.clock} onGo={goTo} onNarrow={setNarrow} onBought={(from) => setAdding({ from })} /> : place && (
+        marks={settings?.marks ?? marks}
+        graphs={(at) => (settings ? <AppSettings book={book} view={settings.view} troubles={settings.troubles} calc={calc} session={session} row={at.row} onGo={(row) => one.current?.go(row, settings.view.at.key || 1)} /> : graphs.isOn && (things ? <ThingsPanel things={things} tab={tab} calc={calc} clock={session.clock} onGo={goTo} onNarrow={setNarrow} onBought={(from) => setAdding({ from })} /> : place && (
           <>
             <AgeGraph book={tried} tab={shown} place={place} headers={headers} resets={isMain ? book.resets : []} calc={triedCalc} at={at} clock={session.clock} itself={tried === book ? undefined : { tab, calc }} />
             {isMain && part && <RiskCards book={tried} part={part} clock={session.clock} isTrying={tried !== book} more={more} />}
           </>
-        ))}
+        )))}
         about={
           <>
             {things && only && (
@@ -789,7 +794,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
           </>
         )}
       </Bar>
-      <Beside graphs={graphs({ row, col })}>
+      <Beside graphs={graphs({ row, col })} name={tab.name === CONFIG_TAB ? 'About the settings' : undefined}>
         <TabGrid
           ref={grid}
           label={tab.name}

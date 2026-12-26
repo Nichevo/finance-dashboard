@@ -49,7 +49,7 @@ export function TabChanges({ paste, session }: { paste: TabPaste; session: Sessi
         </div>
       ))}
       <PasteTable
-        blocks={paste.blocks.map(({ tab, from, to, text, cells: n }) => ({ tab, cell: from, text, cells: n, what: `${tab}, ${from === to ? from : `${from} to ${to}`}${tab === CONFIG_TAB && (paste.lines.length || paste.tabs.length) ? ', where the app looks for things' : ''}` }))}
+        blocks={paste.blocks.map(({ tab, from, to, text, cells: n }) => ({ tab, cell: from, text, cells: n, what: `${tab}, ${from === to ? from : `${from} to ${to}`}${tab === CONFIG_TAB ? ', the settings of your app' : ''}` }))}
         session={session}
       />
       {paste.empty.map((e) => (

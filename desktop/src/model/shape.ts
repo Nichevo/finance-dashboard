@@ -5,6 +5,7 @@
  * sheet's, and does the same to every fresh copy of the sheet, until the sheet has it too. Names are translated:
  * what was renamed here goes to Google, and comes from it, under the name that it has there.
  */
+import { followNames } from './appColumns';
 import type { Book, ByMonth, Detail, PlanColumn } from './book';
 import { addMonths } from './dates';
 import { looksAtKey, withOtherKey, worth, type Entry } from './entry';
@@ -360,13 +361,14 @@ export function shape(book: Book, changes: Change[]): Book {
     if (plan === b.plan && !isNew) continue;
     let next: Book = { ...b, plan };
     for (const c of b.plan) if (s.do === 'remove' && !plan.some((x) => x.key === c.key)) next = rekeyLists(next, c.key, null, b);
+    const its = s.do === 'rename' ? (b.plan.find((c) => c.key === s.key)?.name ?? b.rows.find((r) => r.category && catKey(r.category) === s.key)?.category ?? s.name) : '';
     if (s.do === 'rename') {
       const key = isCategory(b.plan, s.key) ? catKey(s.name) : s.key;
       if (isNew) next = renamed(next, s.key, key, s.name);
-      const its = b.plan.find((c) => c.key === s.key)?.name ?? b.rows.find((r) => r.category && catKey(r.category) === s.key)?.category ?? s.name;
       next.shape = afterRename(b.shape ?? NONE, s.key, key, s.name, its);
     } else next.shape = differences(b.shape ?? NONE, b.plan, plan);
-    b = { ...next, typed: ownTotals(b, next, s.do === 'rename' ? s.key : undefined) };
+    next = { ...next, typed: ownTotals(b, next, s.do === 'rename' ? s.key : undefined) };
+    b = s.do === 'rename' ? followNames(b, next, { from: its, to: s.name, inRows: isCategory(b.plan, s.key) }) : next;
   }
   return b === book ? book : withForecasts(b);
 }
