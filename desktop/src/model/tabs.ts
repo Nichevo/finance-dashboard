@@ -29,14 +29,18 @@ export interface Tab {
   /** By the number of the column, in pixels. Only those that aren't as wide as usual. */
   widths: Record<number, number>;
   hidden: { rows: number[]; cols: number[] };
-  /** How many rows and columns stay in view. */
+  /** How many rows and columns stay in view in Google. */
   frozen: { rows: number; cols: number };
   /** By cell, such as "B4", what Google has in those that were changed here and aren't in Google yet. */
   changed?: Record<string, Typed>;
   /** The rows and columns that were put in or taken out here and aren't like that in Google yet, in the order in which that was done. */
   steps?: LineStep[];
+  /** By cell, the number of the look that Google has in those that were given another one here. */
+  dressed?: Record<string, number>;
   /** Columns that were made wider or narrower here. That is for the tool only. */
   wide?: Record<number, number>;
+  /** How many rows and columns stay in view here, when that isn't as in Google. For the tool only too. */
+  stays?: { rows: number; cols: number };
   /** It is hidden in Google. */
   isHidden?: true;
   /** What Google still calls it, when it got another name here. */
@@ -50,6 +54,9 @@ export const USUAL_WIDTH = 100;
 
 /** How wide a column of a tab is here. */
 export const widthOf = ({ wide, widths }: Pick<Tab, 'wide' | 'widths'>, col: number): number => wide?.[col] ?? widths[col] ?? USUAL_WIDTH;
+
+/** How many rows and columns of a tab stay in view here. */
+export const inView = ({ stays, frozen }: Pick<Tab, 'stays' | 'frozen'>) => stays ?? frozen;
 
 /** Google writes what no other program can work out as text, with what it came to behind it. */
 const GOOGLES_OWN = /^IFERROR\(__xludf\.DUMMYFUNCTION\("((?:[^"]|"")*)"\),[\s\S]*\)$/;
@@ -119,6 +126,12 @@ export function readBehind(name: string, grid: Grid, isOwn: (row: number, col: n
 export const sizeOf = (cells: Tab['cells']) => ({ rows: cells.length, cols: cells.reduce((n, row) => Math.max(n, row?.length ?? 0), 0) });
 
 export const cellIn = (tab: Tab | undefined, row: number, col: number): TabCell | undefined => tab?.cells[row - 1]?.[col - 1];
+
+/** What there is to say about how a cell looks. */
+export const LOOK_PARTS = ['bold', 'italic', 'fill', 'ink', 'side', 'format'] as const satisfies (keyof Look)[];
+export const sameLook = (a: Look, b: Look) => LOOK_PARTS.every((p) => a[p] === b[p]);
+/** What a cell looks like here. */
+export const lookIn = (tab: Tab, row: number, col: number): Look => tab.looks[cellIn(tab, row, col)?.s ?? 0] ?? {};
 
 /** What a cell shows: its value, or why it has none. */
 export const valueOf = (v: One): CellValue | undefined => (v instanceof Fault ? v.name : (v ?? undefined));

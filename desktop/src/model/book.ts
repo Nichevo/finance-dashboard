@@ -12,6 +12,7 @@ import type { Shape } from './shape';
 import type { Share } from './shares';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
 import { readTabs, writeTabs } from './tabFile';
+import { withOwnLooks } from './tabLooks';
 import type { PlanReset } from './resets';
 import type { Tab } from './tabs';
 import { catKey, cents, squash } from './text';
@@ -142,9 +143,9 @@ export type ByMonth<T = number> = Record<string, Record<string, T>>;
 /**
  * Version 2 has columns that say more about others, and formulas that look at other columns. Version 3 has the other tabs
  * of the workbook, and version 4 the columns and tabs that were put in and taken out here. Version 5 has the
- * lines that the tool put in a table with prices.
+ * lines that the tool put in a table with prices, and version 6 the looks that cells were given here.
  */
-const VERSION = 5;
+const VERSION = 6;
 
 export interface Book {
   version: typeof VERSION;
@@ -353,7 +354,7 @@ export function writeBook(book: Book): string {
   const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, workbooks, behind, resets, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have rows and columns that Google doesn’t have yet or still has (steps), widths of your own (wide), whether they were made here (made) or have another name in Google (was), and then what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. Tabs that were removed here and Google still has are in a list (gone). What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). So are the tabs of the other workbooks that the app reads (workbooks), each with the setting of the app that has its link. Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it.',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have rows and columns that Google doesn’t have yet or still has (steps), widths of your own (wide), how many rows and columns stay in view here (stays), by cell the number of the look that Google has where it got another one here (dressed), whether they were made here (made) or have another name in Google (was), and then what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. Tabs that were removed here and Google still has are in a list (gone). What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). So are the tabs of the other workbooks that the app reads (workbooks), each with the setting of the app that has its link. Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it.',
     columns: COLUMNS,
   };
   const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
@@ -388,7 +389,8 @@ export function readBook(text: string): Book {
     return t;
   });
   const { about: _a, columns: _c, tabs, behind, workbooks, ...rest } = j;
-  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows, tabs: readTabs(tabs), behind: readTabs(behind), workbooks: ((workbooks ?? []) as OtherWorkbook[]).map((w) => ({ ...w, gone: w.gone ?? [], tabs: readTabs(w.tabs) })) };
+  const tabsOf = (some: unknown) => (j.version as number < 6 ? readTabs(some).map(withOwnLooks) : readTabs(some));
+  const book: Book = { ...emptyBook(), ...(rest as unknown as Omit<Book, 'rows'>), version: VERSION, rows, tabs: tabsOf(tabs), behind: readTabs(behind), workbooks: ((workbooks ?? []) as OtherWorkbook[]).map((w) => ({ ...w, gone: w.gone ?? [], tabs: tabsOf(w.tabs) })) };
   // The first version only had columns of bank rows, by name.
   return { ...book, plan: withOverallTotals(book.plan.map((c) => ({ ...c, key: c.key ?? catKey(c.name) }))) };
 }

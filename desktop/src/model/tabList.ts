@@ -4,10 +4,12 @@
  */
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import type { Book } from './book';
+import { linesIn } from './lineMatch';
 import { keepTabs, enterTab, isBlankThere, type TabClash, type TabEntry } from './tabEdit';
 import { cellName } from './sheetFormula';
+import { keepLooks } from './tabLooks';
 import { redoSteps } from './tabRows';
-import { cellIn, looksIn, sameTyped, sizeOf, type Tab, type TabCell, type Typed } from './tabs';
+import { cellIn, looksIn, sameTyped, sizeOf, type Tab, type Typed } from './tabs';
 import { squash } from './text';
 
 type Lists = Pick<Book, 'tabs' | 'behind'>;
@@ -200,15 +202,12 @@ function differencesFrom(theirs: Tab, mine: Tab): Record<string, Typed> {
   return out;
 }
 
-/** What is in a cell, to tell whether it still is the same one: its words, or else only whether it has a number or a formula. */
-const kindOf = (c: TabCell | undefined) => (c?.f !== undefined ? '=' : typeof c?.v === 'string' ? `"${c.v}` : typeof c?.v);
-
-/** A tab that was made here, with the looks that its cells have here. What is pasted in Google comes without them. */
-function withLooks(theirs: Tab, mine: Tab): Tab {
-  return enterTab(theirs, mine.cells.flatMap((line, r) => Array.from(line, (c, i): TabEntry[] => {
-    const had = cellIn(theirs, r + 1, i + 1);
-    return c?.s && !had?.s && kindOf(c) === kindOf(had) ? [{ row: r + 1, col: i + 1, to: had?.f !== undefined ? { f: had.f } : had?.v !== undefined ? { v: had.v } : null, look: mine.looks[c.s] }] : [];
-  }).flat()));
+/** A tab of a fresh copy with what is only for the tool: how it looks here, how wide its columns are, and what stays in view. */
+function withOwn(theirs: Tab, mine: Tab): Tab {
+  if (!mine.dressed && !mine.wide && !mine.stays) return theirs;
+  const to = linesIn(theirs, mine);
+  const wide = Object.entries(mine.wide ?? {}).flatMap(([c, width]) => (to.col(Number(c)) === null ? [] : [[to.col(Number(c)), width]]));
+  return { ...keepLooks(theirs, mine, to), ...(wide.length ? { wide: Object.fromEntries(wide) } : {}), ...(mine.stays ? { stays: mine.stays } : {}) };
 }
 
 /** The order that the tabs had here, with those that Google doesn't have behind the ones that they were behind. */
@@ -241,8 +240,7 @@ export function bringOver(fresh: Lists, { tabs: mine, gone }: Pick<Book, 'tabs' 
   const kept = tabs.filter((t) => has.has(t.name)).map((t): Tab => {
     const had = those.find((x) => x.name === t.name);
     return !had ? t : {
-      ...(had.made ? withLooks(t, had) : t),
-      ...(had.wide ? { wide: had.wide } : {}),
+      ...withOwn(t, had),
       ...(isLeft(had) ? { was: had.was } : {}),
       ...(had.made ? { made: { isThere: true } } : {}),
     };

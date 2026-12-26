@@ -14,6 +14,7 @@ import { settingsIn, type AppPart } from './forApp';
 import { partsFor, type Calc } from './sheetCalc';
 import { Fault, partsOf } from './sheetFormula';
 import { enterCells, readTyped, type TabEntry } from './tabEdit';
+import { formatToRead } from './tabLooks';
 import { insertRows, removeRows } from './tabRows';
 import { cellIn, sizeOf, unknownIn, type Tab } from './tabs';
 import { shiftFormula } from './xlsx';
@@ -41,7 +42,7 @@ export interface Things {
 const textIn = (tab: Tab, calc: Calc): string[][] => tab.cells.map((line, r) => Array.from(line, (cell, c) => {
   if (!cell) return '';
   const v = cell.f === undefined ? cell.v : calc.value(tab.name, r + 1, c + 1);
-  return v === null || v instanceof Fault ? '' : asShown(v, tab.looks[cell.s ?? 0]?.format);
+  return v === null || v instanceof Fault ? '' : asShown(v, formatToRead(tab, r + 1, c + 1));
 }));
 
 const fromOne = <T extends { row: number }>(x: T): T => ({ ...x, row: x.row + 1 });

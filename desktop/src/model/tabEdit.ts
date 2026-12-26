@@ -7,13 +7,14 @@ import { PRICE } from './sheetCalc';
 import { NotAFormula, partsOf, readFormula, cellName } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { numberIn } from './sheetValues';
-import { cellIn, sameTyped, type Tab, type TabCell, type Typed } from './tabs';
+import { cellIn, sameLook, sameTyped, type Tab, type TabCell, type Typed } from './tabs';
 import { colNumber, type Look } from './xlsx';
 
 export interface TabEntry {
   row: number;
   col: number;
-  to: Typed;
+  /** Undefined leaves what is in the cell as it is. */
+  to?: Typed;
   /** Undefined leaves what the cell looks like as it is. */
   look?: Look;
 }
@@ -96,12 +97,13 @@ export function enterTab(tab: Tab, entries: TabEntry[]): Tab {
   const cells = [...tab.cells];
   const looks = [...tab.looks];
   const changed: NonNullable<Tab['changed']> = { ...tab.changed };
+  const dressed: NonNullable<Tab['dressed']> = { ...tab.dressed };
   const fresh = new Set<number>();
   let isNew = false;
   for (const { row, col, to, look } of entries) {
     const was = cellIn(tab, row, col);
-    const s = look === undefined ? was?.s : numberOf(looks, look);
-    const isSame = sameTyped(was, to);
+    const s = look === undefined ? was?.s : numberOf(looks, look) || undefined;
+    const isSame = to === undefined || sameTyped(was, to);
     if (isSame && s === was?.s) continue;
     isNew = true;
     while (cells.length < row) cells.push([]);
@@ -109,18 +111,24 @@ export function enterTab(tab: Tab, entries: TabEntry[]): Tab {
       cells[row - 1] = [...cells[row - 1]];
       fresh.add(row);
     }
-    const next: TabCell = { ...(to?.f !== undefined ? { f: to.f } : {}), ...(to?.v !== undefined ? { v: to.v } : {}), ...(s ? { s } : {}) };
+    const { s: _s, ...had } = was ?? {};
+    const next: TabCell = { ...(isSame ? had : { ...(to?.f !== undefined ? { f: to.f } : {}), ...(to?.v !== undefined ? { v: to.v } : {}) }), ...(s ? { s } : {}) };
     if (Object.keys(next).length) cells[row - 1][col - 1] = next;
     else delete cells[row - 1][col - 1];
-    if (isSame) continue;
     const at = cellName(row, col);
+    if (s !== was?.s) {
+      dressed[at] ??= was?.s ?? 0;
+      // It looks as in Google again.
+      if (sameLook(looks[dressed[at]], looks[s ?? 0])) delete dressed[at];
+    }
+    if (isSame) continue;
     if (!(at in changed)) changed[at] = was && (was.f !== undefined || was.v !== undefined) ? { ...(was.f !== undefined ? { f: was.f } : {}), ...(was.v !== undefined ? { v: was.v } : {}) } : null;
     // Back to what Google has, so there is nothing to take there.
     else if (sameTyped(changed[at], to)) delete changed[at];
   }
   if (!isNew) return tab;
-  const { changed: _, ...rest } = tab;
-  return { ...rest, cells, looks: looks.length === tab.looks.length ? tab.looks : looks, ...(Object.keys(changed).length ? { changed } : {}) };
+  const { changed: _c, dressed: _d, ...rest } = tab;
+  return { ...rest, cells, looks: looks.length === tab.looks.length ? tab.looks : looks, ...(Object.keys(changed).length ? { changed } : {}), ...(Object.keys(dressed).length ? { dressed } : {}) };
 }
 
 /** The tab as Google still has it. */
@@ -128,8 +136,7 @@ export const asBefore = (tab: Tab): Tab => (tab.changed ? enterTab(tab, Object.e
 
 /** The number of a look in the list, where it is put when it isn't there yet. */
 export function numberOf(looks: Look[], look: Look): number {
-  const text = JSON.stringify(look);
-  const at = looks.findIndex((l) => JSON.stringify(l) === text);
+  const at = looks.findIndex((l) => sameLook(l, look));
   return at < 0 ? looks.push(look) - 1 : at;
 }
 
@@ -172,7 +179,7 @@ export function keepTabs(fresh: Tab[], mine: Tab[]): { tabs: Tab[]; clashes: Tab
       const [to, google] = [typedIn(had, cell), typedIn(theirs, cell)];
       if (sameTyped(to, google)) continue;
       const { row, col } = placeOf(cell);
-      if (sameTyped(was, google)) entries.push({ row, col, to, look: had.looks[cellIn(had, row, col)?.s ?? 0] });
+      if (sameTyped(was, google)) entries.push({ row, col, to });
       else clashes.push({ tab: theirs.name, cell, mine: to, google });
     }
     return enterTab(theirs, entries);

@@ -1,8 +1,10 @@
 /** The other tabs on the Google screen: what was changed in them here, and what a fresh copy turned up. */
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { asShown } from '../model/asShown';
+import { colourName } from '../model/colours';
 import type { TabComparison } from '../model/tabCalc';
-import { spans, type TabClash, type TabPaste, type TabToDo } from '../model/tabEdit';
+import { kindOf, spans, type TabClash, type TabPaste, type TabToDo } from '../model/tabEdit';
+import type { Dress, OwnLooks } from '../model/tabLooks';
 import type { LineStep } from '../model/rowSteps';
 import type { One } from '../model/sheetFormula';
 import { valueOf, type Typed } from '../model/tabs';
@@ -109,6 +111,48 @@ function Step({ step: { at, n, cols, isOut, had } }: { step: LineStep }) {
       )}{' '}
       and choose <strong>{isOut ? (n > 1 ? `Delete ${some} ${first} - ${last}` : `Delete ${one}`) : `Insert ${plural(n, one)} ${side}`}</strong>.
     </>
+  );
+}
+
+const SIDES = { left: 'to the left', center: 'in the middle', right: 'to the right' };
+/** The same number in every format, or a day in those for days. */
+const example = (format: string) => asShown(kindOf(format) === 'date' ? 46357 : kindOf(format) === 'percent' ? 0.125 : 1234.5, format);
+/** "bold, light yellow 3 behind it" */
+const lookWords = ({ bold, italic, fill, ink, side, format }: Dress) => list([
+  bold === undefined ? '' : bold ? 'bold' : 'not bold',
+  italic === undefined ? '' : italic ? 'italic' : 'not italic',
+  fill === undefined ? '' : fill ? `${colourName(fill)} behind it` : 'no colour behind it',
+  ink === undefined ? '' : `${ink ? colourName(ink) : 'black'} text`,
+  side === undefined ? '' : side ? SIDES[side] : 'on its usual side',
+  format === undefined ? '' : format ? `written like ${example(format)}` : 'numbers as they come',
+].filter(Boolean));
+
+/** The most places of a tab that are named for one look. */
+const MOST = 12;
+
+/** What looks another way here than in Google. Nobody has to do anything about it. */
+export function LooksHere({ all }: { all: OwnLooks[] }) {
+  return (
+    <details className="card looks-here">
+      <summary>
+        <strong>Bold, colours and headings that stay in view are only for the tool</strong> <span className="muted">You changed some in {all.length > 3 ? `${all.length} tabs` : list(all.map((t) => t.tab))}.</span>
+      </summary>
+      <p>They stay when you load a fresh copy, so there is nothing to do in Google. When you want your sheet to look the same, this is what is different here. A cell that gets another look in Google has that one here too, after the next copy.</p>
+      {all.map(({ tab, cells, stays }) => (
+        <div key={tab}>
+          <strong>{tab}</strong>
+          <ul className="changes">
+            {cells.map(({ spans: where, is }) => (
+              <li key={where[0]}>
+                {list(where.length > MOST ? [...where.slice(0, MOST), `${where.length - MOST} more`] : where)}: {lookWords(is)}
+              </li>
+            ))}
+            {stays?.rows !== undefined && <li>{stays.rows ? <>{stays.rows === 1 ? 'Row 1 stays' : `Rows 1 to ${stays.rows} stay`} in view. In Google, that is View, Freeze, Up to row {stays.rows}.</> : 'No rows stay in view. In Google, that is View, Freeze, No rows.'}</li>}
+            {stays?.cols !== undefined && <li>{stays.cols ? <>{stays.cols === 1 ? 'Column A stays' : `Columns A to ${colLetters(stays.cols)} stay`} in view. In Google, that is View, Freeze, Up to column {colLetters(stays.cols)}.</> : 'No columns stay in view. In Google, that is View, Freeze, No columns.'}</li>}
+          </ul>
+        </div>
+      ))}
+    </details>
   );
 }
 

@@ -9,15 +9,16 @@ import { planByAge, planIn } from '../model/graphs';
 import { awayIn, cellId, putAway, putInBar, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
 import { calcOf } from '../model/tabCalc';
-import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, type TabArea, type TabClip } from '../model/tabClip';
+import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, pasteLooks, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, isBlankThere, kindOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
 import { newLines, type LineStep } from '../model/rowSteps';
 import { OVER, PRICE, type Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
 import { headingOf, insertColumns, insertRows, removeColumns, removeRows, setWidths, wordsIn } from '../model/tabRows';
 import { usedBy } from '../model/tabList';
-import { cellIn, sameTyped, sizeOf, unknownIn, valueOf, widthOf, type Tab, type Typed } from '../model/tabs';
-import { colLetters } from '../model/xlsx';
+import { coloursIn, dressCells, keepInView, withDigits, type Dress } from '../model/tabLooks';
+import { cellIn, inView, lookIn, sameTyped, sizeOf, unknownIn, valueOf, widthOf, type Tab, type Typed } from '../model/tabs';
+import { colLetters, type Look } from '../model/xlsx';
 import { addThing, thingsIn, WHOLE, type NewThing } from '../model/things';
 import { differencesIn, spendingIn, spendingRows, withSpending } from '../model/tryOut';
 import { cellNames, isAtTop, setVariable, variablesIn, withNames, withoutNames, withOwnWays, type CellNames, type Variable } from '../model/variables';
@@ -30,10 +31,12 @@ import { blockOf, type Cell, type Selection } from './Grid';
 import { RiskCards } from './PlanRisks';
 import { ResetDialog } from './ResetDialog';
 import { LineMenu, type LineMenuHandle, type Lines, type Picked } from './LineMenu';
+import { LookMenu, PLAIN } from './LookMenu';
 import type { Choice } from './Menu';
 import type { Keeper, Session, State } from './session';
 import { NewTab, TabMenu } from './TabMenu';
 import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
+import type { LookKey } from './tableKeys';
 import { SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
 import { PurchaseDialog, ThingsPanel, ThingsTools, useNarrowed } from './Things';
@@ -47,6 +50,7 @@ const [MORE_ROWS, MORE_COLS, LEAST_ROWS, LEAST_COLS] = [20, 3, 40, 16];
 const [FIT_LEAST, FIT_MOST] = [30, 600];
 /** A text up to this width counts for that, also when the cell beside it is empty. Longer ones are notes that go on over the cells there. */
 const HEADING = 160;
+const NOT_NOW = 'Go back to your plan first. What cells look like can’t change while you try things out.';
 /** How small the letters of a number can get to fit in its column. */
 const SMALLEST = 0.64;
 const FAULTS: Record<string, string> = {
@@ -462,7 +466,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     take: (name) => !!bar.current?.take(name) || !!grid.current?.take(name),
   }));
 
-  const lookOf = (row: number, col: number) => tab.looks[cellIn(tab, row, col)?.s ?? 0];
+  const lookOf = (row: number, col: number) => lookIn(tab, row, col);
   const valueAt = useCallback((row: number, col: number) => (cellIn(tab, row, col)?.f === undefined ? (cellIn(tab, row, col)?.v ?? null) : calc.value(tab.name, row, col)), [tab, calc]);
   const cell = useMemo(() => {
     const done = new Map<number, TabCellView>();
@@ -667,6 +671,48 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     session.plan((b) => setWidths(b, tab.name, widths), `the width of ${cols.length === 1 ? `column ${colLetters(cols[0])}` : plural(cols.length, 'column')} in ${tab.name}`);
   };
 
+  /** Keeps the first rows or columns in view, up to this one. */
+  const onStay = (what: Lines, upTo: number) => {
+    const name = what === 'rows' ? String : colLetters;
+    session.plan((b) => keepInView(b, tab.name, what === 'rows' ? { rows: upTo } : { cols: upTo }), `what stays in view in ${tab.name}`);
+    const isTooMuch = upTo > 0 && !grid.current!.holds(what === 'rows' ? { row: rows.filter((r) => r <= upTo).length, col: 0 } : { row: 0, col: columns.filter((c) => c.col <= upTo).length });
+    if (isTooMuch) session.tell(`${what === 'rows' ? 'Rows 1' : 'Columns A'} to ${name(upTo)} take up most of this window, so they only stay in view once it is bigger.`);
+    grid.current?.focus();
+  };
+
+  // ---- what cells look like ----
+  /** The cells to change. What is selected as a whole goes no further than what is in the tab. */
+  const looked = (): TabArea => {
+    const { rows: down, cols } = areaOf(selection);
+    const size = sizeOf(tab.cells);
+    const [allRows, allCols] = [down.length === rows.length, cols.length === columns.length];
+    return { rows: allRows ? down.filter((r) => r <= size.rows) : down, cols: allCols ? cols.filter((c) => c <= size.cols) : cols };
+  };
+  const areaName = ({ rows: down, cols }: TabArea) => {
+    const [first, last] = [cellName(down[0] ?? 1, cols[0] ?? 1), cellName(down.at(-1) ?? 1, cols.at(-1) ?? 1)];
+    return first === last ? first : `${first} to ${last}`;
+  };
+  const onDress = (how: Dress | ((look: Look, row: number, col: number) => Dress)) => {
+    const area = looked();
+    session.plan((b) => dressCells(b, tab.name, area, how), `the look of ${areaName(area)} in ${tab.name}`);
+  };
+  const onDigits = (by: 1 | -1) => onDress((look, r, c) => ({ format: withDigits(look.format, by, valueOf(valueAt(r, c))) }));
+  const like = copied.in === workbook ? copied.clip : null;
+  const onLike = () => {
+    if (!like) return session.tell('Copy a cell first, and then this gives others the same look.');
+    const { rows: down, cols } = looked();
+    const from: TabArea = { rows: rows.slice(chosen.top), cols: columns.slice(chosen.left).map((c) => c.col) };
+    session.plan((b) => enterCells(b, tab.name, pasteLooks(from, { rows: down.length, cols: cols.length }, like)), `the look of ${areaName({ rows: down, cols })} in ${tab.name}`);
+  };
+  const onLook = (what: LookKey) => {
+    if (plan) return session.tell(NOT_NOW);
+    const look = lookOf(rows[selection.at.row], columns[selection.at.col].col);
+    if (what === 'like') onLike();
+    else if (what === 'plain') onDress(PLAIN);
+    else onDress({ [what]: look[what] ? null : true });
+  };
+  const own = useMemo(() => ({ fill: coloursIn(tab, 'fill'), ink: coloursIn(tab, 'ink') }), [tab]);
+
   // ---- the line above the table ----
   const { row, col } = placeAt(selection.at);
   const has = cellIn(tab, row, col);
@@ -719,14 +765,28 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
         more={more}
       >
         {() => (
-          <LineMenu
-            ref={menu}
-            {...picks}
-            whyNot={only ? 'Show the whole list to put rows in or take them out' : undefined}
-            onInsert={onInsert}
-            onRemove={onRemove}
-            onFit={() => onWidth(columns.slice(chosen.left, chosen.right + 1).map((c) => c.col), null)}
-          />
+          <>
+            <LookMenu
+              cells={areaName(looked())}
+              look={lookOf(row, col)}
+              own={own}
+              whyNot={plan ? NOT_NOW : undefined}
+              onDress={onDress}
+              onDigits={onDigits}
+              onLike={like ? onLike : undefined}
+              onDone={() => grid.current?.focus()}
+            />
+            <LineMenu
+              ref={menu}
+              {...picks}
+              stays={{ rows: inView(tab).rows, columns: inView(tab).cols }}
+              whyNot={only ? 'Show the whole list to put rows in or take them out' : undefined}
+              onInsert={onInsert}
+              onRemove={onRemove}
+              onStay={onStay}
+              onFit={() => onWidth(columns.slice(chosen.left, chosen.right + 1).map((c) => c.col), null)}
+            />
+          </>
         )}
       </Bar>
       <Beside graphs={graphs({ row, col })}>
@@ -737,7 +797,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
           rows={rows}
           columns={columns}
           isNew={isNew}
-          frozen={{ row: rows.filter((r) => r <= Math.max(tab.frozen.rows, above?.head ?? 0)).length, col: columns.filter((c) => c.col <= tab.frozen.cols).length }}
+          frozen={{ row: rows.filter((r) => r <= Math.max(inView(tab).rows, above?.head ?? 0)).length, col: columns.filter((c) => c.col <= inView(tab).cols).length }}
           cell={cell}
           selection={selection}
           onSelect={setSelection}
@@ -754,7 +814,8 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
           onPaste={onPaste}
           onFill={(from, to) => put(fillArea(tab, areaOf(from), areaOf(to)), 'filling')}
           onLines={(what, isOut) => (isOut ? onRemove(what) : onInsert(what, false))}
-          onMenu={(x, y, what) => (what.some((w) => picks[w]) ? menu.current?.openAt(x, y, what) : canStep(what[0]))}
+          onLook={onLook}
+          onMenu={(x, y, what) => menu.current!.openAt(x, y, what) || canStep(what[0])}
           onWidth={plan ? undefined : onWidth}
         />
       </Beside>

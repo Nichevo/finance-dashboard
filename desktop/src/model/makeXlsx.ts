@@ -170,7 +170,8 @@ export function makeXlsx(tabs: OutTab[], maker?: Maker): Uint8Array {
     if (typeof c.v === 'boolean') return `<c r="${ref}"${style} t="b">${f}<v>${Number(c.v)}</v></c>`;
     if (f) return `<c r="${ref}"${style} t="str">${f}<v>${esc(c.v ?? '')}</v></c>`;
     if (c.v) return `<c r="${ref}"${style} t="s"><v>${shared(c.v)}</v></c>`;
-    return c.fill || c.like?.fill ? `<c r="${ref}"${style}/>` : '';
+    // What is typed there later looks as it should too.
+    return c.fill || (c.like && Object.keys(c.like).length) ? `<c r="${ref}"${style}/>` : '';
   };
   const files: Zippable = {};
   const put = (path: string, xml: string) => (files[path] = strToU8(HEADER + xml));

@@ -39,7 +39,7 @@ function type(b: Book, tab: string, cells: Record<string, string>): Book {
 /** What Google has once this was done there. What is only for the tool isn't in it. */
 function google(how: (b: Book) => Book): GoogleCopy {
   const { tabs, behind } = how({ ...emptyBook(), tabs: copy.tabs, behind: copy.behind });
-  return { ...copy, behind, tabs: tabs.map(({ changed: _c, steps: _s, was: _w, made: _m, wide: _v, ...t }): Tab => t) };
+  return { ...copy, behind, tabs: tabs.map(({ changed: _c, steps: _s, was: _w, made: _m, wide: _v, dressed: _d, ...t }): Tab => t) };
 }
 /** Pasted cells have no looks of their own. */
 const bare = (t: Tab): Tab => ({ ...t, cells: t.cells.map((line) => line.map((c) => c && { ...(c.f === undefined ? {} : { f: c.f }), ...(c.v === undefined ? {} : { v: c.v }) })) });
