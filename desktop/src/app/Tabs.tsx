@@ -1,6 +1,5 @@
 /** The other tabs of the workbook: plans for later and what-ifs, with the formulas that they have in the sheet. */
 import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
-import type { AssetRow } from '../../../src/model/extras';
 import { asShown } from '../model/asShown';
 import { planHeadersIn, planTabIn, thingsTabIn } from '../model/forApp';
 import { asksForPast, needsPrices } from '../model/googlePrices';
@@ -8,6 +7,7 @@ import { fillsTable, tableOf } from '../model/priceTables';
 import { planByAge, planIn } from '../model/graphs';
 import { awayIn, cellId, putAway, putInBar, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
+import { figuresOf } from '../model/figures';
 import { calcOf } from '../model/tabCalc';
 import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, pasteLooks, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, isBlankThere, kindOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
@@ -20,7 +20,8 @@ import { usedBy } from '../model/tabList';
 import { coloursIn, dressCells, keepInView, withDigits, type Dress } from '../model/tabLooks';
 import { cellIn, inView, lookIn, sameTyped, sizeOf, unknownIn, valueOf, widthOf, type Tab, type Typed } from '../model/tabs';
 import { colLetters, type Look } from '../model/xlsx';
-import { addThing, thingsIn, WHOLE, type NewThing } from '../model/things';
+import { thingsIn, WHOLE } from '../model/things';
+import { upkeepIn } from '../model/upkeep';
 import { differencesIn, spendingIn, spendingRows, withSpending } from '../model/tryOut';
 import { cellNames, isAtTop, setVariable, variablesIn, withNames, withoutNames, withOwnWays, type CellNames, type Variable } from '../model/variables';
 import { CONFIG_TAB } from '../../../src/config/appConfig';
@@ -45,7 +46,9 @@ import { TabGrid, widthInTab, type Listing, type TabCellView, type TabGridHandle
 import type { LookKey } from './tableKeys';
 import { SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
-import { PurchaseDialog, ThingsPanel, ThingsTools, useNarrowed } from './Things';
+import { ThingsTools, useNarrowed } from './Things';
+import { ThingDialogs, type Asked } from './ThingDialogs';
+import { ThingsPanel } from './ThingsPanel';
 import { ageMarks, type Mark } from './thingWords';
 import { TrialBand, useTrial } from './TryOut';
 import { useCounting, VariableDialog, Variables } from './Variables';
@@ -270,17 +273,11 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
   const things = useMemo(() => (isList && part ? thingsIn(tab, calc, part, session.clock()) : null), [isList, tab, calc, part, session]);
   const marks = useMemo(() => things && { col: things.columns.age, by: ageMarks(things) }, [things]);
   const { narrow, setNarrow, only } = useNarrowed(things, tab, calc);
-  const [adding, setAdding] = useState<{ from?: AssetRow } | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const beside = useMemo(() => things && { upkeep: upkeepIn(tab, calc, things), figures: figuresOf(book) }, [things, tab, calc, book]);
   const goTo = (row: number) => {
     if (only && !only.has(row)) setNarrow(WHOLE);
     one.current?.go(row, things?.columns.item);
-  };
-  const add = (its: NonNullable<typeof things>, typed: NewThing, name: string) => {
-    const { book: next, row } = addThing(session.get().book, tab, its, typed, adding?.from);
-    session.plan(() => next, `adding ${name} to ${tab.name}`, `${name} is in row ${row} now.`);
-    setAdding(null);
-    setNarrow(WHOLE);
-    one.current?.go(row, its.columns.item);
   };
   // ---- the settings of the app ----
   const settings = useAppSettings(book, part, tab);
@@ -299,7 +296,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
                 Try things out
               </button>
             )}
-            {things && <ThingsTools things={things} narrow={narrow} onNarrow={setNarrow} onFirst={() => only?.size && goTo(Math.min(...only))} onAdd={() => setAdding({})} />}
+            {things && <ThingsTools things={things} narrow={narrow} onNarrow={setNarrow} onFirst={() => only?.size && goTo(Math.min(...only))} onAdd={() => setAsked({ is: 'add' })} />}
             <Ticks all={[graphs.tick]} />
           </div>
         )}
@@ -332,7 +329,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
         called={called}
         only={things && only && { head: things.head, rows: only }}
         marks={settings?.marks ?? marks}
-        graphs={(at) => (settings ? <AppSettings book={book} view={settings.view} troubles={settings.troubles} calc={calc} session={session} row={at.row} onGo={(row) => one.current?.go(row, settings.view.at.key || 1)} /> : graphs.isOn && (things ? <ThingsPanel things={things} tab={tab} calc={calc} clock={session.clock} onGo={goTo} onNarrow={setNarrow} onBought={(from) => setAdding({ from })} /> : place && (
+        graphs={(at) => (settings ? <AppSettings book={book} view={settings.view} troubles={settings.troubles} calc={calc} session={session} row={at.row} onGo={(row) => one.current?.go(row, settings.view.at.key || 1)} /> : graphs.isOn && (things && beside ? <ThingsPanel things={things} {...beside} tab={tab} calc={calc} session={session} row={at.row} onGo={goTo} onNarrow={setNarrow} onAsk={setAsked} /> : place && (
           <>
             <AgeGraph book={tried} tab={shown} place={place} headers={headers} resets={isMain ? book.resets : []} calc={triedCalc} at={at} clock={session.clock} itself={tried === book ? undefined : { tab, calc }} />
             {isMain && part && <RiskCards book={tried} part={part} clock={session.clock} isTrying={tried !== book} more={more} />}
@@ -353,7 +350,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
         }
       />
       {trial && plan && <TrialBand trying={trying} changed={changed} plan={plan} tried={triedPlan} onKeep={keep} />}
-      {adding && things && <PurchaseDialog things={things} tab={tab} from={adding.from} today={session.today()} onAdd={(typed, name) => add(things, typed, name)} onClose={() => setAdding(null)} />}
+      {asked && things && beside && <ThingDialogs asked={asked} book={book} tab={tab} things={things} {...beside} session={session} onShow={(row) => (setNarrow(WHOLE), goTo(row))} onClose={() => setAsked(null)} />}
       {open && place && (
         <VariableDialog
           variable={open}

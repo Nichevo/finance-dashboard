@@ -706,6 +706,22 @@ export class Session {
     return this.queue;
   }
 
+  /** Saves a spreadsheet of its own next to the master file. One by that name that was changed in another program stays as it is. */
+  async saveOwn(what: string, bytes: Uint8Array): Promise<string | null> {
+    try {
+      for (let n = 1; ; n++) {
+        const name = `${what}${n > 1 ? ` ${n}` : ''}.xlsx`;
+        const there = await this.computer.readSpreadsheet(name);
+        if (there && madeFrom(there) === null) continue;
+        await this.computer.writeSpreadsheet(name, bytes);
+        return name;
+      }
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+      return null;
+    }
+  }
+
   /** Looks at the spreadsheet copy again, whatever was there before. */
   async checkCopy() {
     this.copied = '';

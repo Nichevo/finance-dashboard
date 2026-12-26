@@ -99,7 +99,7 @@ const rates = (): OutTab =>
   });
 
 /** What there is at home, room by room, so new things go in between the others. */
-const THINGS: [room: string, item: string, bought: string, paid: number, lasts: number, gone?: string][] = [
+const THINGS: [room: string, item: string, bought: string, paid: number, lasts: number, gone?: string, why?: string][] = [
   ['Kitchen', 'Fridge', '2019-03-09', 1899, 14],
   ['Kitchen', 'Dishwasher', '2021-07-17', 1249, 10],
   ['Kitchen', 'Kettle', '2020-05-02', 89, 5],
@@ -112,12 +112,26 @@ const THINGS: [room: string, item: string, bought: string, paid: number, lasts: 
   ['Garage', 'Drill', '2022-12-26', 219, 10],
   // Nobody remembers when this one was bought.
   ['Garage', 'Ladder', '', 129, 20],
-  ['Laundry', 'Old dryer', '2009-08-15', 980, 10, '2022-06-11'],
+  ['Laundry', 'Old dryer', '2009-08-15', 980, 10, '2022-06-11', 'Died'],
+  ['Kitchen', 'Kettle', '2009-03-21', 65, 5, '2014-08-10', 'Leaked'],
+  ['Kitchen', 'Kettle', '2014-08-10', 79, 5, '2020-05-02', 'Broken'],
+  ['Garage', 'Drill', '2010-05-29', 149, 10, '2016-10-15', 'Burnt out'],
+  ['Garage', 'Drill', '2016-10-15', 189, 10, '2022-12-26', 'Battery died'],
+  ['Lounge', 'Television', '2012-12-08', 1290, 9, '2023-11-25', 'Sold'],
 ];
 const TO_BUY: [room: string, item: string, about: number, lasts: number][] = [
   ['Kitchen', 'Toaster', 79, 6],
   ['Lounge', 'Bookcase', 420, 20],
   ['Garage', 'Workbench', 350, 20],
+];
+/** What was done to keep them going, in a table beside the list. */
+const UPKEEP: [item: string, what: string, day: string, cost: number, by: string, again?: number][] = [
+  ['Heat pump', 'Service', '2022-04-08', 165, 'Warm Air Co', 2],
+  ['Fridge', 'New door seal', '2023-05-20', 140, 'Fix-It Fred'],
+  ['Heat pump', 'Service', '2024-04-12', 180, 'Warm Air Co', 2],
+  ['Lawn mower', 'Oil and blades', '2025-10-11', 95, 'Mower Barn', 1],
+  ['Dishwasher', 'New pump', '2026-02-14', 210, 'Fix-It Fred'],
+  ['Heat pump', 'New filters', '2026-06-20', 48, 'Warm Air Co', 1],
 ];
 export const THINGS_AT_HOME = 'Things at home';
 /** The first row and the last one of the list. */
@@ -131,9 +145,9 @@ function things(): OutTab {
     put(1, 1, 'What wears out, and what that costs a year');
     put(1, 6, today, 'TODAY()', 'd mmm yyyy');
     put(1, 7, THINGS.reduce((n, [, , , paid, lasts]) => n + paid / lasts, 0), `SUM(G${first}:G${last})`, money);
-    const head = ['Room', 'Item', 'Bought', 'Paid', 'Lasts', 'Years', 'A year', 'Gone'];
+    const head = ['Room', 'Item', 'Bought', 'Paid', 'Lasts', 'Years', 'A year', 'Gone', 'Why'];
     head.forEach((name, i) => put(3, i + 1, name));
-    THINGS.forEach(([room, item, bought, paid, lasts, gone], n) => {
+    THINGS.forEach(([room, item, bought, paid, lasts, gone, why], n) => {
       const row = first + n;
       put(row, 1, room);
       put(row, 2, item);
@@ -144,6 +158,19 @@ function things(): OutTab {
       put(row, 6, ((gone ? toSerial(gone) : today) - (bought ? toSerial(bought) : 0)) / 365.25, `(IF(H${row}<>"",H${row},$F$1)-C${row})/365.25`, '0.0');
       put(row, 7, paid / lasts, `D${row}/E${row}`, money);
       if (gone) put(row, 8, toSerial(gone), undefined, 'd/mm/yyyy');
+      if (why) put(row, 9, why);
+    });
+    // An empty column keeps the two tables apart.
+    const beside = head.length + 2;
+    put(2, beside, 'Upkeep');
+    ['Item', 'What was done', 'Done on', 'Cost', 'By', 'Again after (years)'].forEach((name, i) => put(3, beside + i, name));
+    UPKEEP.forEach(([item, what, day, cost, by, again], n) => {
+      const row = first + n;
+      [item, what].forEach((v, i) => put(row, beside + i, v));
+      put(row, beside + 2, toSerial(day), undefined, 'd/mm/yyyy');
+      put(row, beside + 3, cost, undefined, money);
+      put(row, beside + 4, by);
+      if (again) put(row, beside + 5, again);
     });
     put(last + 3, 1, 'To buy');
     head.slice(0, 5).forEach((name, i) => put(last + 4, i + 1, name));
@@ -162,8 +189,8 @@ function things(): OutTab {
     });
   });
   tab.rows[0]![0] = { ...tab.rows[0]![0], look: 'head' };
-  tab.rows[2] = tab.rows[2]!.map((c) => ({ ...c, look: 'band', fill: HEAD }));
-  return { ...tab, widths: [14, 20, 13, 11, 9, 13, 11, 13], freeze: { rows: 3, columns: 2 } };
+  tab.rows[2] = tab.rows[2]!.map((c) => c && { ...c, look: 'band', fill: HEAD });
+  return { ...tab, widths: [14, 20, 13, 11, 9, 13, 11, 13, 16, 4, 14, 18, 13, 9, 14, 18], freeze: { rows: 3, columns: 2 } };
 }
 
 export const whatIfs = (plan: FakePlanned): OutTab[] => [stopWorking(plan), loan(plan), rates(), things()];

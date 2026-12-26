@@ -346,17 +346,17 @@ try {
     await page.keyboard.type(text);
     await page.keyboard.press('Tab');
   }
-  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G16)');
+  await until('a new row is saved, with the formulas of the rows around it', () => things().cells[6][1]?.v === 'Toaster' && things().cells[6][6]?.f === 'D7/E7' && things().cells[0][6]?.f === 'SUM(G4:G21)');
   if ((await inTab(7, 7).textContent()) !== '$30') throw new Error(`The new row comes to ${await inTab(7, 7).textContent()} a year.`);
   await inTab(10, 2).click();
   await page.keyboard.press('Control+Minus');
-  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G15)');
+  await until('a row that was taken out is out of every formula', () => things().cells[9][1]?.v === below && things().cells[0][6]?.f === 'SUM(G4:G20)');
   await page.getByText(`${ninth}).`).waitFor();
   await picture(page, '14 rows of a list');
 
   // A part of the list, with a word that is typed.
   await page.getByLabel('Find in the list').pressSequentially('dryer');
-  await page.getByText('2 of 12 things shown.').waitFor();
+  await page.getByText('2 of 17 things shown.').waitFor();
   await page.getByRole('button', { name: 'Show all', exact: true }).click();
 
   // A tab of your own, as a copy of another one, with a column more that is as wide as you drag it.
@@ -419,7 +419,7 @@ try {
   await buying.getByRole('button', { name: 'Move it to the list' }).click();
   await until('what was bought is in the list, and no longer in what to buy', () => {
     const rows = things().cells.flatMap((line, i) => (line[1]?.v === 'Bookcase' ? [i] : []));
-    return rows.length === 1 && things().cells[rows[0]][3]?.v === 399 && things().cells[rows[0]][6]?.f === `D${rows[0] + 1}/E${rows[0] + 1}` && things().cells[0][6]?.f === 'SUM(G4:G16)';
+    return rows.length === 1 && things().cells[rows[0]][3]?.v === 399 && things().cells[rows[0]][6]?.f === `D${rows[0] + 1}/E${rows[0] + 1}` && things().cells[0][6]?.f === 'SUM(G4:G21)';
   });
   // That list by price, with only some of its rooms. In the sheet nothing moves.
   const asWas = JSON.stringify(things().cells);
@@ -444,6 +444,37 @@ try {
   await page.locator('footer.key').getByRole('button', { name: 'Show all' }).click();
   await page.getByRole('button', { name: 'The sheet’s order' }).click();
   if ((await listed()).length || JSON.stringify(things().cells) !== asWas) throw new Error('Sorting changed something in the sheet.');
+
+  // What there is for an insurer, how long things lasted, upkeep that is done, and a purchase in the plan.
+  await graphs.getByRole('button', { name: 'What you have' }).click();
+  await graphs.getByRole('button', { name: 'Make a list for the insurer' }).click();
+  await page.getByText(/^“For the insurer \d{4}-\d\d-\d\d\.xlsx” has 1\d things in it\./).waitFor();
+  const lists = readdirSync(money).filter((name) => name.startsWith('For the insurer '));
+  const forInsurer = openWorkbook(readFileSync(join(money, lists[0]))).sheet('What there is');
+  if (lists.length !== 1 || forInsurer?.get(4, 2)?.v !== 'What it is' || !forInsurer.get(5, 2)?.v) throw new Error(`The list for the insurer isn’t right: ${lists}`);
+  await picture(page, '20c what there is at home');
+  await graphs.getByRole('button', { name: 'Lifespans' }).click();
+  await graphs.getByRole('button', { name: /^Drill/ }).click();
+  await graphs.getByText('The one that you have is').waitFor();
+  await picture(page, '20d how long things lasted');
+  await graphs.getByRole('button', { name: 'Plan ahead' }).click();
+  const upkeep = graphs.locator('section').filter({ has: page.getByRole('heading', { name: 'Upkeep' }) });
+  const service = upkeep.getByRole('listitem').filter({ hasText: 'Service' });
+  await service.getByRole('button', { name: 'Done' }).click();
+  const writing = page.getByRole('dialog', { name: 'Upkeep: Heat pump' });
+  await writing.getByLabel('Cost').fill('195');
+  await writing.getByRole('button', { name: 'Write it down' }).click();
+  await until('what was done is in the table beside the list', () => things().cells.some((line) => line[10]?.v === 'Heat pump' && line[13]?.v === 195 && line[15]?.v === 2));
+  await service.getByRole('button', { name: /^Heat pump/ }).click();
+  await graphs.getByRole('button', { name: 'Plan it…' }).click();
+  const planning = page.getByRole('dialog', { name: 'Plan Heat pump' });
+  await planning.getByLabel('Month').selectOption({ label: 'June 2028' });
+  await planning.getByRole('textbox', { name: 'Cost' }).fill('2750');
+  await picture(page, '20e a big purchase in the plan');
+  await planning.getByRole('button', { name: 'Put it in the plan' }).click();
+  await until('a big purchase is in the plan, with a note', () => bookInFile().entered['2028-06']?.['# one-off costs'] === 2750 && bookInFile().words['2028-06']?.['# comment'] === 'Heat pump');
+  for (let n = 0; n < 2; n++) await page.keyboard.press('Control+Z');
+  await until('both are undone', () => JSON.stringify(things().cells) === asWas && !bookInFile().words['2028-06']?.['# comment']);
 
   // Trying things out leaves the plan alone, until it is kept.
   await screens.getByRole('button', { name: 'FIRE' }).click();

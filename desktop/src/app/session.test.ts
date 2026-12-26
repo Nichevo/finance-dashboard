@@ -446,6 +446,17 @@ describe('the spreadsheet copy', () => {
     expect(s.get().copy.why).toBeNull();
   });
 
+  it('has room beside it for a list of its own, which never replaces one that you changed', async () => {
+    const { pc, s } = await begun();
+    const list = makeXlsx([{ name: 'What there is', rows: [] }], { program: 'Finance Tool', from: 'today' });
+    expect([await s.saveOwn('For the insurer 2026-12-01', list), await s.saveOwn('For the insurer 2026-12-01', list)]).toEqual(Array(2).fill('For the insurer 2026-12-01.xlsx'));
+    pc.spreadsheets.set('For the insurer 2026-12-01.xlsx', makeXlsx([{ name: 'Mine', rows: [] }], { program: 'LibreOffice', from: '' }));
+    expect(await s.saveOwn('For the insurer 2026-12-01', list)).toBe('For the insurer 2026-12-01 2.xlsx');
+    pc.writeSpreadsheet = async () => Promise.reject(new Error('It is open in another program.'));
+    expect(await s.saveOwn('Another', list)).toBeNull();
+    expect(s.get().toast).toMatchObject({ text: 'It is open in another program.' });
+  });
+
   it('isn’t made from something that couldn’t be saved', async () => {
     const { pc, s } = await begun();
     s.add();

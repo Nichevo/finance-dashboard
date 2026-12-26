@@ -170,9 +170,9 @@ describe('putting rows into a tab', () => {
 
   it('moves what is below them, and everything that looks there', () => {
     expect([at(more, 'B6')!.v, at(more, 'B7')?.v, at(more, 'B8')!.v]).toEqual(['Kettle', undefined, 'Washing machine']);
-    expect(at(more, 'G1')!.f).toBe('SUM(G4:G16)');
-    expect(at(more, 'D26')!.f).toBe('SUMIF($A$4:$A$16,A26,$D$4:$D$16)');
-    for (const [was, now] of [['F8', 'F9'], ['D25', 'D26'], ['D28', 'D29']]) expect(value(more, now)).toBe(value(book, was));
+    expect(at(more, 'G1')!.f).toBe('SUM(G4:G21)');
+    expect(at(more, 'D31')!.f).toBe('SUMIF($A$4:$A$21,A31,$D$4:$D$21)');
+    for (const [was, now] of [['F8', 'F9'], ['D30', 'D31'], ['D33', 'D34']]) expect(value(more, now)).toBe(value(book, was));
     // From other tabs too, and from what is behind the planning table.
     const looked = type(book, 'Notes', { A9: `='${THINGS}'!D8+SUM('${THINGS}'!D4:D9)` });
     const next = insertRows({ ...looked, behind: looked.behind.map((t, i) => (i ? t : { ...t, cells: [[{ f: `'${THINGS}'!D8` }]] })) }, THINGS, 7, 2, 7);
@@ -212,11 +212,11 @@ describe('putting rows into a tab', () => {
   });
 
   it('moves the rows that the app reads, in its settings', async () => {
-    expect(rangeIn(book)).toBe('A3:H16');
-    expect(rangeIn(more)).toBe('A3:H17');
-    expect(tabOf(more, 'AppConfig').changed).toEqual({ E76: { v: 'A3:H16' } });
+    expect(rangeIn(book)).toBe('A3:I21');
+    expect(rangeIn(more)).toBe('A3:I22');
+    expect(tabOf(more, 'AppConfig').changed).toEqual({ E76: { v: 'A3:I21' } });
     // What another tab has stays where it is.
-    expect(rangeIn(insertRows(book, 'Later', 2, 1, 2))).toBe('A3:H16');
+    expect(rangeIn(insertRows(book, 'Later', 2, 1, 2))).toBe('A3:I21');
     const part = (await readForApp(null, wb, { file: 'copy.xlsx', at: '2026-12-01T00:00:00Z' } as never)) as AppPart;
     const items = (b: Book) => copyForApp(b, part, '2026-12-01T00:00:00Z').sheet.datasets.assets.map((line) => line[1]);
     const filled = type(more, THINGS, { A7: 'Kitchen', B7: 'Toaster' });
@@ -236,12 +236,12 @@ describe('taking rows out', () => {
   it('makes ranges shorter, and says which cells have nothing to look at now', () => {
     const looked = type(book, 'Notes', { A9: `='${THINGS}'!D6*2` });
     const { book: next, lost } = removeRows(type(looked, THINGS, { G2: '=B6' }), THINGS, 6, 1);
-    expect(at(next, 'G1')!.f).toBe('SUM(G4:G14)');
+    expect(at(next, 'G1')!.f).toBe('SUM(G4:G19)');
     expect(lost).toEqual(['Notes A9', 'G2']);
     expect(value(next, 'A9', 'Notes')).toBe('#REF!');
     expect(value(next, 'G1')).toBeCloseTo(Number(value(book, 'G1')) - 89 / 5, 6);
     expect(tabOf(next).steps).toEqual([{ at: 6, n: 1, isOut: true, had: 'Kitchen, Kettle' }]);
-    expect(rangeIn(next)).toBe('A3:H15');
+    expect(rangeIn(next)).toBe('A3:I20');
   });
 
   it('takes out rows that aren’t next to each other as if that was done one by one', () => {
@@ -250,7 +250,7 @@ describe('taking rows out', () => {
     expect(next).toEqual(removeRows(removeRows(looked, THINGS, 12, 1).book, THINGS, 6, 2).book);
     // Each is where it is once all of them are gone.
     expect(lost).toEqual(['Notes A9', 'G2']);
-    expect(rangeIn(next)).toBe('A3:H13');
+    expect(rangeIn(next)).toBe('A3:I18');
   });
 });
 
@@ -261,7 +261,7 @@ describe('getting the same rows into Google', () => {
     const paste = tabsForGoogle(mine)!;
     expect(paste.lines).toEqual([{ tab: THINGS, steps: [{ at: 7, n: 1 }] }]);
     expect(paste.blocks).toEqual([
-      { tab: 'AppConfig', from: 'E76', to: 'E76', cells: 1, text: 'A3:H17' },
+      { tab: 'AppConfig', from: 'E76', to: 'E76', cells: 1, text: 'A3:I22' },
       { tab: THINGS, from: 'A7', to: 'G7', cells: 6, text: 'Kitchen\tToaster\t\t120\t4\t=(IF(H7<>"",H7,$F$1)-C7)/365.25\t=D7/E7' },
     ]);
     expect(paste.empty).toEqual([]);
@@ -274,7 +274,7 @@ describe('getting the same rows into Google', () => {
     expect(again.tabClashes).toEqual([]);
     expect(tabOf(again.book).steps).toEqual([{ at: 7, n: 1 }]);
     expect([at(again.book, 'B7')!.v, at(again.book, 'B8')!.v, at(again.book, 'D13')!.v, at(again.book, 'B28')!.v]).toEqual(['Toaster', 'Washing machine', 600, 'Attic']);
-    expect(at(again.book, 'G1')!.f).toBe('SUM(G4:G16)');
+    expect(at(again.book, 'G1')!.f).toBe('SUM(G4:G21)');
     expect(tabsForGoogle(again.book)).toEqual(tabsForGoogle(mine));
     // It still looks the same, where nothing is typed yet too.
     expect(at(again.book, 'C7')).toEqual(at(mine, 'C7'));
@@ -311,8 +311,8 @@ describe('putting columns into a tab', () => {
 
   it('moves what is beside them, and everything that looks there', () => {
     expect([at(more, 'D3')!.v, at(more, 'E3')?.v, at(more, 'F3')!.v]).toEqual(['Paid', undefined, 'Lasts']);
-    expect([at(more, 'H1')!.f, at(more, 'H6')!.f, at(more, 'G6')!.f]).toEqual(['SUM(H4:H15)', 'D6/F6', '(IF(I6<>"",I6,$G$1)-C6)/365.25']);
-    for (const [was, now] of [['G1', 'H1'], ['F8', 'G8'], ['D25', 'D25'], ['D28', 'D28']]) expect(value(more, now)).toBe(value(book, was));
+    expect([at(more, 'H1')!.f, at(more, 'H6')!.f, at(more, 'G6')!.f]).toEqual(['SUM(H4:H20)', 'D6/F6', '(IF(I6<>"",I6,$G$1)-C6)/365.25']);
+    for (const [was, now] of [['G1', 'H1'], ['F8', 'G8'], ['D30', 'D30'], ['D33', 'D33']]) expect(value(more, now)).toBe(value(book, was));
     const looked = type(book, 'Notes', { A9: `='${THINGS}'!G6+SUM('${THINGS}'!D4:E9)` });
     const next = insertColumns(looked, THINGS, 5, 2, 5);
     expect(at(next, 'A9', 'Notes')!.f).toBe(`'${THINGS}'!I6+SUM('${THINGS}'!D4:G9)`);
@@ -338,15 +338,15 @@ describe('putting columns into a tab', () => {
   });
 
   it('does nothing past the last column, and is undone by taking them out', () => {
-    expect(insertColumns(book, THINGS, 9, 1, 8)).toBe(book);
-    expect(removeColumns(book, THINGS, 9, 2)).toEqual({ book, lost: [] });
+    expect(insertColumns(book, THINGS, 17, 1, 16)).toBe(book);
+    expect(removeColumns(book, THINGS, 17, 2)).toEqual({ book, lost: [] });
     const { book: back, lost } = removeColumns(insertColumns(book, THINGS, 5, 2, 5), THINGS, 5, 2);
     expect(lost).toEqual([]);
     expect(back.tabs.map(({ wide: _, ...t }) => t)).toEqual(book.tabs);
   });
 
   it('moves the columns that the app reads', async () => {
-    expect(rangeIn(more)).toBe('A3:I16');
+    expect(rangeIn(more)).toBe('A3:J21');
     const part = (await readForApp(null, wb, { file: 'copy.xlsx', at: '2026-12-01T00:00:00Z' } as never)) as AppPart;
     const list = (b: Book) => copyForApp(b, part, '2026-12-01T00:00:00Z').sheet.datasets.assets;
     expect(list(type(more, THINGS, { E3: 'Stall', E4: 'Market' }))[1]).toEqual([...list(book)[1].slice(0, 4), 'Market', ...list(book)[1].slice(4)]);
@@ -381,7 +381,7 @@ describe('getting the same columns into Google', () => {
       const again = load(mine, fresh(done, { B27: 'Attic' }));
       expect(again.tabClashes).toEqual([]);
       expect(tabOf(again.book).steps ?? []).toEqual(steps.filter((s) => !done.includes(s)));
-      expect(['B7', 'E3', 'E6', 'F3', 'H1', 'D7'].map((c) => at(again.book, c)?.v ?? at(again.book, c)?.f)).toEqual(['Toaster', 'Stall', 'Mall', 'Lasts', 'SUM(H4:H16)', undefined]);
+      expect(['B7', 'E3', 'E6', 'F3', 'H1', 'D7'].map((c) => at(again.book, c)?.v ?? at(again.book, c)?.f)).toEqual(['Toaster', 'Stall', 'Mall', 'Lasts', 'SUM(H4:H21)', undefined]);
       const cells = (b: Book) => tabsForGoogle(b)!.blocks.reduce((n, block) => n + block.cells, 0);
       expect(cells(again.book)).toBe(cells(mine));
     }

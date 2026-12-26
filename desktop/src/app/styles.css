@@ -178,6 +178,100 @@ small,
 .things .bars li:hover b {
   background: var(--accent-dark);
 }
+/* What upkeep costs goes on where replacing ends. */
+.things .bars i:has(.upkeep) {
+  display: flex;
+  gap: 2px;
+}
+.things .bars li b.upkeep,
+.things .keys .bar.upkeep {
+  background: var(--want);
+}
+.things .keys .bar.upkeep {
+  margin-left: 12px;
+}
+.things .jobs-due .name small {
+  display: block;
+  font-weight: 400;
+  white-space: normal;
+}
+.this-thing p + p {
+  margin-top: 6px;
+}
+.things > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.graphs > .zoom {
+  flex: none;
+}
+.graphs > .zoom button {
+  flex: 1;
+  padding: 5px 6px;
+}
+.this-thing {
+  padding-bottom: 14px;
+}
+.this-thing h2 small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.things .rooms {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.things .rooms li {
+  align-items: center;
+}
+.things .rooms input {
+  margin: 0;
+}
+.things .rooms li.muted :is(.name, .amount) {
+  color: var(--muted);
+  font-weight: 400;
+}
+/* How long things lasted: a bar, with a line at what the list counts on. */
+.things .spans i,
+.things .keys .bar {
+  position: relative;
+}
+.things .spans s {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  outline: 1px solid var(--card);
+}
+.things .keys i {
+  display: inline-block;
+  vertical-align: -1px;
+}
+.things .keys .bar {
+  width: 18px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.things .keys .mark {
+  width: 2px;
+  height: 14px;
+  margin: 0 2px 0 12px;
+  background: var(--text);
+  vertical-align: -3px;
+}
+.things .spans .more {
+  display: block;
+  margin: 0 0 6px;
+  padding: 2px 0 8px 10px;
+  border-left: 2px solid var(--accent);
+}
+.things .spans .more ul {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  margin-top: 4px;
+}
 .graph.old {
   opacity: 0.55;
 }
@@ -2246,6 +2340,22 @@ select {
   min-width: 0;
   padding: 7px 10px;
   color: var(--text);
+}
+.purchase select {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 7px 10px;
+  color: var(--text);
+}
+/* What was done before, under what is typed. */
+.jobs {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 14px;
+}
+.jobs li {
+  display: contents;
 }
 .measures ul {
   display: flex;
