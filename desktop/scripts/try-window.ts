@@ -181,6 +181,21 @@ try {
   await until('a category that was dragged to another group is saved', () => bookInFile().plan.find((c) => c.key === 'lunches')?.under === '= car');
   await picture(page, '3 planning');
 
+  // What is left over stays beside the months, and so does another column with a click on its pin.
+  const startOf = async (name: string) => Math.round((await (await cellOf(page, 'Jan 2027', name)).boundingBox())!.x);
+  const leftOver = await startOf('Left over');
+  await page.locator('[role=columnheader][title="Groceries"]').hover();
+  await page.getByRole('button', { name: 'Keep in view Groceries' }).click();
+  const groceries = await startOf('Groceries');
+  for (const x of [0, 900]) {
+    await page.locator('.sheet').evaluate((el, x) => (el.scrollLeft = x), x);
+    if ((await startOf('Left over')) !== leftOver || (await startOf('Groceries')) !== groceries) throw new Error('A column that should stay in view scrolled along.');
+  }
+  await picture(page, '3 planning, fixed columns');
+  await page.locator('[role=columnheader][title="Groceries"]').hover();
+  await page.getByRole('button', { name: 'Let go of Groceries' }).click();
+  console.log('ok  what is left over and a pinned column stay in view');
+
   // Columns that hide by themselves, one that is hidden by hand, and both back in sight.
   const heading = (name: string) => page.locator(`[role=columnheader][title^="${name}"]`);
   if (await heading('Gym').count()) throw new Error('A column that nothing went on for a year is still there.');

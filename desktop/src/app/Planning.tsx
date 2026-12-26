@@ -5,11 +5,11 @@ import { looksBack, readEntry, writeEntry, type Entry } from '../model/entry';
 import { figuresOf, type Figures } from '../model/figures';
 import { isHolding } from '../model/holdingEdit';
 import { namesOf } from '../model/names';
-import { spendingTotal } from '../model/planColumns';
+import { headsOf, spendingTotal, typesOf } from '../model/planColumns';
 import { canDrag, dropAt } from '../model/planDrop';
 import { canEnter, entryAt, forYear, spread, type CellEntry } from '../model/planEdit';
 import { hiddenColumns, withShown } from '../model/planHide';
-import { blocksOf, cellAt, colourOf, isGroup, lastTwelve, MEASURES, nextTwelve, rowsFrom, sumAt, timeOf, TOTALS, TYPES, type TableColumn, type TableRow } from '../model/planTable';
+import { blocksOf, cellAt, colourOf, isGroup, KEPT, lastTwelve, MEASURES, nextTwelve, rowsFrom, sumAt, timeOf, TOTALS, TYPES, type TableColumn, type TableRow } from '../model/planTable';
 import { isForGoogle } from '../model/planToGoogle';
 import { planWith, shape, type Change } from '../model/shape';
 import { catKey } from '../model/text';
@@ -27,7 +27,7 @@ import { Grid, type Cell, type GridHandle, type GridText, type Heading } from '.
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
-import { COLUMNS, useFolds, useView, withColumn, type View } from './planView';
+import { COLUMNS, keptIn, useFolds, useView, withColumn, withKept, type View } from './planView';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, showing, useYears, widthFor, widthOfText } from './tableView';
@@ -70,7 +70,12 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const folded = useFolds(plan, view);
   const hidden = useMemo(() => hiddenColumns(book, figures), [book, figures]);
   const months = useMemo(() => figures.months.filter((m) => m >= from), [figures, from]);
-  const blocks = useMemo(() => blocksOf(book, figures, { folded, months, hidden, all: view.hidden }), [book, figures, folded, months, hidden, view.hidden]);
+  /** The columns that stay beside the months. */
+  const kept = useMemo(() => keptIn(plan, { kept: view.kept }), [plan, view.kept]);
+  const blocks = useMemo(() => blocksOf(book, figures, { folded, months, hidden, all: view.hidden, kept }), [book, figures, folded, months, hidden, view.hidden, kept]);
+  const fixed = blocks[0]?.key === KEPT ? blocks[0].columns.length : 0;
+  const heads = useMemo(() => headsOf(plan), [plan]);
+  const types = useMemo(() => new Set(typesOf(plan).map((c) => c.key)), [plan]);
   const columns = useMemo(() => blocks.flatMap((b) => b.columns), [blocks]);
   const byKey = useMemo(() => new Map(plan.map((c) => [c.key, c])), [plan]);
   const away = useMemo(() => {
@@ -92,7 +97,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   /** Opens the window that this column, or everything in this block, is changed in. */
   const shapeColumn = (c: TableColumn) => {
     if (c.measure) setShaping({ is: 'measures' });
-    else if (blocks[c.block].key === TYPES) setShaping({ is: 'types' });
+    else if (types.has(c.key)) setShaping({ is: 'types' });
     else setShaping({ is: 'column', subject: { key: c.key, name: byKey.get(c.key)?.name ?? c.name } });
   };
 
@@ -113,7 +118,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
             key: `${b.key}|${c.key}`,
             width: Math.ceil(Math.max(alone, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.total, words: c.words, folds: c.open !== undefined && !isHead }, figs)) * view.size),
             words: c.words,
-            className: ['cell', colourOf(blocks, n), c.total ? (c.depth ? 'subtotal' : 'total') : '', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
+            className: ['cell', c.colour ?? colourOf(blocks, n), c.total ? (c.depth ? 'subtotal' : 'total') : '', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
             title: `${isHead ? `${b.name}, total` : c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
             head: (
               <>
@@ -130,7 +135,8 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
                   name={c.name}
                   isHidden={!!c.hidden}
                   onShow={c.measure ? undefined : (isShown) => showColumn(c, isShown)}
-                  hideHint={isHead ? 'Hide the whole group' : undefined}
+                  keeping={{ isKept: b.key === KEPT, onKeep: (isKept) => setView({ kept: isKept ? withKept(kept, c.key) : kept.filter((k) => k !== c.key) }) }}
+                  hideHint={isHead || (b.key === KEPT && heads.has(c.key) && !c.depth) ? 'Hide the whole group' : undefined}
                   onChange={() => shapeColumn(c)}
                   changeHint={c.measure ? 'Choose the percentages and averages' : b.key === TYPES ? 'Choose what counts in it' : 'Change its name or its group'}
                 />
@@ -140,7 +146,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         }),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [blocks, rows, book, figures, twelve, view.size],
+    [blocks, kept, rows, book, figures, twelve, view.size],
   );
   const bands = blocks.map((b, n) => ({
     key: b.key,
@@ -153,7 +159,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
             <span aria-hidden="true">{b.open ? '▾' : '▸'}</span> {b.open || !isGroup(b) ? b.name : ''}
           </button>
         ) : (
-          <span>{b.name}</span>
+          <span title={b.key === KEPT ? 'These stay beside the months. Drag another heading here to keep that in view as well.' : undefined}>{b.name}</span>
         )}
         {(b.key === MEASURES || b.key === TYPES) && (
           <button aria-label={`Change the ${b.name.toLowerCase()}`} title={b.key === TYPES ? 'Choose which categories count in each' : 'Choose which ones there are'} onClick={() => shapeColumn(b.columns[0])}>
@@ -213,7 +219,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const start = now < 0 ? Math.max(0, rows.length - 1) : now;
   const { chosen, choose, stay, goTo, goBack } = useChosen({
     grid, rows, columns,
-    start: { row: start, col: Math.max(0, columns.findIndex((c) => !c.total)) },
+    start: { row: start, col: Math.max(0, columns.findIndex((c, i) => i >= fixed && !c.total)) },
     again: [from, view.rows, view.size],
     first,
     // What folded away is in the total for its group.
@@ -314,6 +320,12 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   };
   const dropPlace = (h: Heading, col: number, right: boolean) => {
     const c = columns[h.col];
+    if (col < fixed && h.band === undefined) {
+      const line = col + (right ? 1 : 0);
+      const next = withKept(kept, c.key, columns.slice(line, fixed).find((x) => x.key !== c.key)?.key);
+      return { line, label: `${c.name}: ${h.col < fixed ? 'move within what stays in view' : 'keep it in view'}`, drop: () => setView({ kept: next }) };
+    }
+    if (h.col < fixed) return null;
     const d = dropAt(plan, blocks, { col: h.col, band: h.band !== undefined }, col, right);
     const drop = (change: Change) => {
       const next = planWith(plan, change);
@@ -326,7 +338,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   };
   const addCategory = () => {
     const c = byKey.get(columns[chosen.at.col]?.key ?? '');
-    const group = c?.holds === 'total' ? (isGroup(blocks[columns[chosen.at.col].block]) ? c.key : undefined) : c?.under;
+    const group = c?.holds === 'total' ? (heads.has(c.key) || isGroup(blocks[columns[chosen.at.col].block]) ? c.key : undefined) : c?.under;
     setShaping({ is: 'column', subject: { key: null, name: '', under: group, ...(c && c.holds !== 'total' ? { after: c.key } : {}), income: c?.income && !group } });
   };
   const more = yearAfter({ book, figures, session, byYear, hint: 'Goes on like the year before it, with the same rules and figures', goTo: (row) => goTo({ row }, 'well') });
@@ -419,6 +431,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           headWidth={Math.round(HEAD * view.size)}
           bands={bands}
           columns={gridColumns}
+          fixed={fixed}
           rows={gridRows}
           after={more.below}
           foot={foot}
@@ -435,7 +448,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           }}
           {...does}
           onOpen={onOpen}
-          canDrag={(h) => canDrag(plan, blocks, h.col, h.band !== undefined)}
+          canDrag={(h) => (h.col < fixed ? h.band === undefined && fixed > 1 : canDrag(plan, blocks, h.col, h.band !== undefined))}
           dropPlace={dropPlace}
           onHeading={heading}
         />

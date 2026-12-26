@@ -50,6 +50,9 @@ are over are orange and have what the bank rows come to. The ones after them are
   spread over the months of it that are still ahead.
 - A column hides by itself when nothing goes on in it any more: no figures for twelve months, no forecasts and
   no budget. Right-click a heading to hide or show one yourself, or tick **Hidden columns** to see them all.
+- What is left over stays in view beside the months, however far you scroll. The pin on any other heading keeps that column there as
+  well, and so does dragging the heading there. Drag them to change their order, and click the pin again to put one back in its own place.
+  In a window that is too small for all of them they still come first, but scroll along.
 - Expense types, such as needs and wants, add up categories from every group. The ✎ beside them opens the
   list of categories, to tick what each type counts.
 - Percentages of income and averages stand beside the totals. You choose what they are about, and over how

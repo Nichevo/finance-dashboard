@@ -32,6 +32,8 @@ export interface TableColumn {
   hidden?: Why;
   /** Hidden columns that this total counts, when they have something in the months that are shown. */
   also?: string[];
+  /** Set when it is kept in view: the colour of the block that it comes from. */
+  colour?: string;
   /** Set when it isn't in the plan, but worked out from a column that is. `income` is the key of the total of all income. */
   measure?: Measure & { income?: string };
 }
@@ -42,9 +44,13 @@ export interface Block {
   /** Its first column is its total, so it can fold away behind it. */
   folds: boolean;
   open: boolean;
+  /** Which group it is, counted from 0, for its colour. */
+  nth?: number;
   columns: TableColumn[];
 }
 
+/** The columns that stay in view, taken out of their own blocks. */
+export const KEPT = 'kept';
 export const TOTALS = 'totals';
 export const MEASURES = 'measures';
 export const TYPES = 'types';
@@ -61,7 +67,7 @@ export const isGroup = (b: Block) => b.folds && b.key !== TOTALS && b.key !== ME
 /** The colour of a block: "c0" to "c10" for groups, "income", or "grey" for the others. */
 export function colourOf(blocks: Block[], i: number): string {
   if (blocks[i].key === INCOME) return 'income';
-  return isGroup(blocks[i]) ? `c${blocks.slice(0, i).filter(isGroup).length % COLOURS}` : 'grey';
+  return isGroup(blocks[i]) ? `c${blocks[i].nth! % COLOURS}` : 'grey';
 }
 
 /** Expense types without the start that they share, so that "Expenses - Needs" and "Expenses - Wants" are Needs and Wants. */
@@ -90,10 +96,12 @@ export interface TableOptions {
   hidden?: Hidden;
   /** Whether the hidden columns are in view as well. */
   all?: boolean;
+  /** Columns that come first, in a block of their own, in this order. */
+  kept?: string[];
 }
 
 /** The columns in view, block by block. */
-export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new Map(), all }: TableOptions): Block[] {
+export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new Map(), all, kept = [] }: TableOptions): Block[] {
   const plan = mainOf(book.plan);
   const heads = headsOf(plan);
   const income = moneyIn(plan);
@@ -112,26 +120,42 @@ export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new 
   const familyOf = (c: PlanColumn): PlanColumn[] => (below.get(c.key) ?? []).flatMap((p) => [p, ...familyOf(p)]);
   const hasSome = (c: PlanColumn) => c.holds !== 'total' && c.holds !== 'words' && months.some((m) => Math.abs(f.at(m, c.key) ?? 0) >= 0.005);
 
-  const blocks: Block[] = [];
+  const blocks: Block[] = kept.length ? [{ key: KEPT, name: 'Fixed', folds: false, open: true, columns: [] }] : [];
+  const isKept = new Set(kept);
+  const taken = new Map<string, TableColumn>();
+  let groups = 0;
   const add = (key: string, name: string, columns: PlanColumn[], folds: boolean) => {
     const block: Block = { key, name, folds, open: !folds || !folded.has(key), columns: [] };
-    const put = (c: PlanColumn, depth: number) => {
-      const parts = (below.get(c.key) ?? []).filter(isShown);
+    if (isGroup(block)) block.nth = groups;
+    const partsOf = (c: PlanColumn) => (below.get(c.key) ?? []).filter(isShown);
+    const columnOf = (c: PlanColumn, depth: number): TableColumn => {
+      const parts = partsOf(c);
       const open = parts.length ? !folded.has(c.key) : undefined;
       const head = byKey.get(under.get(c.key) ?? '');
       const also = heads.has(c.key) && !all ? familyOf(c).filter((p) => hidden.has(p.key) && hasSome(p)).map((p) => p.name) : [];
       const why = hidden.get(c.key);
-      block.columns.push({
-        key: c.key, name: c.name, heading: heads.has(c.key) && !depth && block.open ? 'Total' : (short.get(c.name) ?? c.name),
+      return {
+        key: c.key, name: c.name, heading: heads.has(c.key) && !depth && block.open && !isKept.has(c.key) ? 'Total' : (short.get(c.name) ?? c.name),
         block: blocks.length, depth, total: c.holds === 'total', words: c.holds === 'words', income: income.has(c.key),
         uncounted: c.holds !== 'words' && (head && heads.has(head.key) ? !head.adds!.includes(c.key) : c.holds !== 'total' && !counted.has(c.key)),
         ...(open === undefined ? {} : { open }), ...(why ? { hidden: why } : {}), ...(also.length ? { also } : {}),
-      });
-      if (open) for (const p of parts) put(p, depth + 1);
+      };
+    };
+    const put = (c: PlanColumn, depth: number) => {
+      if (!isKept.has(c.key)) block.columns.push(columnOf(c, depth));
+      if (!folded.has(c.key)) for (const p of partsOf(c)) put(p, depth + 1);
+    };
+    // What is kept in view stays there when its group folds away.
+    const take = (c: PlanColumn, depth: number) => {
+      if (isKept.has(c.key)) taken.set(c.key, { ...columnOf(c, depth), block: 0, colour: colourOf([block], 0) });
+      for (const p of partsOf(c)) take(p, depth + 1);
     };
     const some = columns.filter(isShown);
-    for (const c of block.open ? some : some.slice(0, 1)) put(c, 0);
+    for (const c of some) take(c, 0);
+    for (const c of block.open ? some : some.filter((c) => !isKept.has(c.key)).slice(0, 1)) put(c, 0);
     if (block.columns.length) blocks.push(block);
+    // A group that is only its kept total still has its colour, so the others don't change theirs.
+    if (some.length && isGroup(block)) groups++;
   };
   const loose = plan.filter((c) => !under.get(c.key) && !heads.has(c.key));
   add(TOTALS, 'Totals', loose.filter((c) => c.holds === 'total' && !types.includes(c)), true);
@@ -142,14 +166,19 @@ export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new 
       uncounted: false, measure: { ...m, income: m.as === 'share' ? incomeTotal(plan)?.key : undefined },
     };
   });
+  for (const m of measures) if (isKept.has(m.key)) taken.set(m.key, { ...m, block: 0, colour: 'grey' });
   const open = !folded.has(MEASURES);
-  if (measures.length) blocks.push({ key: MEASURES, name: 'Percentages and averages', folds: true, open, columns: open ? measures : measures.slice(0, 1) });
+  const others = measures.filter((m) => !isKept.has(m.key));
+  if (others.length) blocks.push({ key: MEASURES, name: 'Percentages and averages', folds: true, open, columns: open ? others : others.slice(0, 1) });
   add(TYPES, 'Expense types', loose.filter((c) => types.includes(c)), false);
   add(INCOME, 'Income', loose.filter((c) => c.holds !== 'total' && c.income), false);
   for (const c of plan) if (heads.has(c.key) && !c.under) add(c.key, c.name, [c], true);
   add(OTHER, 'Other', loose.filter((c) => c.holds !== 'total' && !c.income), false);
   add(UNPLANNED, 'Not in totals', unplanned(book, months).map((o) => ({ key: catKey(o.name), name: o.name, income: false })), false);
-  return blocks;
+  if (!kept.length) return blocks;
+  blocks[0].columns = kept.flatMap((key) => taken.get(key) ?? []);
+  if (blocks[0].columns.length) return blocks;
+  return blocksOf(book, f, { folded, months, hidden, all });
 }
 
 export type TableRow =

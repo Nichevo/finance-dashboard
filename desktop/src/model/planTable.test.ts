@@ -5,7 +5,7 @@ import { figuresOf, type Figures } from './figures';
 import { canDrag, dropAt } from './planDrop';
 import { enter } from './planEdit';
 import { hiddenColumns } from './planHide';
-import { blocksOf, cellAt, colourOf, lastTwelve, MEASURES, nextTwelve, OTHER, rowsFrom, sumAt, timeOf, TOTALS, UNPLANNED, yearsOf, type Block } from './planTable';
+import { blocksOf, cellAt, colourOf, KEPT, lastTwelve, MEASURES, nextTwelve, OTHER, rowsFrom, sumAt, timeOf, TOTALS, UNPLANNED, yearsOf, type Block } from './planTable';
 import { shape } from './shape';
 
 const book = loadedBook();
@@ -70,6 +70,45 @@ describe('the columns', () => {
 
   it('say which of them no total counts', () => {
     expect(blocks().flatMap((b) => b.columns).filter((c) => c.uncounted).map((c) => c.name)).toEqual(['Fund from work', 'Transfers']);
+  });
+});
+
+describe('columns that stay in view', () => {
+  const having = (kept: string[], folded: string[] = [], more = {}) => blocksOf(book, f, { folded: new Set(folded), months: f.months, kept, ...more });
+  const names = (all: Block[]) => all.flatMap((b) => b.columns.map((c) => c.name));
+  const colours = (all: Block[]) => new Map(all.flatMap((b, i) => b.columns.map((c) => [c.name, c.colour ?? colourOf(all, i)] as const)));
+
+  it('come first in the order that was chosen, and are nowhere else', () => {
+    const all = having(['hobbies', '= left over']);
+    expect([all[0].key, names(all).slice(0, 2)]).toEqual([KEPT, ['Hobbies', 'Left over']]);
+    expect([...names(all)].sort()).toEqual([...names(blocks())].sort());
+    expect(all.every((b, i) => b.columns.length && b.columns.every((c) => c.block === i))).toBe(true);
+  });
+
+  it('keep their colour, and so do all the others', () => {
+    for (const folded of [[], ['= home']]) expect(colours(having(['= home', 'fuel', '= left over'], folded))).toEqual(colours(blocks(book, new Set(folded))).set('Fuel', 'c2'));
+  });
+
+  it('stay when their group folds away, and a kept total can still open it', () => {
+    expect(names(having(['fuel'], ['= car'])).slice(0, 1)).toEqual(['Fuel']);
+    const folded = having(['= car'], ['= car']);
+    expect([folded[0].columns[0].heading, folded[0].columns[0].open, folded.some((b) => b.key === '= car')]).toEqual(['Car', false, false]);
+    expect(having(['= car'])[0].columns[0].open).toBe(true);
+    expect(having(['= left over'], [TOTALS])[1].columns.map((c) => c.name)).toEqual([blocks()[0].columns[1].name]);
+  });
+
+  it('can be a percentage, and what isn’t there leaves no block behind', () => {
+    const share = blocks()[1].columns[0];
+    expect(having([share.key])[0].columns[0]).toMatchObject({ key: share.key, measure: share.measure });
+    expect(having(['nothing like it'])).toEqual(blocks());
+    expect(having(['fuel'], [], { hidden: new Map([['fuel', 'chosen']]) })[0].key).toBe(TOTALS);
+  });
+
+  it('don’t get in the way of dragging the others', () => {
+    const all = having(['= food', 'hobbies']);
+    const col = (name: string) => names(all).indexOf(name);
+    expect([canDrag(book.plan, all, col('Food'), false), dropAt(book.plan, all, { col: col('Fuel'), band: false }, col('Food'), false)]).toEqual([false, null]);
+    expect(dropAt(book.plan, all, { col: col('Fuel'), band: false }, col('Groceries'), true)).toMatchObject({ change: { under: '= food', after: 'groceries' }, line: col('Groceries') + 1 });
   });
 });
 

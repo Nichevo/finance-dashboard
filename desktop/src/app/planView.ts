@@ -1,7 +1,7 @@
 /** How the planning table is set up on this PC. */
 import { useMemo } from 'react';
 import type { PlanColumn } from '../model/book';
-import { headsOf, typesOf } from '../model/planColumns';
+import { headsOf, leftOverOf, typesOf } from '../model/planColumns';
 import { typesWithin } from '../model/planTable';
 import { USUAL, useSaved, type TableView } from './tableView';
 
@@ -16,6 +16,21 @@ export interface View extends TableView {
   closed: string[];
   /** Whether there are rows for budgets. */
   budgets: boolean;
+  /** The columns that stay beside the months. Missing until one was chosen or let go: then it is what is left over. */
+  kept?: string[];
+}
+
+export function keptIn(plan: PlanColumn[], { kept }: Pick<View, 'kept'>): string[] {
+  const usual = leftOverOf(plan)?.key;
+  return kept ?? (usual ? [usual] : []);
+}
+
+/** The kept columns with this one in front of another of them, or behind them all. */
+export function withKept(kept: string[], key: string, before?: string): string[] {
+  if (key === before) return kept;
+  const others = kept.filter((k) => k !== key);
+  const at = before === undefined ? -1 : others.indexOf(before);
+  return at < 0 ? [...others, key] : [...others.slice(0, at), key, ...others.slice(at)];
 }
 
 /** What was saved. An earlier version had one choice for the rows and the columns together, called `zoom`. */

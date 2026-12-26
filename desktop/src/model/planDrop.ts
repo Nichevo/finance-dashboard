@@ -2,7 +2,7 @@
 import type { PlanColumn } from './book';
 import { LOOSE, type DetailBlock } from './detailTable';
 import { mainOf, moneyIn } from './planColumns';
-import { INCOME, isGroup, MEASURES, OTHER, TOTALS, TYPES, UNPLANNED, type Block } from './planTable';
+import { INCOME, isGroup, KEPT, MEASURES, OTHER, TOTALS, TYPES, UNPLANNED, type Block } from './planTable';
 import { familyOf, planWith, type Change } from './shape';
 
 export interface Drop {
@@ -14,7 +14,7 @@ export interface Drop {
 }
 
 /** Blocks that say something about the whole plan. Nothing goes in or out of them this way. */
-const isFixed = (b: Block) => b.key === TOTALS || b.key === MEASURES || b.key === TYPES;
+const isFixed = (b: Block) => b.key === KEPT || b.key === TOTALS || b.key === MEASURES || b.key === TYPES;
 
 /** Whether this heading can be dragged. Overall totals and notes can't. */
 export function canDrag(plan: PlanColumn[], blocks: Block[], col: number, band: boolean): boolean {
@@ -71,7 +71,7 @@ export function dropAt(plan: PlanColumn[], blocks: Block[], from: { col: number;
     line = col + 1;
   } else {
     // Notes belong to the column in front of them.
-    const beside = over.words ? (columns[col - 1] ?? over) : over;
+    const beside = over.words && columns[col - 1]?.block === over.block ? columns[col - 1] : over;
     under = byKey.get(beside.key)?.under;
     const all = siblings(under).map((c) => c.key);
     if (right || over.words) [after, line] = [beside.key, behind(beside.key)];

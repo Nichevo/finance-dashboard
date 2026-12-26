@@ -138,20 +138,36 @@ function Eye({ off }: { off: boolean }) {
   );
 }
 
+function Pin({ off }: { off: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="1.1em" height="1.1em" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5.5 2h5M6.3 2v4.6L4.3 9.4h7.4L9.7 6.6V2M8 9.4V14" />
+      {off && <path d="M2.8 13.6 13.2 2.4" />}
+    </svg>
+  );
+}
+
 interface HeadToolsProps {
   name: string;
   isHidden: boolean;
   /** Missing when it can't be hidden. */
   onShow?: (isShown: boolean) => void;
   hideHint?: string;
+  /** Whether it stays beside the months, and what changes that. Missing where columns can't. */
+  keeping?: { isKept: boolean; onKeep: (isKept: boolean) => void };
   onChange: () => void;
   changeHint: string;
 }
 
 /** The small buttons over the corner of a heading while the mouse is on it. */
-export function HeadTools({ name, isHidden, onShow, hideHint = 'Hide it', onChange, changeHint }: HeadToolsProps) {
+export function HeadTools({ name, isHidden, onShow, hideHint = 'Hide it', keeping, onChange, changeHint }: HeadToolsProps) {
   return (
     <span className="tools">
+      {keeping && (
+        <button tabIndex={-1} aria-label={`${keeping.isKept ? 'Let go of' : 'Keep in view'} ${name}`} title={keeping.isKept ? 'Put it back in its own place' : 'Keep it in view, beside the months'} onClick={(e) => (e.stopPropagation(), keeping.onKeep(!keeping.isKept))}>
+          <Pin off={keeping.isKept} />
+        </button>
+      )}
       {onShow && (
         <button tabIndex={-1} aria-label={`${isHidden ? 'Show' : 'Hide'} ${name}`} title={isHidden ? 'Always show it' : hideHint} onClick={(e) => (e.stopPropagation(), onShow(isHidden))}>
           <Eye off={!isHidden} />
