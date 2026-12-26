@@ -573,7 +573,7 @@ export function Grid({ ref, label, size, headWidth, bands, groups, columns, fixe
               const at = group;
               group += g.columns;
               return (
-                <div role="columnheader" key={g.key} data-col={at} aria-colspan={g.columns} className={g.className} title={g.title} style={{ gridColumn: `span ${g.columns}` }} onClick={() => !pointed.current && onSelect({ at: { row: selection.at.row, col: at }, to: { row: selection.at.row, col: at + g.columns - 1 } })}>
+                <div role="columnheader" key={g.key} data-col={at} aria-colspan={g.columns} className={[g.className, at < fixed ? (at + g.columns === fixed ? 'stays edge' : 'stays') : ''].filter(Boolean).join(' ')} title={g.title} style={{ gridColumn: `span ${g.columns}`, ...(at < fixed ? { left: lefts[at] } : {}) }} onClick={() => !pointed.current && onSelect({ at: { row: selection.at.row, col: at }, to: { row: selection.at.row, col: at + g.columns - 1 } })}>
                   {g.head}
                 </div>
               );

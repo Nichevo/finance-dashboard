@@ -25,14 +25,6 @@ export function keptIn(plan: PlanColumn[], { kept }: Pick<View, 'kept'>): string
   return kept ?? (usual ? [usual] : []);
 }
 
-/** The kept columns with this one in front of another of them, or behind them all. */
-export function withKept(kept: string[], key: string, before?: string): string[] {
-  if (key === before) return kept;
-  const others = kept.filter((k) => k !== key);
-  const at = before === undefined ? -1 : others.indexOf(before);
-  return at < 0 ? [...others, key] : [...others.slice(0, at), key, ...others.slice(at)];
-}
-
 /** What was saved. An earlier version had one choice for the rows and the columns together, called `zoom`. */
 export function readView(saved: string | null): View {
   const usual: View = { ...USUAL, columns: 'categories', closed: [], budgets: true };

@@ -155,7 +155,8 @@ interface HeadToolsProps {
   hideHint?: string;
   /** Whether it stays beside the months, and what changes that. Missing where columns can't. */
   keeping?: { isKept: boolean; onKeep: (isKept: boolean) => void };
-  onChange: () => void;
+  /** Missing when there is nothing to change. */
+  onChange?: () => void;
   changeHint: string;
 }
 
@@ -173,9 +174,11 @@ export function HeadTools({ name, isHidden, onShow, hideHint = 'Hide it', keepin
           <Eye off={!isHidden} />
         </button>
       )}
-      <button tabIndex={-1} aria-label={`Change ${name}`} title={changeHint} onClick={(e) => (e.stopPropagation(), onChange())}>
-        ✎
-      </button>
+      {onChange && (
+        <button tabIndex={-1} aria-label={`Change ${name}`} title={changeHint} onClick={(e) => (e.stopPropagation(), onChange())}>
+          ✎
+        </button>
+      )}
     </span>
   );
 }

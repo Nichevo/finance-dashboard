@@ -91,9 +91,9 @@ export function dropDetail(plan: PlanColumn[], blocks: DetailBlock[], from: numb
   const block = blocks[over.block];
   const stays: Drop = { change: null, line: from, label: 'Stays here' };
   if (block.key === LOOSE) return mine.block === over.block ? stays : null;
-  // The plan's own figure stays in front.
-  const beside = right || !over.detail ? over : columns[col - 1];
-  const change: Change = { do: 'move', key: mine.key, under: block.key, ...(beside.detail ? { after: beside.key } : {}) };
+  // The plan's own figure stays in front. When that is kept in view somewhere else, nothing is in front of the first one.
+  const beside = right || !over.detail ? over : columns[col - 1]?.block === over.block ? columns[col - 1] : undefined;
+  const change: Change = { do: 'move', key: mine.key, under: block.key, ...(beside?.detail ? { after: beside.key } : {}) };
   if (beside === mine || planWith(plan, change) === plan) return stays;
-  return { change, line: columns.indexOf(beside) + 1, label: `Move ${mine.block === over.block ? 'within' : 'to'} ${block.name}` };
+  return { change, line: beside ? columns.indexOf(beside) + 1 : col, label: `Move ${mine.block === over.block ? 'within' : 'to'} ${block.name}` };
 }

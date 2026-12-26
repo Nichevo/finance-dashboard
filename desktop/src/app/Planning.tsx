@@ -20,6 +20,7 @@ import { allNames } from './categories';
 import { CellBar } from './CellBar';
 import { useChosen, type Place } from './chosen';
 import type { EntryBoxHandle } from './EntryBox';
+import { dropFixed, FIXED_HINT, pinFor } from './fixed';
 import { list, percent, plural, whole } from './format';
 import { calledIn, whyNot } from './formulaWords';
 import { Beside, PlanningGraphs, useGraphs } from './Graphs';
@@ -27,7 +28,7 @@ import { Grid, type Cell, type GridHandle, type GridText, type Heading } from '.
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
-import { COLUMNS, keptIn, useFolds, useView, withColumn, withKept, type View } from './planView';
+import { COLUMNS, keptIn, useFolds, useView, withColumn, type View } from './planView';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, showing, useYears, widthFor, widthOfText } from './tableView';
@@ -135,7 +136,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
                   name={c.name}
                   isHidden={!!c.hidden}
                   onShow={c.measure ? undefined : (isShown) => showColumn(c, isShown)}
-                  keeping={{ isKept: b.key === KEPT, onKeep: (isKept) => setView({ kept: isKept ? withKept(kept, c.key) : kept.filter((k) => k !== c.key) }) }}
+                  keeping={pinFor(kept, c.key, (kept) => setView({ kept }))}
                   hideHint={isHead || (b.key === KEPT && heads.has(c.key) && !c.depth) ? 'Hide the whole group' : undefined}
                   onChange={() => shapeColumn(c)}
                   changeHint={c.measure ? 'Choose the percentages and averages' : b.key === TYPES ? 'Choose what counts in it' : 'Change its name or its group'}
@@ -159,7 +160,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
             <span aria-hidden="true">{b.open ? '▾' : '▸'}</span> {b.open || !isGroup(b) ? b.name : ''}
           </button>
         ) : (
-          <span title={b.key === KEPT ? 'These stay beside the months. Drag another heading here to keep that in view as well.' : undefined}>{b.name}</span>
+          <span title={b.key === KEPT ? FIXED_HINT : undefined}>{b.name}</span>
         )}
         {(b.key === MEASURES || b.key === TYPES) && (
           <button aria-label={`Change the ${b.name.toLowerCase()}`} title={b.key === TYPES ? 'Choose which categories count in each' : 'Choose which ones there are'} onClick={() => shapeColumn(b.columns[0])}>
@@ -320,11 +321,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   };
   const dropPlace = (h: Heading, col: number, right: boolean) => {
     const c = columns[h.col];
-    if (col < fixed && h.band === undefined) {
-      const line = col + (right ? 1 : 0);
-      const next = withKept(kept, c.key, columns.slice(line, fixed).find((x) => x.key !== c.key)?.key);
-      return { line, label: `${c.name}: ${h.col < fixed ? 'move within what stays in view' : 'keep it in view'}`, drop: () => setView({ kept: next }) };
-    }
+    if (col < fixed && h.band === undefined) return dropFixed(columns, fixed, h.col, col, right, kept, (kept) => setView({ kept }));
     if (h.col < fixed) return null;
     const d = dropAt(plan, blocks, { col: h.col, band: h.band !== undefined }, col, right);
     const drop = (change: Change) => {

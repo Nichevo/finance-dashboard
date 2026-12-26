@@ -75,7 +75,7 @@ in front of its columns.
   what a whole year of it has: everything added up, the average or the last one.
 - No total counts these columns. A forecast in the plan can look at them, so a price that you type here changes the
   bills ahead.
-- Columns hide, move, and get another name as in the planning table.
+- Columns hide, move, stay in view beside the months, and get another name as in the planning table.
 
 ## The holdings table
 
@@ -88,6 +88,8 @@ colours are those of the planning table: orange is what it was worth, green is a
 - With more than one figure, only the values can be typed in. Values that are pasted from another sheet pass over the columns
   between them.
 - A forecast is the month before, with its expected growth and what the plan pays in. You can type over it.
+- The pin on a heading keeps it in view beside the months, as in the planning table. With more than one figure, all of them stay
+  there. Values that are pasted go in the order that the table shows, so one that is fixed is passed over there.
 - The line above the table says how a figure came about, such as how much was paid in and how much it grew.
 - The ✎ beside a name opens what it is: an investment, a loan, an account, or something that doesn't count in your
   wealth, and which columns of the plan pay into it.
