@@ -180,6 +180,20 @@ that needs a column or a tab more.
 - What the app gets has the numbers as Google writes them, so no look from here changes anything there. The spreadsheet copy looks as the tool does.
 - A master file that this version has saved can't be opened by one before 0.20.0.
 
+### Sorting a list, or showing only some of it
+
+- **Sort and filter**, the arrow that comes beside the letter of a column when the mouse is there, Alt+↓, or a right-click: sorts the rows by that
+  column, or shows only those with what is ticked, with certain words, or from one amount or day to another. A month or a year can be typed for a day.
+  Several columns can each leave something out, and what was sorted by before says what goes first where the last one is the same.
+- This is about what is shown and nothing else. Rows keep their numbers and stay where they are in the sheet, so formulas and totals go on as before,
+  there is nothing to take to Google or to undo, and the app doesn't notice.
+- The tool finds the list by itself: rows under each other without an empty one between them. The headings above them, titles and totals stay in
+  place, and so does everything above and below. A tab can have more than one list, and one of them at a time is sorted or shown in part.
+- The line below the table says how many rows are shown and by what, with a click to get everything back. It stays like that until you leave the tool.
+- A row doesn't move, or go out of sight, while you type in it. When something changed since, **Sort again** or **Filter again** goes by it.
+- Copying, pasting, filling and removing rows only touch the rows that are shown. A new row goes in beside the selected one, in the sheet and in what is
+  shown. In a formula, rows that aren't next to each other in the sheet are named one by one.
+
 ### Resetting the plan
 
 A plan by age follows the figures of this tool, so it moves along with everything that is typed, and nobody can be far from it.
@@ -340,6 +354,7 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     columns that come and go (`tabRows.ts`) with every formula after that (`rowSteps.ts`), what cells look like and what stays in view
     (`tabLooks.ts`, `colours.ts`), whole tabs and what a fresh copy leaves of all this (`tabList.ts`), also when rows came and went in the
     sheet itself (`lineMatch.ts`), and how the master file has them (`tabFile.ts`)
+  - the lists in a tab, sorted or only some of their rows (`lists.ts`)
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)

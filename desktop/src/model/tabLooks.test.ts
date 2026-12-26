@@ -106,7 +106,7 @@ describe('what a cell looks like', () => {
 
   it('can be copied without what is in the cell', () => {
     const clip = copyArea(tabOf(mine), area('B5:C5'), () => '');
-    const some = (from: string, rows: number, cols: number) => pasteInto(mine, THINGS, { entries: pasteLooks(area(`${from}:H30`), { rows, cols }, clip) });
+    const some = (from: string, rows: number, cols: number) => pasteInto(mine, THINGS, { entries: pasteLooks(mine.tabs.find((t) => t.name === THINGS)!, area(`${from}:H30`), { rows, cols }, clip) });
     const next = some('B8', 2, 1);
     expect([look(next, 'B8'), look(next, 'B9'), look(next, 'C9')]).toEqual([look(mine, 'B5'), look(mine, 'B5'), look(mine, 'C5')]);
     expect(at(next, 'B9')!.v).toBe(at(mine, 'B9')!.v);

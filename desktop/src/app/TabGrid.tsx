@@ -49,6 +49,10 @@ interface Props {
   /** The rows and columns that Google doesn't have yet, by their numbers in the sheet. */
   isNew: { rows: Set<number>; columns: Set<number> };
   frozen: Cell;
+  /** The list that is sorted or that shows only some of its rows: which rows of the sheet it has, and what each column does to it. */
+  listed: { first: number; last: number; by: ReadonlyMap<number, Listing> } | null;
+  /** Opens what sorts and filters by this column, at this place in the window. */
+  onList: (column: number, x: number, y: number) => void;
   cell: (row: number, col: number) => TabCellView;
   selection: Selection;
   onSelect: (s: Selection) => void;
@@ -74,6 +78,14 @@ interface Props {
   onWidth?: (columns: number[], width: number | null) => void;
 }
 
+/** What a column does to the list that it is in. */
+export interface Listing {
+  /** The rows are sorted by it. */
+  sort?: 'up' | 'down';
+  /** Only rows with something in it are shown. */
+  isPart?: boolean;
+}
+
 interface Edit {
   cell: Cell;
   text: string;
@@ -88,6 +100,7 @@ interface LineProps {
   index: number;
   number: number;
   isNew: boolean;
+  isListed: boolean;
   columns: Props['columns'];
   lefts: number[];
   frozen: number;
@@ -106,10 +119,10 @@ interface LineProps {
   editing?: number;
 }
 
-const Line = memo(function Line({ index, number, isNew, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
+const Line = memo(function Line({ index, number, isNew, isListed, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
   return (
     <div role="row" aria-rowindex={index + 1} className="tab-row" style={top === undefined ? undefined : { top }}>
-      <div role="rowheader" data-row={index} className={['tab-number', from >= 0 && 'on', isNew && 'new'].filter(Boolean).join(' ')} title={isNew ? 'Google doesn’t have this row yet' : undefined}>
+      <div role="rowheader" data-row={index} className={['tab-number', from >= 0 && 'on', isNew && 'new', isListed && 'listed'].filter(Boolean).join(' ')} title={isNew ? 'Google doesn’t have this row yet' : undefined}>
         {number}
       </div>
       {columns.map(({ col }, i) => {
@@ -129,7 +142,7 @@ const Line = memo(function Line({ index, number, isNew, columns, lefts, frozen, 
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
+export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, listed, onList, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EntryBoxHandle>(null);
   const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
@@ -206,8 +219,17 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     box.current?.focus({ preventScroll: true });
   };
 
+  /** Under the letter of its column. */
+  const openList = (col: number) => {
+    const { left, bottom } = box.current!.querySelector(`.tab-letter[data-col="${col}"]`)!.getBoundingClientRect();
+    // It gets the focus back when that closes.
+    box.current!.focus({ preventScroll: true });
+    onList(col, left, bottom);
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== box.current) return;
+    // As in other programs with sheets.
+    if (e.altKey && e.key === 'ArrowDown') return e.preventDefault(), openList(at.col);
     onTableKey(e, {
       selection, last, start, onSelect, onClear, onLook,
       onLines: (isOut) => onLines(wholeColumns && !wholeRows ? 'columns' : 'rows', isOut),
@@ -252,7 +274,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     pointed.current = null;
     const el = e.target as HTMLElement;
     const c = under(e.clientX, e.clientY);
-    if (e.button || !c || el.closest('input')) return;
+    if (e.button || !c || el.closest('input, .by')) return;
     const what = el.closest('.side') ? 'width' : el.closest('.fill') ? 'fill' : el.closest('.tab-letter') ? 'columns' : el.closest('.tab-number') ? 'rows' : 'select';
     if (what === 'select' && point({ at: c, to: c })) {
       pointed.current = c;
@@ -341,6 +363,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         index={index}
         number={rows[index]}
         isNew={isNew.rows.has(rows[index])}
+        isListed={!!listed && rows[index] >= listed.first && rows[index] <= listed.last}
         columns={columns}
         lefts={lefts}
         frozen={frozen.col}
@@ -421,8 +444,9 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         <div role="row" className="tab-row">
           <div className="tab-number" />
           {columns.map(({ col }, i) => (
-            <div role="columnheader" key={col} data-col={i} title={isNew.columns.has(col) ? 'Google doesn’t have this column yet' : undefined} className={['tab-letter', i >= block.left && i <= block.right && 'on', isNew.columns.has(col) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={i < frozen.col ? { left: lefts[i] } : undefined}>
+            <div role="columnheader" key={col} data-col={i} aria-label={colLetters(col)} title={isNew.columns.has(col) ? 'Google doesn’t have this column yet' : undefined} className={['tab-letter', i >= block.left && i <= block.right && 'on', isNew.columns.has(col) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={i < frozen.col ? { left: lefts[i] } : undefined}>
               {colLetters(col)}
+              <ListButton its={listed?.by.get(col)} onOpen={() => (edit && finish(0, 0), openList(i))} />
               {onWidth && <i aria-hidden="true" className="side" title="Drag to make it wider or narrower. A double click fits it to what is in it." />}
             </div>
           ))}
@@ -434,6 +458,23 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
       </div>
       {side && <i className="new-side" style={{ left: side.to, height: (rows.length + 1) * high }} />}
     </div>
+  );
+}
+
+const SAYS = { up: 'sorted by this column', down: 'sorted by this column, from the other end' };
+
+/** Beside the letter of a column. Without anything to say it is only there when the mouse is. */
+function ListButton({ its, onOpen }: { its?: Listing; onOpen: () => void }) {
+  const says = [its?.isPart && 'only some rows are shown by this column', its?.sort && SAYS[its.sort]].filter(Boolean).join(', and ');
+  return (
+    <button className={its ? 'by on' : 'by'} tabIndex={-1} aria-label="Sort or filter by this column" title={`${says ? `${says[0].toUpperCase()}${says.slice(1)}` : 'Sort or filter by this column'} (Alt+↓)`} onMouseDown={(e) => e.preventDefault()} onClick={onOpen}>
+      {its?.sort === 'up' ? '↑' : its?.sort === 'down' ? '↓' : ''}
+      {its?.isPart ? (
+        <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">
+          <path d="M0.5 1h9L6 5.2V9L4 8V5.2z" fill="currentColor" />
+        </svg>
+      ) : its ? null : '▾'}
+    </button>
   );
 }
 

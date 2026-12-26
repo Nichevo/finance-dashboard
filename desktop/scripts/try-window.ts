@@ -421,6 +421,30 @@ try {
     const rows = things().cells.flatMap((line, i) => (line[1]?.v === 'Bookcase' ? [i] : []));
     return rows.length === 1 && things().cells[rows[0]][3]?.v === 399 && things().cells[rows[0]][6]?.f === `D${rows[0] + 1}/E${rows[0] + 1}` && things().cells[0][6]?.f === 'SUM(G4:G16)';
   });
+  // That list by price, with only some of its rooms. In the sheet nothing moves.
+  const asWas = JSON.stringify(things().cells);
+  const letter = (n: number) => page.locator(`.tab-letter[data-col="${n}"]`);
+  const sorting = page.getByRole('dialog', { name: /^Sort or filter by column/ });
+  const listed = async () => (await page.locator('.tab-number.listed').allTextContents()).map(Number);
+  const inSheet = await listed();
+  await letter(0).hover();
+  await letter(0).getByRole('button').click();
+  for (const room of ['Laundry', 'Lounge']) await sorting.getByRole('checkbox', { name: new RegExp(`^${room}`) }).uncheck();
+  await page.keyboard.press('Escape');
+  await letter(3).hover();
+  await letter(3).getByRole('button').click();
+  await sorting.getByRole('button', { name: 'Largest first' }).click();
+  await page.getByText(/^\d+ of \d+ rows shown\.$/).waitFor();
+  await page.locator('footer.key').getByText('Sorted by Paid, largest first.').waitFor();
+  const amounts = (await listed()).map((row) => Number(things().cells[row - 1][3]?.v));
+  if (inSheet.length || amounts.length < 4 || amounts.some((n, i) => n > amounts[i - 1])) throw new Error(`The list isn’t sorted by price: ${amounts}`);
+  console.log(`ok  the list is sorted by price, with ${amounts.length} of its rows: ${amounts.join(', ')}`);
+  await picture(page, '20b a list by price');
+  await page.keyboard.press('Escape');
+  await page.locator('footer.key').getByRole('button', { name: 'Show all' }).click();
+  await page.getByRole('button', { name: 'The sheet’s order' }).click();
+  if ((await listed()).length || JSON.stringify(things().cells) !== asWas) throw new Error('Sorting changed something in the sheet.');
+
   // Trying things out leaves the plan alone, until it is kept.
   await screens.getByRole('button', { name: 'FIRE' }).click();
   await page.getByRole('button', { name: 'Try things out' }).click();
