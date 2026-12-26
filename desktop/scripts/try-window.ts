@@ -558,7 +558,7 @@ try {
   const inBook = rowsInFile().filter((r) => r.kind === 'card' && r.category).length;
   if (cards !== inBook) throw new Error(`The copy for the app has ${cards} card rows with a category, and the master file has ${inBook}.`);
   console.log(`ok  the app gets a locked copy, with ${inApp.months.length} months and all ${cards} card rows`);
-  if (inApp.data.columns.not_there?.length !== inApp.data.columns.salary.length) throw new Error('The app doesn’t have the column that its settings name now.');
+  if (!inApp.data.columns.not_there?.includes('Raise')) throw new Error('The app doesn’t have the column that its settings name now.');
   console.log('ok  and it goes by the settings as they are in the tool');
 
   const second = spawn(exe, { env });
