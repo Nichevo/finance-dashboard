@@ -232,13 +232,15 @@ those names in place of the cells: `=IF(A12<[Stop at age],0,…)`.
 - Another value there changes the plan, the same as typing it into the cell, and Undo takes it back. What the formulas compare with words,
   such as `Y`, is a choice. What a formula works out above the plan is there as well, without a box.
 - At the top are the ones with which the plan comes to something else now. A choice that is set to Yes can bring others along. **Show …
-  more** has the rest: those that make no difference now, those about one column, such as how much dearer it gets in a year, and those for
-  other figures in the table.
+  more** has the rest: those that make no difference now, those about one column that stand higher up in the sheet, those for other figures
+  in the table, and numbers that no formula looks at.
+- A percentage that only has the heading of a column to go by, and that formulas make that grow with, is called after both: `House value growth`.
 - A click on a name shows which columns go by it, and is where it gets a name of your own or goes to the top or away from there. Names are in
   the master file (`variables`), by what the sheet calls the cell, so they stay when rows come in. Google never sees them.
 - While you type a formula, a click on a variable puts its name in. A name can be typed as well, between square brackets.
-- The table starts with its headings, and those stay in view. The row above them is there too when it says what columns have in common.
-  **Show their rows in the table** brings back everything above it.
+- The headings of the plan are where the letters of the columns would be, with the words right above them that say what columns have in common.
+  A double click gives one another name, unless the app finds the column by it. Which column it is in the sheet shows when you point at it,
+  and in the box above the table. **Show their rows in the table** brings back the letters, and everything above the plan.
 
 The cells stay where they are, and a formula is kept with `$B$8` and not with the name. So what goes to Google, the spreadsheet copy and the
 app are the same with names or without. A name that only comes from the heading of a column isn't used in formulas, because it would look
@@ -347,8 +349,8 @@ called what the file is, up to the first dash: **Investments** for "Investments 
 ## The graphs beside the tables
 
 A few graphs that the finance app has as well stand to the right of the tables. They go by the figures of this tool, so they
-change along with what you type. There is nothing to set about them. **Graphs** above a table hides them on every screen, and in a
-window narrower than about 1,160 pixels they hide by themselves.
+change along with what you type. There is nothing to set about them. **Hide graphs** above them gives the table that room, on
+every screen, and the tick for **Graphs** at the top brings them back. In a window narrower than about 1,160 pixels they hide by themselves.
 
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
   chosen cell is in. Below it is what is left over in each month of this year and the next two.

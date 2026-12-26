@@ -4,11 +4,11 @@
  * place of the cells: "=IF(A12<[Stop at age],…)" is "=IF(A12<$B$8,…)" in the sheet.
  */
 import type { Book } from './book';
-import type { PlanByAge, PlanPlace } from './graphs';
+import { planIn, type PlanByAge, type PlanPlace } from './graphs';
 import { cellId, inputsOf, labelOf, lookedAt } from './resets';
 import { partsFor, type Calc } from './sheetCalc';
 import { cellName, Fault, NotAFormula, partsOf, type One, type Part } from './sheetFormula';
-import { kindOf } from './tabEdit';
+import { enterCells, kindOf } from './tabEdit';
 import { cellIn, type Tab, type TabCell } from './tabs';
 import { catKey, squash } from './text';
 import { reachOf } from './tryOut';
@@ -40,6 +40,10 @@ export interface Variable {
   isInPlan: boolean;
   /** It is about one column of the plan, such as how much dearer food gets in a year. */
   isDetail?: true;
+  /** It stands right above the heading of that column. */
+  isNear?: true;
+  /** No formula goes by it now. */
+  isUnused?: true;
   /** Formulas have its name. One that only goes by the heading of a column doesn't, because that means the column there. */
   isCalled?: true;
   top?: boolean;
@@ -76,6 +80,27 @@ function wordsAsked(tab: Tab): Map<number, Set<string>> {
   return out;
 }
 
+/** The cells that say how much more something gets, such as 2% in "(1+$E$8)" or in "D15+D15*D$5". */
+function growthsIn(tab: Tab): Set<number> {
+  const out = new Set<number>();
+  const take = (p: Part) => p.is === 'cell' && p.tab === undefined && out.add(cellId(p.row, p.col));
+  const from = (a: Part, b: Part) => {
+    if (a.is === 'value' && a.v === 1) take(b);
+    if (a.is !== 'cell' || b.is !== 'sign' || b.sign !== '*') return;
+    const isSame = (x: Part) => x.is === 'cell' && x.row === a.row && x.col === a.col && x.tab === a.tab;
+    if (isSame(b.a)) take(b.b);
+    else if (isSame(b.b)) take(b.a);
+  };
+  for (const line of tab.cells) {
+    for (const c of line) {
+      const parts = c?.f === undefined ? null : partsFor(c.f);
+      if (!parts) continue;
+      for (const p of partsOf(parts)) if (p.is === 'sign' && p.sign === '+') (from(p.a, p.b), from(p.b, p.a));
+    }
+  }
+  return out;
+}
+
 /** What a variable can be, when that is a choice. */
 function optionsOf(v: string | boolean, words: Set<string> | undefined): string[] | null {
   if (typeof v === 'boolean') return ['TRUE', 'FALSE'];
@@ -85,22 +110,26 @@ function optionsOf(v: string | boolean, words: Set<string> | undefined): string[
   return options.size > 1 ? [...options] : null;
 }
 
-interface Listed extends Pick<Variable, 'cell' | 'row' | 'col' | 'label' | 'isWorkedOut' | 'words'> {
+interface Listed extends Pick<Variable, 'cell' | 'row' | 'col' | 'label' | 'isWorkedOut' | 'isUnused' | 'words'> {
   has: TabCell;
   /** What the sheet calls it, also when something else has the same name. */
   said: string;
 }
 
-/** The cells above the plan that formulas go by, column by column. What stands together in the sheet is about the same thing. */
+/**
+ * The cells above the plan that formulas go by, column by column. What stands together in the sheet is about the same thing.
+ * After those come the numbers that no formula looks at, so that nothing gets lost when its row is out of view.
+ */
 function listedIn(tab: Tab, place: PlanPlace): Listed[] {
   const [isInput, inTable] = [inputsOf(tab), lookedAt(tab, place.head + 1)];
   const all = tab.cells.slice(0, place.head - 1).flatMap((line, r) => Array.from(line, (has, c): Listed[] => {
     const [row, col] = [r + 1, c + 1];
     const isWorkedOut = has?.f !== undefined;
-    if (!has || !(isWorkedOut ? inTable.has(cellId(row, col)) : isInput(row, col))) return [];
+    const isUsed = isWorkedOut ? inTable.has(cellId(row, col)) : isInput(row, col);
+    if (!has || (!isUsed && (isWorkedOut || typeof has.v !== 'number'))) return [];
     const { name, at } = labelOf(tab, place, row, col, isInput, () => null);
-    return [{ cell: cellName(row, col), row, col, has, said: name, label: name, ...(isWorkedOut ? { isWorkedOut } : {}), ...(at ? { words: at } : {}) }];
-  }).flat()).sort((a, b) => a.col - b.col || a.row - b.row);
+    return [{ cell: cellName(row, col), row, col, has, said: name, label: name, ...(isWorkedOut ? { isWorkedOut } : {}), ...(isUsed ? {} : { isUnused: true }), ...(at ? { words: at } : {}) }];
+  }).flat()).sort((a, b) => Number(!!a.isUnused) - Number(!!b.isUnused) || a.col - b.col || a.row - b.row);
   const taken = new Set<string>();
   return all.map((v) => {
     const isFree = !taken.has(catKey(v.said));
@@ -112,16 +141,21 @@ function listedIn(tab: Tab, place: PlanPlace): Listed[] {
 /** The variables of a plan by age. */
 export function variablesIn(tab: Tab, place: PlanPlace, plan: PlanByAge, calc: Calc): Variable[] {
   const counts = reachOf(tab, plan.rows.map((row) => ({ row, col: plan.col })));
-  const asked = wordsAsked(tab);
-  return listedIn(tab, place).flatMap(({ has, said: _, words, ...at }): Variable[] => {
+  const [asked, growths] = [wordsAsked(tab), growthsIn(tab)];
+  return listedIn(tab, place).flatMap(({ has, said, words, ...at }): Variable[] => {
     const { row, col, isWorkedOut } = at;
     const value = isWorkedOut ? calc.value(tab.name, row, col) : (has.v ?? null);
     const kind = kindOf(tab.looks[has.s ?? 0]?.format);
     const isHeading = words?.row === place.head;
+    const isDetail = isHeading && (isWorkedOut || kind === 'percent');
+    // "House value" is not what 2% is, so this says what it does to that. Then it can stand in formulas as well.
+    const isGrowth = isDetail && kind === 'percent' && growths.has(cellId(row, col));
     const v: Variable = {
-      ...at, name: at.label, value,
+      ...at, name: isGrowth ? `${said} growth${at.label.slice(said.length)}` : at.label, value,
       isInPlan: counts.has(cellId(row, col)),
-      ...(isHeading && (isWorkedOut || kind === 'percent') ? { isDetail: true } : {}),
+      ...(isDetail ? { isDetail: true } : {}),
+      ...(isDetail && row === place.head - 1 ? { isNear: true } : {}),
+      ...(isGrowth && row === place.head - 1 ? { isCalled: true } : {}),
       ...(words && !isHeading ? { isCalled: true, words } : {}),
     };
     if (typeof value === 'number') return [kind === 'date' ? v : { ...v, step: stepOf(value, kind === 'percent') }];
@@ -139,7 +173,7 @@ export function withOwnWays(all: Variable[], own: Record<string, OwnWay> = {}): 
     const { name, top } = ways[i];
     return {
       ...v,
-      ...(name ? { name, isCalled: true } : given.has(catKey(v.label)) ? { name: `${v.label} (${v.cell})` } : {}),
+      ...(name ? { name, isCalled: true } : given.has(catKey(v.name)) ? { name: `${v.name} (${v.cell})` } : {}),
       ...(top === undefined ? {} : { top }),
     };
   });
@@ -155,7 +189,33 @@ export function ownNames(tab: Tab, place: PlanPlace, own: Record<string, OwnWay>
 }
 
 /** Whether it stands at the top. `counting` are the cells with which the plan comes to something else. */
-export const isAtTop = (v: Variable, counting: ReadonlySet<string>) => v.top ?? (v.isInPlan && !v.isDetail && counting.has(v.cell));
+export const isAtTop = (v: Variable, counting: ReadonlySet<string>) => v.top ?? (v.isInPlan && (!v.isDetail || !!v.isNear) && counting.has(v.cell));
+
+/** Words in the row right above the headings that say what the columns below have in common, up to the next ones or to a column without a heading. */
+export function groupsAbove(tab: Tab, head: number, all: Variable[]): { col: number; last: number; text: string }[] {
+  const own = new Set(all.flatMap((v) => [cellId(v.row, v.col), ...(v.words ? [cellId(v.words.row, v.words.col)] : [])]));
+  const hasWords = (row: number, col: number) => typeof cellIn(tab, row, col)?.v === 'string' && !!squash(String(cellIn(tab, row, col)!.v));
+  const cols = Array.from(tab.cells[head - 2] ?? [], (c, i) => (c?.f === undefined && hasWords(head - 1, i + 1) && !own.has(cellId(head - 1, i + 1)) ? [i + 1] : [])).flat();
+  return cols.map((col, i) => {
+    let last = col;
+    while (last + 1 < (cols[i + 1] ?? Infinity) && hasWords(head, last + 1)) last++;
+    return { col, last, text: squash(String(cellIn(tab, head - 1, col)!.v)) };
+  });
+}
+
+/** Gives a column of the plan another name. When that can't be done, it says why. */
+export function renameHeading(book: Book, tab: Tab, place: PlanPlace, headers: Record<string, string>, col: number, name: string): Book | string {
+  const [said, was] = [squash(name), cellIn(tab, place.head, col)];
+  const old = squash(String(was?.v ?? ''));
+  if (said === old && was?.f === undefined) return book;
+  if (was?.f !== undefined) return `A formula in ${cellName(place.head, col)} says what this column is called.`;
+  const finds = Object.values(headers).some((h) => old && catKey(h.split('#')[0]) === catKey(old));
+  if (finds) return `The app finds this column by its name, ${old}, so it has to stay that. The app’s settings have it under plan_columns.`;
+  const next = enterCells(book, tab.name, [{ row: place.head, col, to: said ? { v: said } : null }]);
+  // Without settings for them, the tool finds the ages and the investments by the usual words.
+  const [before, after] = [place, planIn(next.tabs.find((t) => t.name === tab.name)!, headers)].map((p) => JSON.stringify(p));
+  return before === after ? next : 'The tool finds the plan by the names of its columns, and with this one it would find another.';
+}
 
 /** Names go between square brackets in a formula, so they can't have those themselves. */
 const clean = (name: string) => squash(name.replace(/\[/g, '(').replace(/\]/g, ')'));

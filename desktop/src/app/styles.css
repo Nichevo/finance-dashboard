@@ -88,8 +88,20 @@ small,
   width: 348px;
   overflow-y: auto;
 }
-.graphs:empty {
+.graphs:empty,
+.graphs:not(:has(> :not(.hide))) {
   display: none;
+}
+.graphs > .hide {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  flex: none;
+  align-self: flex-end;
+  margin-bottom: -6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg);
 }
 .graph {
   flex: none;
@@ -2927,6 +2939,34 @@ dialog::backdrop {
   text-align: left;
   overflow-wrap: anywhere;
 }
+/* What several columns have in common, over all of them. */
+.tab-letter.grouped {
+  z-index: 1;
+  overflow: visible;
+}
+/* The start of a long name says more than its end. */
+.tab-letter.named > span {
+  max-height: calc(45px * var(--size, 1));
+  overflow: hidden;
+}
+.tab-letter > .group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  padding-top: 2px;
+  border-bottom: 1px solid #b9c1cc;
+  background: #e3e8ee;
+  color: var(--muted);
+  font-size: 0.9em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* It stays in view for as long as one of its columns is. */
+.tab-letter > .group > span {
+  position: sticky;
+  padding: 0 4px;
+}
 .tab-letter.named.none {
   color: #98a1ad;
   font-weight: 400;
@@ -3071,11 +3111,6 @@ dialog::backdrop {
 .tab-cell.tried {
   background: #cfeaf3 !important;
   font-weight: 600;
-}
-/* It stands above the table by its name. */
-.tab-cell.moved {
-  color: #a8b0b5 !important;
-  font-weight: 400 !important;
 }
 .tab-cell.changed::after,
 .tab-letter.new::after,

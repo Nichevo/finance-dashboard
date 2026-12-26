@@ -253,8 +253,9 @@ try {
   await screens.getByRole('button', { name: 'FIRE' }).click();
   const inTab = (row: number, col: number) => page.locator(`#tab-${row - 1}-${col - 1}`);
   const stopEarly = () => bookInFile().tabs.find((t) => t.name === 'Stop early')!;
-  // The table starts with its headings. What was above them stands above the table, by name.
-  const inPlan = (row: number, col: number) => inTab(row - 9, col);
+  // Its headings, in row 10, are where the letters would be. What was above them stands above the table, by name.
+  const inPlan = (row: number, col: number) => inTab(row - 10, col);
+  await page.getByRole('columnheader', { name: 'At the start', exact: true }).waitFor();
   const variables = page.getByRole('region', { name: 'Variables' });
   const stopAt = variables.getByRole('textbox', { name: 'Stop at age' });
   const spentAt55 = await inPlan(21, 5).textContent();
@@ -398,6 +399,10 @@ try {
     console.log(`ok  the graph “${title}” is there`);
     await picture(page, `${n} graphs, ${screen.toLowerCase()}`);
   }
+  await graphs.getByRole('button', { name: /^Hide graphs/ }).click();
+  await graphs.waitFor({ state: 'detached' });
+  await page.getByLabel('Graphs', { exact: true }).check();
+  await graphs.waitFor();
   // What was planned, and is bought now.
   await graphs.getByRole('listitem').filter({ hasText: 'Bookcase' }).getByRole('button', { name: 'Bought it' }).click();
   const buying = page.getByRole('dialog');

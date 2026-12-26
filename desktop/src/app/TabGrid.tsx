@@ -1,6 +1,6 @@
 /**
  * A tab of the workbook the way that a sheet shows it: letters above the columns, numbers beside the rows, the sheet's
- * own colours and widths, and the rows and columns that stay in view. A list by itself has its headings there instead of
+ * own colours and widths, and the rows and columns that stay in view. A list by itself and a plan by age have their headings there instead of
  * the letters. It draws only the rows in view.
  */
 import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
@@ -38,6 +38,8 @@ export interface ColumnName {
   style?: CSSProperties;
   /** Google has another name there, or none. */
   isChanged: boolean;
+  /** What it has in common with the columns behind it, over all of those together. */
+  group?: { text: string; width: number };
 }
 
 export interface TabGridHandle {
@@ -62,7 +64,7 @@ interface Props {
   /** The rows and columns that Google doesn't have yet, by their numbers in the sheet. */
   isNew: { rows: Set<number>; columns: Set<number> };
   frozen: Cell;
-  /** What the columns are called, for a list by itself. Without it, they have their letters. */
+  /** What the columns are called, for a list by itself or a plan by age. Without it, they have their letters. */
   names?: ColumnName[];
   /** Gives a column another name. */
   onName?: (column: number, name: string) => void;
@@ -157,11 +159,14 @@ const Line = memo(function Line({ index, number, isNew, isListed, columns, lefts
   );
 });
 
+/** A name such as Total_Costs can go on to the next line after the _. */
+const inParts = (name: string) => name.replace(/_/g, '_\u200b');
+
 /** Over how many lines the names of the columns go. */
 function linesOf(names: ColumnName[], columns: Props['columns'], size: number): number {
   const linesIn = (text: string, width: number) => {
     let [lines, line] = [1, ''];
-    for (const word of text.split(' ')) {
+    for (const word of inParts(text).split(/ |(?<=\u200b)/)) {
       const next = line ? `${line} ${word}` : word;
       if (line && widthInTab(next, true) * size > width) [lines, line] = [lines + 1, word];
       else line = next;
@@ -188,7 +193,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   /** The menu that opens once the button is let go, because that would close it again. */
   const opens = useRef<(() => void) | null>(null);
   const high = Math.round(ROW * size);
-  const headHigh = useMemo(() => (names ? Math.max(high, Math.round(linesOf(names, columns, size) * NAME_LINE * size + NAME_EDGE)) : high), [names, columns, size, high]);
+  const headHigh = useMemo(() => (names ? Math.max(high, Math.round((linesOf(names, columns, size) + (names.some((n) => n.group) ? 1 : 0)) * NAME_LINE * size + NAME_EDGE)) : high), [names, columns, size, high]);
   /** The column that gets another name now. */
   const [naming, setNaming] = useState<number | null>(null);
   const headWidth = Math.round(HEAD * size);
@@ -486,7 +491,12 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         <div role="row" className="tab-row" style={names && { height: headHigh }}>
           <div className="tab-number" />
           {columns.map(({ col }, i) => (
-            <div role="columnheader" key={col} data-col={i} aria-label={names?.[i].text || colLetters(col)} title={titleOf(i)} className={['tab-letter', names && (names[i].text ? 'named' : 'named none'), i >= block.left && i <= block.right && 'on', (isNew.columns.has(col) || names?.[i].isChanged) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={{ ...names?.[i].style, ...(i < frozen.col ? { left: lefts[i] } : {}) }}>
+            <div role="columnheader" key={col} data-col={i} aria-label={names?.[i].text || colLetters(col)} title={titleOf(i)} className={['tab-letter', names && (names[i].text ? 'named' : 'named none'), names?.[i].group && 'grouped', i >= block.left && i <= block.right && 'on', (isNew.columns.has(col) || names?.[i].isChanged) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={{ ...names?.[i].style, ...(i < frozen.col ? { left: lefts[i] } : {}) }}>
+              {names?.[i].group && (
+                <small className="group" style={{ width: names[i].group.width - 1 }} title={names[i].group.text}>
+                  <span style={{ left: lefts[frozen.col] }}>{names[i].group.text}</span>
+                </small>
+              )}
               {naming === i ? (
                 <NameBox
                   name={names?.[i].text ?? ''}
@@ -498,7 +508,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
                   }}
                 />
               ) : names ? (
-                <span>{names[i].text || colLetters(col)}</span>
+                <span>{inParts(names[i].text) || colLetters(col)}</span>
               ) : (
                 colLetters(col)
               )}

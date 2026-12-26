@@ -5,7 +5,7 @@ import { planHeadersIn, planTabIn, thingsTabIn } from '../model/forApp';
 import { asksForPast, needsPrices } from '../model/googlePrices';
 import { fillsTable, tableOf } from '../model/priceTables';
 import { planByAge, planIn } from '../model/graphs';
-import { awayIn, cellId, putAway, putInBar, type BarTab } from '../model/resets';
+import { awayIn, putAway, putInBar, type BarTab } from '../model/resets';
 import type { Book } from '../model/book';
 import { figuresOf } from '../model/figures';
 import { calcOf } from '../model/tabCalc';
@@ -24,7 +24,7 @@ import { colLetters, type Look } from '../model/xlsx';
 import { thingsIn, WHOLE, type Narrow } from '../model/things';
 import { upkeepIn } from '../model/upkeep';
 import { differencesIn, spendingIn, spendingRows, withSpending } from '../model/tryOut';
-import { cellNames, isAtTop, setVariable, variablesIn, withNames, withoutNames, withOwnWays, type CellNames, type Variable } from '../model/variables';
+import { cellNames, groupsAbove, isAtTop, renameHeading, setVariable, variablesIn, withNames, withoutNames, withOwnWays, type CellNames, type Variable } from '../model/variables';
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { AppSettings, useAppSettings } from './AppSettings';
 import { Bar, sumText } from './Bar';
@@ -269,7 +269,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
   const called = useMemo(() => cellNames(variables), [variables]);
   const counting = useCounting(given, tried, shown, headers, trial ? triedPlan || null : plan, session.clock);
   const [open, setOpen] = useState<Variable | null>(null);
-  const above = useMemo(() => (place && given.length && !view.above ? aboveIn(shown, place.head, variables) : null), [place, given, view.above, shown, variables]);
+  const above = useMemo(() => (place && given.length && !view.above ? { head: place.head, groups: groupsAbove(shown, place.head, given) } : null), [place, given, view.above, shown]);
 
   // ---- the list of what you bought ----
   const isList = useMemo(() => tab.name === thingsTabIn(part), [tab.name, part]);
@@ -366,10 +366,18 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
         session={trying.keeper}
         size={view.size}
         onSize={(size) => onView({ size })}
-        above={above}
+        above={above && place && {
+          ...above,
+          onName: (col, name) => {
+            const to = renameHeading(book, tab, place, headers, col, name);
+            if (typeof to === 'string') session.tell(to, { bad: true });
+            else if (to !== book) session.plan(() => to, `the name of a column in ${tab.name}`);
+          },
+        }}
         called={called}
         only={things && only && (!own || own.is === 'things') ? { head: things.head, rows: only } : null}
         marks={settings?.marks ?? marks}
+        onHide={settings ? undefined : graphs.hide}
         graphs={(at) => (settings ? <AppSettings book={book} view={settings.view} troubles={settings.troubles} calc={calc} session={session} row={at.row} onGo={(row) => one.current?.go(row, settings.view.at.key || 1)} /> : graphs.isOn && (things && beside ? <ThingsPanel things={things} {...beside} tab={tab} calc={calc} session={session} row={thingAt(at)} isSheet={!own} onGo={goTo} onNarrow={narrowTo} onAsk={setAsked} /> : place && (
           <>
             <AgeGraph book={tried} tab={shown} place={place} headers={headers} resets={isMain ? book.resets : []} calc={triedCalc} at={at} clock={session.clock} itself={tried === book ? undefined : { tab, calc }} />
@@ -446,20 +454,12 @@ interface OneTabHandle {
   take(name: string): boolean;
 }
 
-/** The rows of a plan by age that its table starts with, once the variables stand above it. */
-interface Above {
-  /** The first one that is shown, and the one with the headings. */
-  from: number;
+/** A plan by age whose variables stand above its table, and its headings where the letters would be. */
+interface PlanTable {
   head: number;
-  /** What stands above the table already, by cell, with what it is called there. */
-  moved: ReadonlyMap<number, string>;
-}
-
-/** Only the row with the headings, and the one above it when that says what the columns below have in common. */
-function aboveIn(tab: Tab, head: number, variables: Variable[]): Above {
-  const moved = new Map(variables.flatMap((v) => [[cellId(v.row, v.col), v.name], ...(v.words ? [[cellId(v.words.row, v.words.col), v.name] as const] : [])] as [number, string][]));
-  const hasWords = head > 1 && Array.from(tab.cells[head - 2] ?? [], (c, i) => typeof c?.v === 'string' && c.f === undefined && !!c.v.trim() && !moved.has(cellId(head - 1, i + 1))).some(Boolean);
-  return { from: hasWords ? head - 1 : head, head, moved };
+  /** What some columns have in common. */
+  groups: ReturnType<typeof groupsAbove>;
+  onName: (col: number, name: string) => void;
 }
 
 /** A list that is shown by itself, with what can be done to it as a list. */
@@ -487,10 +487,11 @@ interface TabProps {
   onSize: (size: number) => void;
   /** What goes beside the table, for someone in this cell. */
   graphs: (at: { row: number; col: number }) => ReactNode;
+  onHide?: () => void;
   /** What goes below it, about the tab itself. */
   about: ReactNode;
-  /** Set when the rows above a plan by age aren't shown. */
-  above: Above | null;
+  /** Set when a plan by age has its headings above the columns, and the rows from there up aren't shown. */
+  above: PlanTable | null;
   /** The names that formulas have for cells. */
   called: CellNames;
   /** The rows of a list that are asked for. What is above the list, up to its headings, stays. */
@@ -501,15 +502,16 @@ interface TabProps {
   within?: { key: string; prices?: string };
 }
 
-export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, session, size, onSize, graphs, about, above, called, only, marks, within }: TabProps) {
+export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, session, size, onSize, graphs, onHide, about, above, called, only, marks, within }: TabProps) {
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const workbook = within?.key ?? '';
   const menu = useRef<LineMenuHandle>(null);
   const lister = useRef<ListMenuHandle>(null);
   const [head, asked] = [only?.head, only?.rows];
-  const from = above?.from ?? 1;
-  const [ownRows, ownCols, ownHead, ownList] = [own?.rows, own?.cols, own?.head, own?.list];
+  const from = above ? above.head + 1 : 1;
+  const groups = above?.groups;
+  const [ownRows, ownCols, ownHead, ownList] = [own?.rows, own?.cols, own?.head ?? above?.head, own?.list];
   /** A column past the end of the sheet that someone wants in the list. It is there already, only without a name. */
   const [extra, setExtra] = useState(0);
   const all = useMemo(() => {
@@ -587,8 +589,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
       };
       const isKept = has.f !== undefined && ![undefined, OVER].includes(calc.kept(tab.name, row, col));
       const mark = col === marks?.col ? marks.by.get(row) : undefined;
-      const isAbove = above && row < above.head ? above.moved.get(cellId(row, col)) : undefined;
-      const classes = [isTried && 'tried', isChanged && 'changed', isAbove !== undefined && 'moved', isKept && 'kept', v instanceof Fault && 'fault', mark?.className].filter(Boolean).join(' ');
+      const classes = [isTried && 'tried', isChanged && 'changed', isKept && 'kept', v instanceof Fault && 'fault', mark?.className].filter(Boolean).join(' ');
       const needs = text ? Math.ceil(widthInTab(text, look?.bold) * size) + 9 : 0;
       if (needs > width && typeof v === 'number') {
         // A number without its last digits would be another number, so it gets smaller letters, or none.
@@ -608,7 +609,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
         text,
         ...(Object.keys(style).length ? { style } : {}),
         ...(classes ? { className: classes } : {}),
-        ...(mark ? { title: mark.title } : isAbove !== undefined ? { title: `Above the table: ${isAbove}` } : needs > over ? { title: text } : {}),
+        ...(mark ? { title: mark.title } : needs > over ? { title: text } : {}),
         ...(over > width ? { over: Math.min(over, needs) } : {}),
       };
     };
@@ -617,16 +618,20 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
       if (!done.has(id)) done.set(id, draw(r, c));
       return done.get(id)!;
     };
-  }, [tab, plan, calc, rows, columns, size, valueAt, marks, above]);
-  /** What the columns of a list by itself are called, with the colours of its headings. */
-  const names = useMemo(() => (ownHead === undefined ? undefined : columns.map(({ col }): ColumnName => {
+  }, [tab, plan, calc, rows, columns, size, valueAt, marks]);
+  /** What the columns of a list by itself or of a plan are called, with the colours of its headings. */
+  const names = useMemo(() => (ownHead === undefined ? undefined : columns.map(({ col }, i): ColumnName => {
     const { fill, ink, format } = lookIn(tab, ownHead, col);
+    // The first of its columns that is shown has the words, and they go on over the others.
+    const group = groups?.find((g) => col >= g.col && col <= g.last);
+    const isFirst = !!group && !(columns[i - 1]?.col >= group.col);
     return {
       text: asShown(valueOf(valueAt(ownHead, col)), format).replace(/\s+/g, ' ').trim(),
       style: { ...(fill ? { background: `#${fill}` } : {}), ...(ink ? { color: `#${ink}` } : {}) },
       isChanged: !!tab.changed && cellName(ownHead, col) in tab.changed,
+      ...(isFirst ? { group: { text: group.text, width: columns.filter((c) => c.col >= group.col && c.col <= group.last).reduce((sum, c) => sum + c.width, 0) } } : {}),
     };
-  })), [tab, columns, ownHead, valueAt]);
+  })), [tab, columns, ownHead, valueAt, groups]);
   const nameOf = (col: number) => names?.[columns.findIndex((c) => c.col === col)]?.text ?? '';
   const hasKept = useMemo(() => tab.cells.some((line, r) => line.some((c, i) => c?.f !== undefined && c.v !== '' && unknownIn(c.f)?.length !== 0 && ![undefined, OVER].includes(calc.kept(tab.name, r + 1, i + 1)))), [tab, calc]);
 
@@ -759,9 +764,10 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
     if (picked.apart) return session.tell('These rows aren’t next to each other in the sheet. Select one of them to put a row beside it.');
     const [at, n, like] = [isBehind ? picked.last + 1 : picked.first, picked.last - picked.first + 1, isBehind ? picked.last : picked.first];
     const [insert, one] = what === 'rows' ? [insertRows, 'row'] : [insertColumns, 'column'];
-    if (own && what === 'columns') {
-      nameless.current = at;
-      if (at > sizeOf(tab.cells).cols) return setExtra(at);
+    if (names && what === 'columns') {
+      const isPast = at > sizeOf(tab.cells).cols;
+      if (own || !isPast) nameless.current = at;
+      if (own && isPast) return setExtra(at);
     }
     step((b) => insert(b, tab.name, at, n, like), [{ at, n, ...(what === 'columns' ? { cols: true } : {}) }], `putting ${n === 1 ? `a ${one}` : plural(n, one)} into`, undefined, { row: like, isBehind });
   };
@@ -773,7 +779,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
     const n = picked.apart ?? picked.last - picked.first + 1;
     const { book } = session.get();
     const { book: next, lost, moved = 0 } = isRow ? (own?.remove(book, runs) ?? { ...removeRuns(book, tab.name, runs), moved: 0 }) : { ...removeColumns(book, tab.name, picked.first, n), moved: 0 };
-    const called = !isRow && own ? nameOf(picked.first) : '';
+    const called = !isRow ? nameOf(picked.first) : '';
     const name = isRow ? String : colLetters;
     const which = picked.apart ? plural(n, 'row') : n === 1 ? (called ? `the column ${called}` : `${isRow ? 'row' : 'column'} ${name(picked.first)}`) : `${what} ${name(picked.first)} to ${name(picked.last)}`;
     const had = n === 1 && picked.about && !called ? ` (${picked.about})` : '';
@@ -959,7 +965,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
               stays={{ rows: inView(tab).rows, columns: inView(tab).cols }}
               whyNot={own?.is === 'upkeep' ? NOT_HERE : only ? 'Show the whole list to put rows in or take them out' : undefined}
               named={names && nameOf}
-              onName={own && !plan ? (c) => grid.current?.name(columns.findIndex((x) => x.col === c)) : undefined}
+              onName={names && !plan ? (c) => grid.current?.name(columns.findIndex((x) => x.col === c)) : undefined}
               onInsert={onInsert}
               onRemove={onRemove}
               onStay={onStay}
@@ -971,7 +977,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
         )}
       </Bar>
       <ListMenu ref={lister} tab={tab} calc={calc} view={view} own={ownList} onView={onView} onDone={() => grid.current?.focus()} />
-      <Beside graphs={graphs({ row, col })} name={tab.name === CONFIG_TAB ? 'About the settings' : undefined}>
+      <Beside onHide={onHide} graphs={graphs({ row, col })} name={tab.name === CONFIG_TAB ? 'About the settings' : undefined}>
         <TabGrid
           ref={grid}
           label={tab.name}
@@ -979,9 +985,9 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
           rows={rows}
           columns={columns}
           isNew={isNew}
-          frozen={{ row: own ? 0 : leading(rows, Math.max(inView(tab).rows, above?.head ?? 0)), col: columns.filter((c) => c.col <= Math.max(inView(tab).cols, own?.stays ?? 0)).length }}
+          frozen={{ row: own ? 0 : leading(rows, inView(tab).rows), col: columns.filter((c) => c.col <= Math.max(inView(tab).cols, own?.stays ?? 0)).length }}
           names={names}
-          onName={plan ? undefined : own?.onName}
+          onName={plan ? undefined : (own?.onName ?? above?.onName)}
           listed={listed}
           onList={(c, x, y) => openList(x, y, c)}
           cell={cell}
