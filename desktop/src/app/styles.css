@@ -1278,6 +1278,111 @@ select {
   color: var(--accent-dark);
 }
 
+/* ---- sorting a list, or showing only some of it ---- */
+.cell-bar > .sorts {
+  padding: 4px 10px;
+}
+.cell-bar > .sorts.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.list-menu {
+  width: 290px;
+  padding: 12px;
+}
+.list-menu > * + * {
+  margin-top: 10px;
+}
+.list-menu > p {
+  margin: 0;
+}
+.list-menu .about {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.list-menu .zoom button {
+  flex: 1;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.list-menu .only > * + * {
+  margin-top: 6px;
+}
+.list-menu input:not([type='checkbox']) {
+  width: 100%;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.list-menu input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.list-menu .range {
+  display: flex;
+  gap: 10px;
+}
+.list-menu .range label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+}
+.list-menu ul {
+  max-height: min(240px, 34vh);
+  margin: 6px -6px 0;
+  padding: 0;
+  overflow: auto;
+  font-size: 13px;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.list-menu li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+  border-radius: 6px;
+}
+.list-menu li:is(:hover, :focus-within) {
+  background: var(--accent-soft);
+}
+.list-menu li label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.list-menu li .cut {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-menu li input {
+  flex: none;
+  margin: 0;
+}
+.list-menu li > .link {
+  opacity: 0;
+}
+.list-menu li:is(:hover, :focus-within) > .link {
+  opacity: 1;
+}
+.list-menu > .row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--grid);
+}
+.list-menu > .row > :first-child {
+  margin-right: auto;
+}
+
 .cell-bar {
   display: flex;
   align-items: center;
@@ -2648,6 +2753,37 @@ dialog::backdrop {
   z-index: 3;
   left: 0;
 }
+/* What sorts the rows by it, or shows only some of them. Without either it is there for the mouse. */
+.tab-letter > .by {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  right: 8px;
+  bottom: 1px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: #e3e8ee;
+  color: inherit;
+  font-size: 0.95em;
+  line-height: 1;
+  opacity: 0;
+}
+.tab-letter:hover > .by {
+  opacity: 1;
+}
+.tab-letter > .by.on {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  opacity: 1;
+}
+.tab-number.listed {
+  color: var(--accent);
+}
 /* Its right side, to make the column wider or narrower. */
 .tab-letter > .side {
   position: absolute;
@@ -2842,11 +2978,21 @@ dialog::backdrop {
   .other-tabs .screen-head .find {
     width: 120px;
   }
+  .other-tabs .cell-bar {
+    gap: 6px 8px;
+    padding: 6px 10px;
+  }
+  .other-tabs .cell-bar .where {
+    width: 100px;
+  }
   .other-tabs .cell-bar > input {
-    min-width: 190px;
+    min-width: 175px;
   }
   .other-tabs .cell-bar .says {
-    min-width: 110px;
+    min-width: 100px;
+  }
+  .sorts .more {
+    display: none;
   }
 }
 /* Then what is in the table goes on a line of its own, and what it has rows and columns for stays beside the heading. */

@@ -155,14 +155,20 @@ describe('filling cells', () => {
   it('goes on with numbers that go up by the same step', () => {
     const tab = typed({ C5: '2027', C6: '2028', D5: '1', D6: '1', E5: '1', E6: '2', E7: '4' });
     expect(all(enterTab(tab, fillArea(tab, area('C5:D6'), area('C7:D8'))))).toMatchObject({ C7: 2029, C8: 2030, D7: 1, D8: 1 });
-    expect(all(enterTab(tab, fillArea(tab, area('C5:C6'), area('C3:C4'))))).toMatchObject({ C3: 2025, C4: 2026 });
+    expect(all(enterTab(tab, fillArea(tab, area('C5:C6'), area('C3:C4'), true)))).toMatchObject({ C3: 2025, C4: 2026 });
     // These have no step, so they are repeated.
     expect(all(enterTab(tab, fillArea(tab, area('E5:E7'), area('E8:E10'))))).toMatchObject({ E8: 1, E9: 2, E10: 4 });
-    expect(all(enterTab(tab, fillArea(tab, area('E5:E7'), area('E2:E4'))))).toMatchObject({ E2: 1, E3: 2, E4: 4 });
+    expect(all(enterTab(tab, fillArea(tab, area('E5:E7'), area('E2:E4'), true)))).toMatchObject({ E2: 1, E3: 2, E4: 4 });
   });
 
   it('passes over rows that are out of sight', () => {
     const tab = typed({ A1: '=B1' });
     expect(all(enterTab(tab, fillArea(tab, area('A1:A1'), { rows: [4, 5], cols: [1] })))).toEqual({ A1: '=B1', A4: '=B4', A5: '=B5' });
+  });
+
+  it('goes by the order in which a sorted list is shown', () => {
+    const tab = typed({ A9: '1', A3: '2', B9: '=C9' });
+    expect(all(enterTab(tab, fillArea(tab, { rows: [9, 3], cols: [1] }, { rows: [5, 2], cols: [1] })))).toMatchObject({ A9: 1, A3: 2, A5: 3, A2: 4 });
+    expect(all(enterTab(tab, fillArea(tab, { rows: [9], cols: [2] }, { rows: [3, 5], cols: [2] })))).toMatchObject({ B3: '=C3', B5: '=C5' });
   });
 });

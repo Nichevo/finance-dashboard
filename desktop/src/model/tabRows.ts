@@ -143,25 +143,35 @@ export interface TakenOut {
   lost: string[];
 }
 
-function removeLines(book: Book, name: string, at: number, n: number, cols: boolean): TakenOut {
-  const tab = book.tabs.find((t) => t.name === name);
-  const end = tab ? sizeOf(tab.cells)[cols ? 'cols' : 'rows'] : 0;
-  if (!tab || at > end) return { book, lost: [] };
-  const had = cols ? headingOf(tab, at) : wordsIn(tab, at);
-  const step: LineStep = { at, n: Math.min(n, end - at + 1), ...(cols ? { cols } : {}), isOut: true, ...(had ? { had } : {}) };
-  const next = doStep(book, tab, step);
+/** Lines from the first one of each run to its last. Every run is a step of its own, from the last one to the first, so that the others stay where they are until then. */
+function removeLines(book: Book, name: string, runs: [first: number, last: number][], cols: boolean): TakenOut {
+  let next = book;
+  const steps: LineStep[] = [];
+  for (const [at, last] of runs.toReversed()) {
+    const tab = next.tabs.find((t) => t.name === name);
+    const end = tab ? sizeOf(tab.cells)[cols ? 'cols' : 'rows'] : 0;
+    if (!tab || at > end) continue;
+    const had = cols ? headingOf(tab, at) : wordsIn(tab, at);
+    const step: LineStep = { at, n: Math.min(last, end) - at + 1, ...(cols ? { cols } : {}), isOut: true, ...(had ? { had } : {}) };
+    next = doStep(next, tab, step);
+    steps.push(step);
+  }
+  if (!steps.length) return { book, lost: [] };
+  const after = (line: number) => steps.reduce<number | null>((n, step) => n && lineAfter(n, step), line);
   const all = [...next.tabs, ...next.behind];
   const lost = [...book.tabs, ...book.behind].flatMap((t, i) => t.cells.flatMap((line, r) => line.flatMap((c, l) => {
     if (!c?.f || c.f.includes('#REF!')) return [];
     const isIn = t.name === name;
-    const [row, col] = [isIn && !cols ? lineAfter(r + 1, step) : r + 1, isIn && cols ? lineAfter(l + 1, step) : l + 1];
+    const [row, col] = [isIn && !cols ? after(r + 1) : r + 1, isIn && cols ? after(l + 1) : l + 1];
     return row !== null && col !== null && cellIn(all[i], row, col)?.f?.includes('#REF!') ? [`${isIn ? '' : `${t.name} `}${cellName(row, col)}`] : [];
   })));
   return { book: next, lost };
 }
 
-export const removeRows = (book: Book, name: string, at: number, n: number): TakenOut => removeLines(book, name, at, n, false);
-export const removeColumns = (book: Book, name: string, at: number, n: number): TakenOut => removeLines(book, name, at, n, true);
+export const removeRows = (book: Book, name: string, at: number, n: number): TakenOut => removeLines(book, name, [[at, at + n - 1]], false);
+export const removeColumns = (book: Book, name: string, at: number, n: number): TakenOut => removeLines(book, name, [[at, at + n - 1]], true);
+/** Takes out rows that aren't all next to each other, by the first and the last one of each run. */
+export const removeRuns = (book: Book, name: string, runs: [first: number, last: number][]): TakenOut => removeLines(book, name, runs, false);
 
 /** Makes columns of a tab this wide, in pixels. That is for the tool only, so a fresh copy doesn't change it. */
 export const setWidths = (book: Book, name: string, widths: Record<number, number>): Book => ({ ...book, tabs: book.tabs.map((t) => (t.name === name ? { ...t, wide: { ...t.wide, ...widths } } : t)) });

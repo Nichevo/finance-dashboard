@@ -12,9 +12,10 @@ import { calcOf } from '../model/tabCalc';
 import { clipAfter, copyArea, fillArea, pasteArea, pasteInto, pasteLooks, type TabArea, type TabClip } from '../model/tabClip';
 import { enterCells, formatOf, isBlankThere, kindOf, readTyped, typedText, type TabEntry } from '../model/tabEdit';
 import { newLines, type LineStep } from '../model/rowSteps';
+import { areTogether, columnName, kindOfColumn, listsIn, runsOf, shownWith, type ListView } from '../model/lists';
 import { OVER, PRICE, type Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
-import { headingOf, insertColumns, insertRows, removeColumns, removeRows, setWidths, wordsIn } from '../model/tabRows';
+import { headingOf, insertColumns, insertRows, removeColumns, removeRuns, setWidths, wordsIn } from '../model/tabRows';
 import { usedBy } from '../model/tabList';
 import { coloursIn, dressCells, keepInView, withDigits, type Dress } from '../model/tabLooks';
 import { cellIn, inView, lookIn, sameTyped, sizeOf, unknownIn, valueOf, widthOf, type Tab, type Typed } from '../model/tabs';
@@ -33,11 +34,14 @@ import { blockOf, type Cell, type Selection } from './Grid';
 import { RiskCards } from './PlanRisks';
 import { ResetDialog } from './ResetDialog';
 import { LineMenu, type LineMenuHandle, type Lines, type Picked } from './LineMenu';
+import { ListMenu, type ListMenuHandle } from './ListMenu';
+import { useListView } from './listView';
+import { viewWords } from './listWords';
 import { LookMenu, PLAIN } from './LookMenu';
 import type { Choice } from './Menu';
 import type { Keeper, Session, State } from './session';
 import { NewTab, TabMenu } from './TabMenu';
-import { TabGrid, widthInTab, type TabCellView, type TabGridHandle } from './TabGrid';
+import { TabGrid, widthInTab, type Listing, type TabCellView, type TabGridHandle } from './TabGrid';
 import type { LookKey } from './tableKeys';
 import { SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
@@ -441,28 +445,40 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
   const bar = useRef<EntryBoxHandle>(null);
   const workbook = within?.key ?? '';
   const menu = useRef<LineMenuHandle>(null);
+  const lister = useRef<ListMenuHandle>(null);
   const [head, asked] = [only?.head, only?.rows];
   const from = above?.from ?? 1;
-  const { rows, columns } = useMemo(() => shownIn(tab, size, asked ? (row) => row <= head! || asked.has(row) : (row) => row >= from), [tab, size, head, asked, from]);
+  const all = useMemo(() => shownIn(tab, size, asked ? (row) => row <= head! || asked.has(row) : (row) => row >= from), [tab, size, head, asked, from]);
+  const { columns } = all;
+  const key = within ? `${within.key} ${tab.name}` : tab.name;
+  const { view, isOld, setView, follow: followList } = useListView(key, tab, calc);
+  const rows = useMemo(() => (view ? shownWith(all.rows, view) : all.rows), [all, view]);
   // All of a tab that Google doesn't have is new, so nothing has to say so there.
   const isNew = useMemo(() => {
     const steps = isBlankThere(tab) ? [] : tab.steps;
     return { rows: newLines(steps), columns: newLines(steps, true) };
   }, [tab]);
-  const { selection, setSelection, setPlace } = useSelection(within ? `${within.key} ${tab.name}` : tab.name, rows, columns);
+  const { selection, setSelection, setPlace } = useSelection(key, rows, columns);
   /** Set when the selected cell has to be gone to, once it is there. */
   const follow = useRef(true);
+  /** The row that someone wants to see, wherever it is. */
+  const wanted = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (!follow.current) return;
+    const row = wanted.current;
+    wanted.current = null;
+    // When it isn't among the rows that are asked for, the others are there again too.
+    if (view && row !== null && row >= view.list.first && row <= view.list.last && !view.rows.includes(row)) return void setView({ ...view, rules: [] });
     follow.current = false;
     grid.current!.focus();
     grid.current!.reveal(selection.to);
   });
   // Someone who is choosing what to show goes on with that, so this doesn't take the focus.
-  useLayoutEffect(() => grid.current!.reveal(selection.to), [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => grid.current!.reveal(selection.to), [asked, view]); // eslint-disable-line react-hooks/exhaustive-deps
   useImperativeHandle(ref, () => ({
     go(row, col = 1) {
       follow.current = true;
+      wanted.current = row;
       setPlace({ at: { row, col }, to: { row, col } });
     },
     back() {
@@ -577,7 +593,9 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     const [top, left, bottom, right] = [Math.min(a.row, b.row), Math.min(a.col, b.col), Math.max(a.row, b.row), Math.max(a.col, b.col)];
     const name = called.at.get(cellName(top, left));
     if (top === bottom && left === right) return name ? `[${name}]` : cellName(top, left);
-    return `${cellName(top, left)}:${cellName(bottom, right)}`;
+    // Rows that aren't next to each other in the sheet, and those between them that aren't shown, are no range.
+    const runs = view || only ? runsOf(areaOf({ at, to }).rows) : [[top, bottom]];
+    return runs.map(([first, last]) => (first === last && left === right ? cellName(first, left) : `${cellName(first, left)}:${cellName(last, right)}`)).join(',');
   };
   /** A formula that was copied out of the line above the table has names in it. */
   const withCells = (text: string) => {
@@ -610,18 +628,28 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
   const chosen = blockOf(selection);
   /** Null when all of them are selected, such as all rows with a click on the letter of a column. */
   const pickedIn = (from: number, to: number, all: number[], words: (line: number) => string): Picked | null => (plan || (from === 0 && to === all.length - 1) ? null : { first: all[from], last: all[to], about: words(all[from]) });
+  /** In a sorted list the first row that is selected can be the last one in the sheet, and with only some rows there can be others between them. */
+  const pickedInList = (): Picked | null => {
+    const some = rows.slice(chosen.top, chosen.bottom + 1);
+    if (plan || some.length === rows.length) return null;
+    const [first, last] = [Math.min(...some), Math.max(...some)];
+    return { first, last, about: wordsIn(tab, some[0]), ...(areTogether(some) ? {} : { apart: some.length }), ...(some.some((r) => r >= view!.list.first && r <= view!.list.last) ? { isListed: true } : {}) };
+  };
   const picks: Record<Lines, Picked | null> = {
     // Some of them can be out of view, and then nobody can tell what is around a row.
-    rows: only ? null : pickedIn(chosen.top, chosen.bottom, rows, (row) => wordsIn(tab, row)),
+    rows: only ? null : view ? pickedInList() : pickedIn(chosen.top, chosen.bottom, rows, (row) => wordsIn(tab, row)),
     columns: pickedIn(chosen.left, chosen.right, columns.map((c) => c.col), (col) => headingOf(tab, col)),
   };
-  /** Does it, and selects these rows or columns after it. */
-  const step = (how: (b: Book) => Book, s: LineStep, label: string, says?: string) => {
+  /** Does it, and selects these rows or columns after it. A new row in a list is shown `beside` the one that it was put next to. */
+  const step = (how: (b: Book) => Book, steps: LineStep[], label: string, says?: string, beside?: { row: number; isBehind: boolean }) => {
     let now: Book | undefined;
     session.plan((b) => (now = how(b)), `${label} ${tab.name}`, says);
     const next = now?.tabs.find((t) => t.name === tab.name);
     if (!next || next === tab) return session.tell('There is nothing from here on, so you can type here straight away.');
-    if (copied.in === workbook) copied.clip = copied.clip && clipAfter(copied.clip, next, s);
+    if (copied.in === workbook) copied.clip = steps.reduce((clip, s) => clip && clipAfter(clip, next, s), copied.clip);
+    if (view) followList(next, steps, beside);
+    // Of several, the last one is the highest up.
+    const s = steps.at(-1)!;
     const [first, last] = [s.at, s.isOut ? s.at : s.at + s.n - 1];
     setPlace(s.cols ? { at: { row: rows[chosen.top], col: first }, to: { row: rows[chosen.bottom], col: last } } : { at: { row: first, col: columns[chosen.left].col }, to: { row: last, col: columns[chosen.right].col } });
     grid.current?.focus();
@@ -635,21 +663,25 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
   const onInsert = (what: Lines, isBehind: boolean) => {
     const picked = picks[what];
     if (!canStep(what) || !picked) return;
+    if (picked.apart) return session.tell('These rows aren’t next to each other in the sheet. Select one of them to put a row beside it.');
     const [at, n, like] = [isBehind ? picked.last + 1 : picked.first, picked.last - picked.first + 1, isBehind ? picked.last : picked.first];
     const [insert, one] = what === 'rows' ? [insertRows, 'row'] : [insertColumns, 'column'];
-    step((b) => insert(b, tab.name, at, n, like), { at, n, ...(what === 'columns' ? { cols: true } : {}) }, `putting ${n === 1 ? `a ${one}` : plural(n, one)} into`);
+    step((b) => insert(b, tab.name, at, n, like), [{ at, n, ...(what === 'columns' ? { cols: true } : {}) }], `putting ${n === 1 ? `a ${one}` : plural(n, one)} into`, undefined, { row: like, isBehind });
   };
   const onRemove = (what: Lines) => {
     const picked = picks[what];
     if (!canStep(what) || !picked) return;
-    const [at, n] = [picked.first, picked.last - picked.first + 1];
     const isRow = what === 'rows';
-    const { book: next, lost } = (isRow ? removeRows : removeColumns)(session.get().book, tab.name, at, n);
+    const runs = isRow && picked.apart ? runsOf(areaOf(selection).rows) : [[picked.first, picked.last] as [number, number]];
+    const n = picked.apart ?? picked.last - picked.first + 1;
+    const { book } = session.get();
+    const { book: next, lost } = isRow ? removeRuns(book, tab.name, runs) : removeColumns(book, tab.name, picked.first, n);
     const name = isRow ? String : colLetters;
-    const which = n === 1 ? `${isRow ? 'row' : 'column'} ${name(at)}` : `${what} ${name(at)} to ${name(picked.last)}`;
+    const which = picked.apart ? plural(n, 'row') : n === 1 ? `${isRow ? 'row' : 'column'} ${name(picked.first)}` : `${what} ${name(picked.first)} to ${name(picked.last)}`;
     const had = n === 1 && picked.about ? ` (${picked.about})` : '';
     const about = lost.length ? ` ${plural(lost.length, 'formula')} looked at ${n === 1 ? 'it' : 'them'} and can’t be worked out now: ${list(lost.length > 4 ? [...lost.slice(0, 3), `${lost.length - 3} more`] : lost)}.` : '';
-    step(() => next, { at, n, isOut: true, ...(isRow ? {} : { cols: true }) }, `removing ${which} from`, `Removed ${which}${had}.${about}`);
+    const steps = runs.toReversed().map(([first, last]): LineStep => ({ at: first, n: last - first + 1, isOut: true, ...(isRow ? {} : { cols: true }) }));
+    step(() => next, steps, `removing ${which} from`, `Removed ${which}${had}.${about}`);
   };
 
   // ---- how wide columns are ----
@@ -680,7 +712,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
   const onStay = (what: Lines, upTo: number) => {
     const name = what === 'rows' ? String : colLetters;
     session.plan((b) => keepInView(b, tab.name, what === 'rows' ? { rows: upTo } : { cols: upTo }), `what stays in view in ${tab.name}`);
-    const isTooMuch = upTo > 0 && !grid.current!.holds(what === 'rows' ? { row: rows.filter((r) => r <= upTo).length, col: 0 } : { row: 0, col: columns.filter((c) => c.col <= upTo).length });
+    const isTooMuch = upTo > 0 && !grid.current!.holds(what === 'rows' ? { row: leading(rows, upTo), col: 0 } : { row: 0, col: columns.filter((c) => c.col <= upTo).length });
     if (isTooMuch) session.tell(`${what === 'rows' ? 'Rows 1' : 'Columns A'} to ${name(upTo)} take up most of this window, so they only stay in view once it is bigger.`);
     grid.current?.focus();
   };
@@ -694,7 +726,8 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     return { rows: allRows ? down.filter((r) => r <= size.rows) : down, cols: allCols ? cols.filter((c) => c <= size.cols) : cols };
   };
   const areaName = ({ rows: down, cols }: TabArea) => {
-    const [first, last] = [cellName(down[0] ?? 1, cols[0] ?? 1), cellName(down.at(-1) ?? 1, cols.at(-1) ?? 1)];
+    if (view && down.length && !areTogether(down)) return plural(down.length * cols.length, 'cell');
+    const [first, last] = [cellName(down.length ? Math.min(...down) : 1, cols[0] ?? 1), cellName(down.length ? Math.max(...down) : 1, cols.at(-1) ?? 1)];
     return first === last ? first : `${first} to ${last}`;
   };
   const onDress = (how: Dress | ((look: Look, row: number, col: number) => Dress)) => {
@@ -707,7 +740,7 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     if (!like) return session.tell('Copy a cell first, and then this gives others the same look.');
     const { rows: down, cols } = looked();
     const from: TabArea = { rows: rows.slice(chosen.top), cols: columns.slice(chosen.left).map((c) => c.col) };
-    session.plan((b) => enterCells(b, tab.name, pasteLooks(from, { rows: down.length, cols: cols.length }, like)), `the look of ${areaName({ rows: down, cols })} in ${tab.name}`);
+    session.plan((b) => enterCells(b, tab.name, pasteLooks(tab, from, { rows: down.length, cols: cols.length }, like)), `the look of ${areaName({ rows: down, cols })} in ${tab.name}`);
   };
   const onLook = (what: LookKey) => {
     if (plan) return session.tell(NOT_NOW);
@@ -717,6 +750,34 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
     else onDress({ [what]: look[what] ? null : true });
   };
   const own = useMemo(() => ({ fill: coloursIn(tab, 'fill'), ink: coloursIn(tab, 'ink') }), [tab]);
+
+  // ---- sorting a list, or showing only some of it ----
+  /** With all of a column selected it is about its longest list, and else about the one around the selected cell. */
+  const openList = (x: number, y: number, c: number) => {
+    const isWhole = chosen.top === 0 && chosen.bottom === rows.length - 1;
+    lister.current!.openAt(x, y, columns[c].col, isWhole ? null : rows[selection.at.row]);
+  };
+  const onView = (to: ListView | null) => {
+    const now = setView(to);
+    const { row, col } = placeAt(selection.at);
+    // Rows that were selected together can be anywhere now, so one cell stays selected. In another order, that is the one that comes first.
+    const isWhole = chosen.top === 0 && chosen.bottom === rows.length - 1;
+    const isSorted = JSON.stringify(now?.sorts ?? []) !== JSON.stringify(view?.sorts ?? []) && !!now?.sorts.length;
+    const isGone = !!now && row >= now.list.first && row <= now.list.last && !now.rows.includes(row);
+    const at = { row: (isWhole || isSorted || isGone ? now?.rows[0] : undefined) ?? row, col };
+    setPlace({ at, to: at });
+  };
+  const listed = useMemo(() => {
+    if (!view) return null;
+    const by = new Map<number, Listing>(view.rules.map((r) => [r.col, { isPart: true }]));
+    if (view.sorts.length) by.set(view.sorts[0].col, { ...by.get(view.sorts[0].col), sort: view.sorts[0].isDown ? 'down' : 'up' });
+    return { ...view.list, by };
+  }, [view]);
+  const inWords = useMemo(() => {
+    if (!view) return null;
+    const lists = listsIn(tab, calc);
+    return viewWords(view, (c) => ({ name: columnName(tab, calc, lists, view.list, c), ...kindOfColumn(tab, calc, view.list, c) }));
+  }, [view, tab, calc]);
 
   // ---- the line above the table ----
   const { row, col } = placeAt(selection.at);
@@ -781,6 +842,17 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
               onLike={like ? onLike : undefined}
               onDone={() => grid.current?.focus()}
             />
+            <button
+              className={view ? 'sorts on' : 'sorts'}
+              aria-label="Sort and filter"
+              title="Sort the list around the selected cell, or show only some of its rows. The arrow beside the letter of a column does that too."
+              onClick={(e) => {
+                const { left, bottom } = e.currentTarget.getBoundingClientRect();
+                openList(left, bottom + 4, selection.at.col);
+              }}
+            >
+              Sort<span className="more"> and filter</span> <span aria-hidden="true">▾</span>
+            </button>
             <LineMenu
               ref={menu}
               {...picks}
@@ -790,10 +862,13 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
               onRemove={onRemove}
               onStay={onStay}
               onFit={() => onWidth(columns.slice(chosen.left, chosen.right + 1).map((c) => c.col), null)}
+              at={columns[selection.at.col].col}
+              onList={(x, y) => openList(x, y, selection.at.col)}
             />
           </>
         )}
       </Bar>
+      <ListMenu ref={lister} tab={tab} calc={calc} view={view} onView={onView} onDone={() => grid.current?.focus()} />
       <Beside graphs={graphs({ row, col })} name={tab.name === CONFIG_TAB ? 'About the settings' : undefined}>
         <TabGrid
           ref={grid}
@@ -802,7 +877,9 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
           rows={rows}
           columns={columns}
           isNew={isNew}
-          frozen={{ row: rows.filter((r) => r <= Math.max(inView(tab).rows, above?.head ?? 0)).length, col: columns.filter((c) => c.col <= inView(tab).cols).length }}
+          frozen={{ row: leading(rows, Math.max(inView(tab).rows, above?.head ?? 0)), col: columns.filter((c) => c.col <= inView(tab).cols).length }}
+          listed={listed}
+          onList={(c, x, y) => openList(x, y, c)}
           cell={cell}
           selection={selection}
           onSelect={setSelection}
@@ -817,7 +894,10 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
             return clip.text;
           }}
           onPaste={onPaste}
-          onFill={(from, to) => put(fillArea(tab, areaOf(from), areaOf(to)), 'filling')}
+          onFill={(from, to) => {
+            const [a, b] = [blockOf(from), blockOf(to)];
+            put(fillArea(tab, areaOf(from), areaOf(to), b.top < a.top || b.left < a.left), 'filling');
+          }}
           onLines={(what, isOut) => (isOut ? onRemove(what) : onInsert(what, false))}
           onLook={onLook}
           onMenu={(x, y, what) => menu.current!.openAt(x, y, what) || canStep(what[0])}
@@ -841,6 +921,31 @@ export function OneTab({ ref, tab, plan, tabs, calc, session, size, onSize, grap
           </>
         )}
         {about}
+        {view && inWords && (
+          <span className="listed">
+            {inWords.shown && (
+              <>
+                <strong>{inWords.shown}</strong> {inWords.by}{' '}
+                <button className="link small" onClick={() => (onView({ ...view, rules: [] }), grid.current?.focus())}>
+                  Show all
+                </button>{' '}
+              </>
+            )}
+            {inWords.sorted && (
+              <>
+                {inWords.sorted}{' '}
+                <button className="link small" onClick={() => (onView({ ...view, sorts: [] }), grid.current?.focus())}>
+                  The sheet’s order
+                </button>{' '}
+              </>
+            )}
+            {isOld && (
+              <button className="link small" title="Something changed since, so other rows would be shown now, or in another order" onClick={() => (onView(view), grid.current?.focus())}>
+                {inWords.shown && inWords.sorted ? 'Sort and filter' : inWords.sorted ? 'Sort' : 'Filter'} again
+              </button>
+            )}
+          </span>
+        )}
         <SizeButtons size={size} onSize={onSize} />
       </footer>
     </>
@@ -855,8 +960,8 @@ function useSelection(tab: string, rows: number[], columns: { col: number }[]) {
   const setPlace = (s: Selection) => (places.set(tab, s), set(s));
   const selection = useMemo((): Selection => {
     const near = (all: number[], n: number) => {
-      const i = all.findIndex((x) => x >= n);
-      return i < 0 ? all.length - 1 : i;
+      const next = Math.min(...all.filter((x) => x >= n));
+      return next === Infinity ? all.length - 1 : all.indexOf(next);
     };
     const shown = (c: Cell): Cell => ({ row: near(rows, c.row), col: near(columns.map((x) => x.col), c.col) });
     return { at: shown(place.at), to: shown(place.to) };
@@ -864,6 +969,12 @@ function useSelection(tab: string, rows: number[], columns: { col: number }[]) {
   const inSheet = (c: Cell): Cell => ({ row: rows[c.row], col: columns[c.col].col });
   return { selection, setSelection: (s: Selection) => setPlace({ at: inSheet(s.at), to: inSheet(s.to) }), setPlace };
 }
+
+/** How many of the first rows that are shown are no further down in the sheet than this one. */
+const leading = (rows: number[], upTo: number) => {
+  const n = rows.findIndex((r) => r > upTo);
+  return n < 0 ? rows.length : n;
+};
 
 /** The rows and columns that aren't hidden, with a few more to go on in, or only the rows that are asked for. */
 function shownIn(tab: Tab, size: number, isAsked: (row: number) => boolean = () => true) {

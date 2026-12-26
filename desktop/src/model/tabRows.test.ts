@@ -12,7 +12,7 @@ import { addStep, formulaAfter, formulaMoved, newLines, type LineStep } from './
 import { Fault } from './sheetFormula';
 import { calcOf } from './tabCalc';
 import { enterCells, placeOf, readTyped, tabsForGoogle } from './tabEdit';
-import { headingOf, insertColumns, insertRows, removeColumns, removeRows, setWidths, tabsAfter } from './tabRows';
+import { headingOf, insertColumns, insertRows, removeColumns, removeRows, removeRuns, setWidths, tabsAfter } from './tabRows';
 import { cellIn, widthOf, type Tab } from './tabs';
 import { openWorkbook } from './xlsx';
 
@@ -242,6 +242,15 @@ describe('taking rows out', () => {
     expect(value(next, 'G1')).toBeCloseTo(Number(value(book, 'G1')) - 89 / 5, 6);
     expect(tabOf(next).steps).toEqual([{ at: 6, n: 1, isOut: true, had: 'Kitchen, Kettle' }]);
     expect(rangeIn(next)).toBe('A3:H15');
+  });
+
+  it('takes out rows that aren’t next to each other as if that was done one by one', () => {
+    const looked = type(type(book, 'Notes', { A9: `='${THINGS}'!D12*2` }), THINGS, { G2: '=B6' });
+    const { book: next, lost } = removeRuns(looked, THINGS, [[6, 7], [12, 12]]);
+    expect(next).toEqual(removeRows(removeRows(looked, THINGS, 12, 1).book, THINGS, 6, 2).book);
+    // Each is where it is once all of them are gone.
+    expect(lost).toEqual(['Notes A9', 'G2']);
+    expect(rangeIn(next)).toBe('A3:H13');
   });
 });
 

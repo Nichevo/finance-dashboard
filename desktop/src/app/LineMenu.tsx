@@ -9,6 +9,10 @@ export interface Picked {
   first: number;
   last: number;
   about: string;
+  /** How many there are, when they aren't next to each other in the sheet. */
+  apart?: number;
+  /** They are in a list that is sorted, or that shows only some of its rows. */
+  isListed?: boolean;
 }
 
 export type Lines = 'rows' | 'columns';
@@ -33,11 +37,15 @@ interface Props {
   onStay: (what: Lines, upTo: number) => void;
   /** Makes the columns as wide as what is in them. */
   onFit: () => void;
+  /** The column that a list can be sorted by. */
+  at: number;
+  /** Opens what does that, at this place in the window. */
+  onList: (x: number, y: number) => void;
 }
 
 const about = ({ first, last, about: words }: Picked) => (words ? `${first === last ? '' : 'From '}${words} · ` : '');
 
-export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove, onStay, onFit }: Props) {
+export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove, onStay, onFit, at, onList }: Props) {
   const menu = useRef<MenuHandle>(null);
   const bare = (all: Choice[]) => all.map(({ name, go }) => ({ name, go }));
   /** Which of them stay in view while the others scroll. */
@@ -46,13 +54,15 @@ export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove
     const isRow = what === 'rows';
     const upTo = last === 1 ? (isRow ? 'row 1' : 'column A') : isRow ? `rows 1 to ${last}` : `columns A to ${colLetters(last)}`;
     return [
-      ...(picked && last !== kept ? [{ name: `Keep ${upTo} in view`, hint: `The ${isRow ? 'headings stay when you scroll down' : 'names stay when you scroll to the side'}`, go: () => onStay(what, last) }] : []),
+      ...(picked && last !== kept && !picked.isListed ? [{ name: `Keep ${upTo} in view`, hint: `The ${isRow ? 'headings stay when you scroll down' : 'names stay when you scroll to the side'}`, go: () => onStay(what, last) }] : []),
       ...(kept ? [{ name: `Let all ${what} scroll`, hint: `Now ${isRow ? (kept === 1 ? 'row 1 stays' : `rows 1 to ${kept} stay`) : kept === 1 ? 'column A stays' : `columns A to ${colLetters(kept)} stay`} in view`, go: () => onStay(what, 0) }] : []),
     ];
   };
   const choices = (what: Lines, picked: Picked | null): Choice[] => {
     if (!picked) return [];
-    const { first, last } = picked;
+    const { first, last, apart } = picked;
+    // Nobody can tell where a new row would go then.
+    if (apart) return [{ name: `Remove these ${plural(apart, 'row')}`, hint: 'The rows between them that aren’t shown stay', go: () => onRemove(what) }];
     const [one, isRow] = [what === 'rows' ? 'row' : 'column', what === 'rows'];
     const some = first === last ? `a ${one}` : plural(last - first + 1, one);
     const name = (n: number) => (isRow ? String(n) : colLetters(n));
@@ -69,7 +79,8 @@ export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove
   const groupsFor = (...what: Lines[]) => (what.length > 1 ? what.map((w) => bare(choices(w, picked[w]))) : what.flatMap((w) => [choices(w, picked[w]), staying(w, picked[w])])).filter((g) => g.length);
   useImperativeHandle(ref, () => ({
     openAt(x, y, what) {
-      const groups = groupsFor(...what);
+      const list: Choice[] = what.includes('columns') ? [{ name: `Sort or filter by column ${colLetters(at)}…`, go: () => onList(x, y) }] : [];
+      const groups = [list, ...groupsFor(...what)].filter((g) => g.length);
       if (groups.length) menu.current!.openAt(x, y, groups);
       return groups.length > 0;
     },
