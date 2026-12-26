@@ -285,6 +285,13 @@ try {
   await until('a formula that was copied down looks one row further down', () => stopEarly().cells[10][8]?.f === 'G11/12' && stopEarly().cells[11][8]?.f === 'G12/12');
   await picture(page, '12 other tabs');
 
+  // What each variable does to the plan, and the one that does most first.
+  await until('what a little more of each does is worked out', async () => (await variables.locator('.does.good, .does.bad').count()) === 6 && (await page.locator('.variables.old').count()) === 0);
+  await variables.getByRole('button', { name: 'What matters most' }).click();
+  const parts = await variables.locator('.does > i').evaluateAll((all) => all.map((i) => parseFloat((i as HTMLElement).style.width)));
+  if (parts[0] !== 100 || parts.some((n, i) => i > 0 && n > parts[i - 1])) throw new Error(`What matters most isn’t first: ${parts.join(', ')}`);
+  await variables.getByRole('button', { name: 'By kind' }).click();
+
   // The plan is kept as it is today, and another one is put away without a formula noticing it.
   await page.getByRole('button', { name: 'Reset the plan…' }).click();
   const resetting = page.getByRole('dialog');

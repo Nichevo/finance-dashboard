@@ -231,11 +231,20 @@ those names in place of the cells: `=IF(A12<[Stop at age],0,…)`.
 
 - Another value there changes the plan, the same as typing it into the cell, and Undo takes it back. What the formulas compare with words,
   such as `Y`, is a choice. What a formula works out above the plan is there as well, without a box.
-- At the top are the ones with which the plan comes to something else now. A choice that is set to Yes can bring others along. **Show …
-  more** has the rest: those that make no difference now, those about one column that stand higher up in the sheet, those for other figures
-  in the table, and numbers that no formula looks at.
+- **By kind** has them with a colour for each kind: ages, income, spending, house and loan, investments, and other. The tool goes by what they
+  are called for that, and you can choose another kind.
+- Beside each is what a little more of it does to what there is at 80, or that the money is gone at another age then. For a choice it is what
+  the other one does, or the one of several that matters most. The line below that is as long as it matters. The plan's own formulas work it
+  out, once for each variable, so it goes along with what you change and what you try out. It is one step of the **+** button, and at least
+  half a percent. A year longer at work isn't as likely or as easy as half a percent more return, so it tells what to look at, and not what to do.
+- **What matters most** puts those that do most first, also the ones that aren't with the main ones.
+- The main ones are those with which the plan comes to something else now. A choice that is set to Yes can bring others along. **Show …
+  more** has the rest of each kind, with those that make no difference now in grey. Below them are those about columns that are hidden in the
+  table, and numbers that no formula looks at. A click on **Variables** folds all of it away.
+- Two with the same name have what stands over their columns behind it, such as `Food growth, Low`. Long lists between brackets are left out, and
+  show when you point at the name.
 - A percentage that only has the heading of a column to go by, and that formulas make that grow with, is called after both: `House value growth`.
-- A click on a name shows which columns go by it, and is where it gets a name of your own or goes to the top or away from there. Names are in
+- A click on a name shows which columns go by it, and is where it gets a name or a kind of your own, or goes to the main ones or away from there. Names are in
   the master file (`variables`), by what the sheet calls the cell, so they stay when rows come in. Google never sees them.
 - While you type a formula, a click on a variable puts its name in. A name can be typed as well, between square brackets.
 - The headings of the plan are where the letters of the columns would be, with the words right above them that say what columns have in common.

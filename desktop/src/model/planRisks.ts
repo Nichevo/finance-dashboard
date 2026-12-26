@@ -103,10 +103,42 @@ export function chanceOf({ ages, now: worth }: Pick<PlanByAge, 'ages' | 'now'>, 
 /** Less than this in every year is as good as nothing. */
 const NOTHING = 100;
 
-/** Whether the plan comes to something else when this is another way. Not everything that a formula looks at counts. */
-export function makesADifference(book: Book, tab: Tab, headers: Record<string, string>, plan: PlanByAge, { row, col, value, step, options }: Pick<Variable, 'row' | 'col' | 'value' | 'step' | 'options'>, now: Date): boolean {
-  const others = options ? options.filter((o) => o !== value) : typeof value === 'number' ? [value + (step ?? 1)] : [];
-  return others.some((to) => pathOf(enterCells(book, tab.name, [{ row, col, to: { v: to } }]), tab.name, headers, plan.col, now)?.now.some((n, i) => !(Math.abs(n - plan.now[i]) < NOTHING)));
+/** What a small change to one variable does to the plan. */
+export interface Effect {
+  /** How much more it was made, or what it was set to when it is a choice. */
+  by?: number;
+  to?: string;
+  /** How much more there is then at the age that plans are compared at. */
+  more: number;
+  /** The age at which the money is gone then, when that is another one than in the plan. Null when it lasts then. */
+  gone?: number | null;
+}
+
+/** The place in the list of the age that plans are compared at. */
+export const laterIn = (ages: number[]) => (ages.indexOf(LATER) < 0 ? ages.length - 1 : ages.indexOf(LATER));
+
+/** How much more of it is worth asking about: half a percent at least, because a tenth says little about a return. */
+const nudgeOf = (value: number, step = 1) => (Math.abs(value) < 1 && step < 1 ? Math.max(step, 0.005) : step);
+
+/**
+ * What becomes of the plan with a little more of this, or with the other choice. Of several choices, it is the one that
+ * matters most. Null when the plan comes to the same: not everything that a formula looks at counts.
+ */
+export function effectOf(book: Book, tab: Tab, headers: Record<string, string>, plan: PlanByAge, { row, col, value, step, options }: Pick<Variable, 'row' | 'col' | 'value' | 'step' | 'options'>, now: Date): Effect | null {
+  // It is written the way that it would be typed, so TRUE is no text.
+  const said = typeof value === 'boolean' ? String(value).toUpperCase() : value;
+  const nudge = typeof value === 'number' ? nudgeOf(value, step) : 0;
+  const others: { to: string | number | boolean; is: Pick<Effect, 'by' | 'to'> }[] = options
+    ? options.filter((o) => o !== said).map((o) => ({ to: typeof value === 'boolean' ? o === 'TRUE' : o, is: { to: o } }))
+    : typeof value === 'number' ? [{ to: value + nudge, is: { by: nudge } }] : [];
+  const [at, gone] = [laterIn(plan.ages), runsOut(plan.ages, plan.now)];
+  return others.reduce<Effect | null>((most, { to, is }) => {
+    const path = pathOf(enterCells(book, tab.name, [{ row, col, to: { v: to } }]), tab.name, headers, plan.col, now)?.now;
+    if (!path?.some((n, i) => !(Math.abs(n - plan.now[i]) < NOTHING))) return most;
+    const then = runsOut(plan.ages, path);
+    const its: Effect = { ...is, more: path[at] - plan.now[at], ...(then === gone ? {} : { gone: then }) };
+    return most && !(Math.abs(its.more) > Math.abs(most.more)) ? most : its;
+  }, null);
 }
 
 export interface Case {
@@ -160,7 +192,7 @@ export function* risksIn(book: Book, part: AppPart, now: Date, more = 0): Genera
   const reference = readReference(datasets.reference);
   const figure = (...from: number[]) => from.find(Number.isFinite)!;
   const setting = (key: string) => toNumber(config.settings[key]);
-  const i80 = ages.indexOf(LATER) < 0 ? ages.length - 1 : ages.indexOf(LATER);
+  const i80 = laterIn(ages);
 
   const cases: Case[] = [];
   const add = (key: string, title: string, says: string, worth: number[] | undefined) => {

@@ -6,7 +6,7 @@ import { emptyBook, readBook, writeBook, type Book } from './book';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle, waiting } from './googleSync';
 import { planByAge, planIn } from './graphs';
-import { makesADifference } from './planRisks';
+import { effectOf } from './planRisks';
 import { NotAFormula } from './sheetFormula';
 import { calcOf, sheetTime } from './tabCalc';
 import { enterCells, placeOf, readTyped } from './tabEdit';
@@ -47,7 +47,7 @@ describe('the variables of a plan', () => {
     expect(all.every((v) => v.isInPlan && v.isCalled && !v.isDetail && v.words?.col === 1 && v.words.row === v.row)).toBe(true);
     // What is worked out has what it comes to, and not a formula.
     expect(all[3].value).toBeCloseTo(plan.now[0], 6);
-    expect(makesADifference(mine, tab, HEADERS, plan, all[3], NOW)).toBe(true);
+    expect(effectOf(mine, tab, HEADERS, plan, all[3], NOW)).not.toBeNull();
   });
 
   it('say so when one is how much more something gets', () => {
@@ -80,7 +80,7 @@ describe('the variables of a plan', () => {
     const [percent, amount, below] = ['E8', 'E9', 'F9'].map((c) => variable(b, c));
     expect(percent).toMatchObject({ label: 'Spent', name: 'Spent growth', isDetail: true, step: 0.005 });
     // An amount for one column is still something to choose. Neither has the column's name in formulas, where that is the column.
-    expect(amount).toMatchObject({ name: 'Spent (E9)', step: 20 });
+    expect(amount).toMatchObject({ label: 'Spent (E9)', name: 'Spent', step: 20 });
     expect([amount.isDetail, amount.isCalled, percent.isCalled]).toEqual([undefined, undefined, undefined]);
     // Right above a heading, a number belongs to that, whatever stands at the start of the line.
     expect(below).toMatchObject({ name: 'Growth', isDetail: true, isNear: true });
@@ -97,11 +97,24 @@ describe('the variables of a plan', () => {
     // A formula looks at D7, and nothing comes of it.
     const b = type(mine, { D7: '7', D8: 'N', B5: '=40000+D7*0+IF(D8="Y",5000,0)' });
     const { tab, plan, all } = read(b);
-    const counting = new Set(all.filter((v) => makesADifference(b, tab, HEADERS, plan, v, NOW)).map((v) => v.cell));
+    const counting = new Set(all.filter((v) => effectOf(b, tab, HEADERS, plan, v, NOW)).map((v) => v.cell));
     const top = (x: Book) => read(x).all.filter((v) => isAtTop(v, counting)).map((v) => v.cell);
     expect(top(b)).toEqual(['B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'D8']);
     // You can say so yourself as well.
     expect(top(setVariable(setVariable(b, PLAN, variable(b, 'D7').label, { top: true }), PLAN, 'Age now', { top: false }))).toEqual(['B4', 'B5', 'B6', 'B7', 'B8', 'D7', 'D8']);
+  });
+
+  it('say what they are about', () => {
+    expect(read(mine).all.map((v) => [v.label, v.kind])).toEqual([['Age now', 'time'], ['Return a year', 'worth'], ['Spending a year', 'spending'], ['Saved now', 'worth'], ['Put in a year', 'worth'], ['Stop at age', 'time']]);
+    const b = type(mine, { C4: 'House loan rate', D4: '6%', C5: 'Pension', D5: '900', C6: 'Settle', D6: '3', B5: '=40000+D4+D5+D6' });
+    expect(['D4', 'D5', 'D6'].map((c) => variable(b, c).kind)).toEqual(['house', 'income', 'worth']);
+    // Someone can know better.
+    expect(variable(setVariable(b, PLAN, 'Pension', { kind: 'time' }), 'D5').kind).toBe('time');
+  });
+
+  it('are told apart by what stands over their columns', () => {
+    const b = type(mine, { I9: 'Low', J9: 'High', I10: 'Food', J10: 'Food', I5: '1%', J5: '2%', I4: '7', I12: '=I11*(1+I$5)+I$4', J12: '=J11*(1+J$5)' });
+    expect(read(b).all.filter((v) => v.col > 8).map((v) => [v.cell, v.name, v.kind])).toEqual([['I4', 'Food', 'spending'], ['I5', 'Food growth, Low', 'spending'], ['J5', 'Food growth, High', 'spending']]);
   });
 
   it('leave the words over columns to the table', () => {
@@ -118,6 +131,38 @@ describe('the variables of a plan', () => {
     expect(usersOf(tab, place.head, placeOf('B4'))).toEqual([{ name: 'Growth', n: 46 }]);
     const b = type(mine, { D7: '7', D8: '=SUM(D6:D7)', J20: '=D7+D7' });
     expect(usersOf(read(b).tab, place.head, placeOf('D7'))).toEqual([{ name: 'D8', n: 1 }, { name: 'column J', n: 1 }]);
+  });
+});
+
+describe('what a little more of one does', () => {
+  const does = (b: Book, cell: string) => {
+    const { tab, plan, all } = read(b);
+    return { plan, effect: effectOf(b, tab, HEADERS, plan, all.find((v) => v.cell === cell)!, NOW) };
+  };
+  const at80 = (b: Book) => {
+    const { plan } = read(b);
+    return plan.now[plan.ages.indexOf(80)];
+  };
+
+  it('is what the plan comes to when that is typed in', () => {
+    const { effect } = does(mine, 'B8');
+    expect(effect!.by).toBe(1);
+    expect(effect!.more).toBeCloseTo(at80(type(mine, { B8: '60' })) - at80(mine), 4);
+    // For a percentage it is half a percent at least.
+    const low = type(mine, { B4: '1%' });
+    expect(does(low, 'B4').effect!.by).toBe(0.005);
+    expect(does(low, 'B4').effect!.more).toBeCloseTo(at80(type(mine, { B4: '1.5%' })) - at80(low), 4);
+  });
+
+  it('is about the choice that matters most, and tells when the money lasts longer', () => {
+    const b = type(mine, { D5: 'Mid', D6: 'N', B5: '=IF($D$5="Low",39000,IF($D$5="High",60000,40000))-IF($D$6="Y",40000,0)' });
+    expect(does(b, 'D5').effect!.to).toBe('High');
+    expect(does(b, 'D5').effect!.more).toBeLessThan(0);
+    expect(does(b, 'D6').effect).toMatchObject({ to: 'Y', gone: null });
+  });
+
+  it('is nothing when the plan comes to the same', () => {
+    expect(does(type(mine, { D7: '7', B5: '=40000+D7*0' }), 'D7').effect).toBeNull();
   });
 });
 

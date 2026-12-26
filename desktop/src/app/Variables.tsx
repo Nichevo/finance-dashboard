@@ -1,16 +1,18 @@
 /** The variables of a plan by age, above its table: each by its name, with a box to change it in. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { asShown } from '../model/asShown';
 import type { Book } from '../model/book';
 import type { PlanByAge } from '../model/graphs';
-import { makesADifference } from '../model/planRisks';
+import { effectOf, laterIn, type Effect } from '../model/planRisks';
 import { readTyped, typedText } from '../model/tabEdit';
 import { cellIn, sameTyped, valueOf, type Tab } from '../model/tabs';
-import { isAtTop, usersOf, wrongWith, type OwnWay, type Variable } from '../model/variables';
+import { isAtTop, KINDS, usersOf, wrongWith, type Kind, type OwnWay, type Variable } from '../model/variables';
+import { effectWords, inWords, shortNames, type EffectWords } from './effectWords';
 import { dollars, list, plural } from './format';
 import { Dialog } from './parts';
 import { readOver, useSaved } from './tableView';
 import type { Keeper } from './session';
+import { Choice } from './TableTools';
 import { Stepper, type Trying } from './TryOut';
 
 /** How much a click adds to what is spent in a year. */
@@ -18,21 +20,32 @@ const SPEND = 1000;
 /** How many columns are written out before the rest is only counted. */
 const MOST = 6;
 
-const readCounts = readOver<Record<string, string[]>>({});
+const readEffects = readOver<Record<string, Record<string, Effect>>>({});
+
+export interface Effects {
+  /** By cell. One that makes no difference to the plan has none. */
+  of: Record<string, Effect>;
+  /** The cells that have one. Until that is known, all of them. */
+  counting: ReadonlySet<string>;
+  /** Something changed since, and it is being worked out again. */
+  isOld: boolean;
+}
 
 /**
- * The cells with which the plan comes to something else. It takes a moment to find out, so that goes one by one, and until
- * then it is what they were the last time. `plan` is what the plan comes to now, or null when it comes to nothing.
+ * What a little more of each variable does to the plan. It takes a moment to find out, so that goes one by one, and until
+ * then it is what it was the last time. `plan` is what the plan comes to now, or null when it comes to nothing.
  */
-export function useCounting(all: Variable[], book: Book, tab: Tab, headers: Record<string, string>, plan: PlanByAge | null, clock: () => Date): ReadonlySet<string> {
-  const [found, set] = useSaved('plan-counts', readCounts);
+export function useEffects(all: Variable[], book: Book, tab: Tab, headers: Record<string, string>, plan: PlanByAge | null, clock: () => Date): Effects {
+  const [found, set] = useSaved('plan-effects', readEffects);
+  const [done, setDone] = useState<Variable[] | null>(null);
   useEffect(() => {
     if (!plan) return;
-    const [those, cells] = [all.filter((v) => v.isInPlan), [] as string[]];
+    const [those, its] = [all.filter((v) => v.isInPlan), {} as Record<string, Effect>];
     let timer = setTimeout(function next() {
       const v = those.shift();
-      if (!v) return set({ [tab.name]: cells });
-      if (makesADifference(book, tab, headers, plan, v, clock())) cells.push(v.cell);
+      if (!v) return set({ [tab.name]: its }), setDone(all);
+      const effect = effectOf(book, tab, headers, plan, v, clock());
+      if (effect) its[v.cell] = effect;
       timer = setTimeout(next);
     }, 400);
     return () => clearTimeout(timer);
@@ -40,12 +53,24 @@ export function useCounting(all: Variable[], book: Book, tab: Tab, headers: Reco
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all]);
   const its = found[tab.name];
-  return useMemo(() => new Set(its ?? all.map((v) => v.cell)), [its, all]);
+  return useMemo(() => ({ of: its ?? {}, counting: new Set(its ? Object.keys(its) : all.map((v) => v.cell)), isOld: done !== all }), [its, all, done]);
 }
+
+/** How someone looks at the variables, on this PC. */
+interface VariablesView {
+  by: 'kind' | 'effect';
+  isAll: boolean;
+  isFolded: boolean;
+}
+const readView = readOver<VariablesView>({ by: 'kind', isAll: false, isFolded: false });
+/** So many of those that matter most are shown at first. */
+const FIRST = 12;
 
 interface Props {
   all: Variable[];
-  counting: ReadonlySet<string>;
+  effects: Effects;
+  /** The ages of the plan. */
+  ages: number[];
   /** The tab with what is being tried in it, and as it is in the plan. */
   tab: Tab;
   plan: Tab;
@@ -61,20 +86,28 @@ interface Props {
   onInTable: (isInTable: boolean) => void;
 }
 
-const inWords = (text: string) => (text === 'Y' || text === 'TRUE' ? 'Yes' : text === 'N' || text === 'FALSE' ? 'No' : text);
-
-export function Variables({ all, counting, tab, plan, trying, tell, canSpend, onPoint, onOpen, isInTable, onInTable }: Props) {
-  const [isAll, setAll] = useState(false);
+export function Variables({ all, effects, ages, tab, plan, trying, tell, canSpend, onPoint, onOpen, isInTable, onInTable }: Props) {
+  const [{ by, isAll, isFolded }, setView] = useSaved('fire-variables', readView);
   const isTrying = !!trying.now;
   const more = trying.now?.more ?? 0;
+  const { counting } = effects;
+  const names = useMemo(() => shortNames(all.map((v) => v.name)), [all]);
+  const age = { at: ages[laterIn(ages)], end: ages[ages.length - 1] };
+  const sizeOf = (v: Variable) => Math.abs(effects.of[v.cell]?.more ?? 0);
+  const most = Math.max(1, ...all.map(sizeOf));
+  const counts = (v: Variable) => v.isInPlan && counting.has(v.cell);
   const top = all.filter((v) => isAtTop(v, counting));
-  const rest = all.filter((v) => !isAtTop(v, counting));
-  const groups: [string, Variable[]][] = [
-    ['The plan looks at these too. A grey one makes no difference to it now.', rest.filter((v) => v.isInPlan && !v.isDetail)],
-    ['About one column of the plan', rest.filter((v) => v.isInPlan && v.isDetail)],
-    ['For other figures in the table', rest.filter((v) => !v.isInPlan && !v.isUnused)],
-    ['No formula goes by these', rest.filter((v) => v.isUnused)],
-  ];
+  const ranked = all.filter((v) => counts(v) && effects.of[v.cell]).sort((a, b) => sizeOf(b) - sizeOf(a));
+  const aside = (v: Variable) => !top.includes(v) && (v.isHidden || v.isUnused);
+  const shown = by === 'effect' ? (isAll ? ranked : ranked.slice(0, FIRST)) : isAll ? all.filter((v) => !aside(v)) : top;
+  const rest = (by === 'effect' ? ranked.length : all.length) - shown.length;
+  // Within a kind, the main ones come first, and those that make no difference last.
+  const rank = (v: Variable) => (top.includes(v) ? 0 : counts(v) ? 1 : 2);
+  const groups = by === 'effect' ? [] : (Object.keys(KINDS) as Kind[]).map((kind) => ({ kind, those: shown.filter((v) => v.kind === kind).sort((a, b) => rank(a) - rank(b)) })).filter((g) => g.those.length);
+  const folded = by === 'kind' && isAll ? [
+    { says: 'About columns that are hidden in the table', those: all.filter((v) => aside(v) && !v.isUnused) },
+    { says: 'No formula goes by these', those: all.filter((v) => aside(v) && v.isUnused) },
+  ].filter((g) => g.those.length) : [];
   const draw = (v: Variable) => {
     const [cell, was] = [cellIn(tab, v.row, v.col), cellIn(plan, v.row, v.col)];
     const look = tab.looks[cell?.s ?? 0];
@@ -85,12 +118,16 @@ export function Variables({ all, counting, tab, plan, trying, tell, canSpend, on
       trying.enter(v.row, v.col, text, `${v.name} is ${inWords(v.options ? text : asShown(valueOf(v2 ?? null), look?.format))} now. It was ${before}.`);
     };
     const isTried = isTrying && !sameTyped(cell, was);
+    const effect = effects.of[v.cell];
+    const does = v.isInPlan && effect && age.at !== undefined ? effectWords(effect, look?.format, age) : null;
     return (
       <Item
         key={v.cell}
-        name={v.name}
+        name={names.get(v.name) ?? v.name}
+        kind={v.kind}
         title={`${v.name}, ${v.cell} in the sheet. Click for its name and what goes by it.`}
-        className={[isTried && 'tried', !isTried && tab.changed && v.cell in tab.changed && 'changed', !(v.isInPlan && counting.has(v.cell)) && v.isInPlan && 'idle'].filter(Boolean).join(' ')}
+        does={does && { ...does, part: sizeOf(v) / most }}
+        className={[isTried && 'tried', !isTried && tab.changed && v.cell in tab.changed && 'changed', v.isInPlan && !counts(v) && 'idle'].filter(Boolean).join(' ')}
         onPoint={() => onPoint(v)}
         onOpen={() => onOpen(v)}
         back={isTrying && { to: isTried ? before : null, go: () => trying.enter(v.row, v.col, typedText(was, plan.looks[was?.s ?? 0]), '') }}
@@ -120,14 +157,26 @@ export function Variables({ all, counting, tab, plan, trying, tell, canSpend, on
     );
   };
   return (
-    <section className={isTrying ? 'card variables is-trying' : 'card variables'} aria-label="Variables">
+    <section className={['card variables', isTrying && 'is-trying', effects.isOld && 'old'].filter(Boolean).join(' ')} aria-label="Variables">
       <header>
-        <h2>Variables</h2>
-        <p className="small muted">{isTrying ? 'What you change here is only tried.' : 'The formulas in the table go by these. Another value changes your plan.'}</p>
+        <h2>
+          <button className="plain" aria-expanded={!isFolded} title={isFolded ? 'Show the variables' : 'Fold them away, for a bigger table'} onClick={() => setView({ isFolded: !isFolded })}>
+            Variables <span aria-hidden="true">{isFolded ? '▸' : '▾'}</span>
+          </button>
+        </h2>
+        {!isFolded && (
+          <>
+            <Choice label="Order" all={{ kind: 'By kind', effect: 'What matters most' }} value={by} onChoose={(to) => setView({ by: to })} />
+            <p className="small muted">
+              {isTrying ? 'What you change here is only tried.' : 'Another value changes your plan.'}
+              {age.at !== undefined && ` On the right is what a little more of it does to what there is at ${age.at}.`}
+            </p>
+          </>
+        )}
         <div className="links">
-          {rest.length > 0 && (
-            <button className="link small" aria-expanded={isAll} onClick={() => setAll(!isAll)}>
-              {isAll ? 'Only the main ones' : `Show ${rest.length} more`}
+          {!isFolded && (rest > 0 || isAll) && (
+            <button className="link small" aria-expanded={isAll} onClick={() => setView({ isAll: !isAll })}>
+              {isAll ? (by === 'effect' ? `Only the first ${FIRST}` : 'Only the main ones') : `Show ${rest} more`}
             </button>
           )}
           <button className="link small" onClick={() => onInTable(!isInTable)}>
@@ -135,32 +184,44 @@ export function Variables({ all, counting, tab, plan, trying, tell, canSpend, on
           </button>
         </div>
       </header>
-      <div className="items">
-        {isTrying && canSpend && (
-          <Item name="Spend more (+) or less (−) a year" className={more ? 'tried' : ''} back={{ to: more ? '$0' : null, go: () => trying.spend(0) }}>
-            <Stepper
-              name="Spending"
-              text={`${more > 0 ? '+' : ''}${dollars(more)}`}
-              onStep={(by) => trying.spend(more + by * SPEND)}
-              onType={(text) => {
-                const n = Number(text.replace(/[$,\s+]/g, '').replace('−', '-'));
-                if (Number.isFinite(n)) trying.spend(n);
-              }}
-            />
-          </Item>
-        )}
-        {top.map(draw)}
-        {!top.length && <p className="small muted">None of them stands here now.</p>}
-      </div>
-      {isAll && (
-        <div className="others">
-          {groups.map(([says, those]) => those.length > 0 && (
-            <div key={says}>
-              <h3 className="small muted">{says}</h3>
+      {!isFolded && (
+        <>
+          <div className="items">
+            {isTrying && canSpend && (
+              <Item name="Spend more (+) or less (−) a year" kind="spending" className={more ? 'tried' : ''} back={{ to: more ? '$0' : null, go: () => trying.spend(0) }}>
+                <Stepper
+                  name="Spending"
+                  text={`${more > 0 ? '+' : ''}${dollars(more)}`}
+                  onStep={(by) => trying.spend(more + by * SPEND)}
+                  onType={(text) => {
+                    const n = Number(text.replace(/[$,\s+]/g, '').replace('−', '-'));
+                    if (Number.isFinite(n)) trying.spend(n);
+                  }}
+                />
+              </Item>
+            )}
+            {by === 'effect' && shown.map(draw)}
+            {groups.map(({ kind, those: [one, ...others] }) => (
+              <Fragment key={kind}>
+                {/* The heading never stays behind at the end of a column. */}
+                <div className="first">
+                  <h3 className={`kind ${kind}`}>{KINDS[kind]}</h3>
+                  {draw(one)}
+                </div>
+                {others.map(draw)}
+              </Fragment>
+            ))}
+            {!shown.length && <p className="small muted">{by === 'effect' && effects.isOld ? 'This is being worked out.' : 'None of them stands here now.'}</p>}
+          </div>
+          {folded.map(({ says, those }) => (
+            <details key={says}>
+              <summary className="small">
+                {says} ({those.length})
+              </summary>
               <div className="items">{those.map(draw)}</div>
-            </div>
+            </details>
           ))}
-        </div>
+        </>
       )}
     </section>
   );
@@ -168,6 +229,9 @@ export function Variables({ all, counting, tab, plan, trying, tell, canSpend, on
 
 interface ItemProps {
   name: string;
+  kind: Kind;
+  /** What a little more of it does, and how much that is next to the one that does most. */
+  does?: (EffectWords & { part: number }) | null;
   title?: string;
   className: string;
   /** A click while a formula is typed puts it in there. False when none is, and then the click opens it. */
@@ -178,10 +242,10 @@ interface ItemProps {
   children: ReactNode;
 }
 
-function Item({ name, title, className, onPoint, onOpen, back, children }: ItemProps) {
+function Item({ name, kind, does, title, className, onPoint, onOpen, back, children }: ItemProps) {
   const isTaken = useRef(false);
   return (
-    <div className={`variable ${className}`}>
+    <div className={`variable ${kind} ${className}`}>
       {onOpen ? (
         <button
           className="plain name"
@@ -202,12 +266,20 @@ function Item({ name, title, className, onPoint, onOpen, back, children }: ItemP
         <span className="name">{name}</span>
       )}
       {children}
-      {back && (
+      {back && back.to !== null ? (
         <small className="back">
-          {back.to !== null && (
-            <button className="link" onClick={back.go} title="Back to that" aria-label={`${name}, back to ${back.to}`}>
-              was {back.to} ↺
-            </button>
+          <button className="link" onClick={back.go} title="Back to that" aria-label={`${name}, back to ${back.to}`}>
+            was {back.to} ↺
+          </button>
+        </small>
+      ) : (
+        <small className={does ? `does ${does.isGood ? 'good' : 'bad'}` : 'does'} title={does?.says}>
+          {does && (
+            <>
+              <span className="muted">{does.step}</span>
+              <span>{does.text}</span>
+              <i aria-hidden="true" style={{ width: `${Math.max(2, does.part * 100)}%` }} />
+            </>
           )}
         </small>
       )}
@@ -231,6 +303,7 @@ interface DialogProps {
 export function VariableDialog({ variable: v, all, tab, head, isAtTop, onSave, onGo, onClose }: DialogProps) {
   const [name, setName] = useState(v.name);
   const [top, setTop] = useState(isAtTop);
+  const [kind, setKind] = useState(v.kind);
   const users = useMemo(() => usersOf(tab, head, v), [tab, head, v]);
   const why = wrongWith(name, v, all);
   const n = users.reduce((sum, u) => sum + u.n, 0);
@@ -242,7 +315,7 @@ export function VariableDialog({ variable: v, all, tab, head, isAtTop, onSave, o
         onSubmit={(e) => {
           e.preventDefault();
           if (why) return;
-          onSave({ name, ...(top === isAtTop ? {} : { top }) });
+          onSave({ name, ...(top === isAtTop ? {} : { top }), ...(kind === v.kind ? {} : { kind }) });
           onClose();
         }}
       >
@@ -259,8 +332,18 @@ export function VariableDialog({ variable: v, all, tab, head, isAtTop, onSave, o
             </span>
           )}
         </label>
+        <label>
+          Kind
+          <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+            {Object.entries(KINDS).map(([is, says]) => (
+              <option key={is} value={is}>
+                {says}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="tick">
-          <input type="checkbox" checked={top} onChange={(e) => setTop(e.target.checked)} /> Show it at the top
+          <input type="checkbox" checked={top} onChange={(e) => setTop(e.target.checked)} /> Show it with the main ones
         </label>
         <p className="small">
           {n ? (
