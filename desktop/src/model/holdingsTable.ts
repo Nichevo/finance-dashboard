@@ -6,7 +6,7 @@ import type { Book } from './book';
 import { addMonths } from './dates';
 import { valueDate, type Holding, type Sums, type Worths } from './holdings';
 import type { Hidden, Why } from './planHide';
-import type { TableRow } from './planTable';
+import { KEPT, type TableRow } from './planTable';
 import { rateOf, type Earned } from './returns';
 
 export type Show = 'worth' | 'paid' | 'gain' | 'rate';
@@ -35,6 +35,10 @@ export interface HoldingColumn {
   hidden?: Why;
   /** Hidden ones that this total counts, when they are worth something in the months that are shown. */
   also?: string[];
+  /** Set when it is kept in view: the colour of the block that it comes from. */
+  colour?: string;
+  /** Set on a total that is kept in view: the block that still folds away behind it. */
+  folds?: { key: string; open: boolean };
 }
 
 export const columnId = (key: string, show: Show) => `${show} ${key}`;
@@ -47,6 +51,8 @@ export interface HoldingBlock {
   /** It starts with its total, so it can fold away behind that. */
   folds: boolean;
   open: boolean;
+  /** Which one it is of those that stand apart, counted from 0, for its colour. */
+  nth?: number;
   columns: HoldingColumn[];
 }
 
@@ -57,7 +63,7 @@ export const KINDS_COUNTED = { investment: 'Investments', loan: 'Loans and cards
 const COLOURS: Record<string, string> = { [WEALTH]: 'grey', investment: 'c0', loan: 'c4', account: 'c3' };
 const APART = ['c2', 'c5', 'c8', 'c6'];
 /** The colour of a block, from the planning table's. What stands apart takes turns in the ones that the others don't have. */
-export const holdingColour = (blocks: HoldingBlock[], b: HoldingBlock) => COLOURS[b.key] ?? (b.key.startsWith('rate') ? 'grey' : APART[blocks.filter((x) => x.key.startsWith('apart')).indexOf(b) % APART.length]);
+export const holdingColour = (b: Pick<HoldingBlock, 'key' | 'nth'>) => COLOURS[b.key] ?? (b.nth === undefined ? 'grey' : APART[b.nth % APART.length]);
 
 /** What a loan costs is only known when the plan has its interest and what is paid off. */
 const earnsOf = (h: Holding): HoldingColumn['earns'] => (h.is === 'investment' ? 'gains' : h.is === 'loan' && h.interest && h.paid?.length ? 'costs' : undefined);
@@ -71,10 +77,12 @@ export interface HoldingOptions {
   hidden?: Hidden;
   /** Whether the hidden ones are in view as well. */
   all?: boolean;
+  /** What comes first, by key, in a block of its own and in this order. */
+  kept?: string[];
 }
 
 /** The columns in view, block by block. */
-export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, months, hidden = new Map(), all }: HoldingOptions): HoldingBlock[] {
+export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, months, hidden = new Map(), all, kept = [] }: HoldingOptions): HoldingBlock[] {
   const { holdings } = book;
   const shows = SHOWS.filter((s) => some.includes(s));
   const isShown = (h: Holding) => all || !hidden.has(h.key);
@@ -86,9 +94,21 @@ export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, mont
     return own.map((show, i) => column({ key: h.key, name: h.name, heading: h.name, show, is: 'one', of: [h], sums, ...(earns ? { earns } : {}), ...(why ? { hidden: why } : {}) }, !i));
   };
   const blocks: HoldingBlock[] = [];
+  const taken: HoldingColumn[] = [];
+  let apartSoFar = 0;
   const add = (key: string, name: string, columns: HoldingColumn[], folds = false) => {
+    if (!columns.length) return;
     const open = !folds || !folded.has(key);
-    if (columns.length) blocks.push({ key, name, folds, open, columns: open ? columns : columns.filter((c) => c.is === 'total') });
+    const nth = key.startsWith('apart') ? apartSoFar++ : undefined;
+    const colour = holdingColour({ key, nth });
+    const rest = columns.filter((c) => !kept.includes(c.key));
+    for (const c of columns) {
+      // Away from its block, a name has to say what it is about.
+      const heading = c.is === 'one' && key.startsWith('apart') ? `${c.name} (${name})` : c.is === 'total' && folds ? name : c.name;
+      if (kept.includes(c.key)) taken.push({ ...c, heading, colour, ...(folds && c.is === 'total' && c.leads && rest.length ? { folds: { key, open } } : {}) });
+    }
+    const shown = open ? rest : rest.filter((c) => c.is === 'total');
+    if (shown.length) blocks.push({ key, name, folds, open, ...(nth === undefined ? {} : { nth }), columns: shown });
   };
 
   const alsoIn = (some: Holding[]) => {
@@ -118,14 +138,14 @@ export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, mont
     ] : [];
     add(is, is === 'loan' && !hasWorth ? 'What loans cost' : name, [...totals, ...more, ...shown], totals.length > 0);
   }
-  if (!hasWorth) return blocks;
-  const apart = holdings.filter((h) => !(h.is in KINDS_COUNTED));
+  const apart = !hasWorth ? [] : holdings.filter((h) => !(h.is in KINDS_COUNTED));
   // In the sheet's order, under the headings that they have there, with the exchange rates at the end.
   for (const is of ['apart', 'rate'] as const) {
     const some = apart.filter((h) => h.is === is);
     for (const under of new Set(some.map((h) => h.under ?? ''))) add(`${is} ${under}`, under || (is === 'rate' ? 'Exchange rates' : 'Not in your wealth'), some.filter((h) => (h.under ?? '') === under && isShown(h)).flatMap((h) => columnsOf(h, ['worth'])));
   }
-  return blocks;
+  if (!taken.length) return blocks;
+  return [{ key: KEPT, name: 'Fixed', folds: false, open: true, columns: kept.flatMap((key) => taken.filter((c) => c.key === key)) }, ...blocks];
 }
 
 /** From which month to which one a row is about. Values are for one day, so a time starts with the values before it. */

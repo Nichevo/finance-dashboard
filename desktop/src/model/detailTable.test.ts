@@ -6,6 +6,7 @@ import { figuresOf } from './figures';
 import { dropDetail } from './planDrop';
 import { enter } from './planEdit';
 import { hiddenColumns, withShown } from './planHide';
+import { KEPT } from './planTable';
 import { shape } from './shape';
 
 const book = loadedBook();
@@ -37,6 +38,25 @@ describe('the blocks', () => {
   it('have colours like the groups in the planning table', () => {
     const all = blocks(book);
     expect(all.map((_, i) => detailColour(all, i))).toEqual(['income', 'c0', 'c1', 'c2', 'c3']);
+  });
+
+  it('can have columns that stay in view, which come first and keep their colour', () => {
+    const having = (kept: string[], folded = NONE) => detailBlocks(book, { folded, hidden: hiddenColumns(book, f), kept });
+    const colours = (all: ReturnType<typeof having>) => Object.fromEntries(all.flatMap((b, i) => b.columns.map((c) => [c.key, c.colour ?? detailColour(all, i)])));
+    const all = having(['# units', 'groceries']);
+    expect([all[0].key, all[0].columns.map((c) => c.heading)]).toEqual([KEPT, ['Units (Power)', 'Groceries']]);
+    expect(colours(all)).toEqual(colours(having([])));
+    expect(all.every((b, i) => b.columns.every((c) => c.block === i))).toBe(true);
+    const folded = having(['groceries'], new Set(['groceries']));
+    expect([folded[0].columns[0].open, folded.some((b) => b.key === 'groceries'), colours(folded)['fuel']]).toEqual([false, false, 'c2']);
+    expect(having(['gone'])).toEqual(having([]));
+  });
+
+  it('still take a heading in front when the plan’s own figure is kept in view', () => {
+    const all = detailBlocks(book, { folded: NONE, hidden: hiddenColumns(book, f), kept: ['groceries'] });
+    const keys = all.flatMap((b) => b.columns.map((c) => c.name));
+    const [bread, fruit] = [keys.indexOf('Bread'), keys.indexOf('Fruit and veg')];
+    expect(dropDetail(book.plan, all, bread, fruit, false)).toEqual({ change: { do: 'move', key: '# bread', under: 'groceries' }, line: fruit, label: 'Move within Groceries' });
   });
 
   it('go when everything in them is hidden, and can be looked at all the same', () => {

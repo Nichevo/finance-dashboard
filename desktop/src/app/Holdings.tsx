@@ -7,7 +7,7 @@ import { canType, GROWTH, hiddenHoldings, isHolding, isMissed, readGrowth, withH
 import { isCounted, worthsOf, type Holding, type Worths } from '../model/holdings';
 import { columnId, holdingBlocks, holdingColour, keyIn, SHOWS, spanOf, WEALTH, type HoldingColumn, type Show, type Summary } from '../model/holdingsTable';
 import { isWorthForGoogle } from '../model/holdingsToGoogle';
-import { rowsFrom, timeOf } from '../model/planTable';
+import { KEPT, rowsFrom, timeOf } from '../model/planTable';
 import { isPriced, pricedAt } from '../model/priced';
 import { catKey } from '../model/text';
 import { readWorth } from '../model/worthEntry';
@@ -15,6 +15,7 @@ import { yearAfter } from './addYear';
 import { Bar, sumText } from './Bar';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { useChosen } from './chosen';
+import { dropFixed, FIXED_HINT, pinFor } from './fixed';
 import { list, money, plural } from './format';
 import { Beside, HistoryGraph, OnTrackGraph, ReturnGraph, useGraphs, useOnTrack } from './Graphs';
 import { Grid, type Cell, type GridColumn, type GridGroup, type GridHandle, type GridText } from './Grid';
@@ -32,9 +33,11 @@ interface View extends TableView {
   show: Show[];
   /** The blocks that are folded to their total. */
   folded: string[];
+  /** What stays beside the months, by key. */
+  kept: string[];
 }
 
-const read = readOver<View>({ ...USUAL, show: ['worth'], folded: [] });
+const read = readOver<View>({ ...USUAL, show: ['worth'], folded: [], kept: [] });
 const readView = (saved: string | null): View => {
   const view = read(saved);
   const show = SHOWS.filter((s) => [view.show].flat().includes(s));
@@ -69,7 +72,8 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
   const rows = useMemo(() => rowsFrom(book, time, { from, folded: foldedYears, totals, budgets: false }), [book, time, from, foldedYears, totals]);
   const all = useMemo((): Row[] => [...rows, ...FOOT], [rows]);
   const hidden = useMemo(() => hiddenHoldings(book, w), [book, w]);
-  const blocks = useMemo(() => holdingBlocks(book, w, { shows: view.show, folded: new Set(view.folded), months: w.months.filter((m) => m >= from), hidden, all: view.hidden }), [book, w, view.show, view.folded, view.hidden, from, hidden]);
+  const blocks = useMemo(() => holdingBlocks(book, w, { shows: view.show, folded: new Set(view.folded), months: w.months.filter((m) => m >= from), hidden, all: view.hidden, kept: view.kept }), [book, w, view.show, view.folded, view.hidden, view.kept, from, hidden]);
+  const fixed = blocks[0]?.key === KEPT ? blocks[0].columns.length : 0;
   const columns = useMemo(() => blocks.flatMap((b) => b.columns), [blocks]);
   /** Then the names stand over the figures, in a line of their own. */
   const isWide = view.show.length > 1;
@@ -90,18 +94,30 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
         const title = `${c.name}${says.length ? `. ${says.join(' ')}` : ''}`;
         const head = (
           <>
+            {c.folds && (
+              <button className="turn" aria-expanded={c.folds.open} aria-label={`${c.folds.open ? 'Fold' : 'Open'} ${c.name}`} onClick={(e) => (e.stopPropagation(), toggle(c.folds!.key))}>
+                {c.folds.open ? '▾' : '▸'}
+              </button>
+            )}
             <span>
               {breakable(c.heading)}
               {also && <small> {also}</small>}
             </span>
-            {c.is === 'one' && <HeadTools name={c.name} isHidden={!!c.hidden} onShow={(isShown) => showColumn(c, isShown)} onChange={() => setSetting({ holding: c.of[0] })} changeHint="Change what it is, or what goes into it" />}
+            <HeadTools
+              name={c.name}
+              isHidden={!!c.hidden}
+              keeping={pinFor(view.kept, c.key, (kept) => setView({ kept }))}
+              onShow={c.is === 'one' ? (isShown) => showColumn(c, isShown) : undefined}
+              onChange={c.is === 'one' ? () => setSetting({ holding: c.of[0] }) : undefined}
+              changeHint="Change what it is, or what goes into it"
+            />
           </>
         );
         const isFirst = c === b.columns[0];
-        const look = ['cell', holdingColour(blocks, b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : ''].filter(Boolean).join(' ');
+        const look = ['cell', c.colour ?? holdingColour(b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : ''].filter(Boolean).join(' ');
         const bold = c.is !== 'one';
-        const least = Math.max(b.columns.length === own.length && !b.folds ? widthOfText(b.name, true) + 20 : 0, widthOfText(also, false) + 14, isWide ? widthFor(c.heading, { bold, lines: 2 }, []) : 0);
-        const widths = own.map((x) => widthFor(isWide ? figureName(x) : c.heading, { bold }, texts.map((line) => line[columns.indexOf(x)].text)));
+        const least = Math.max(b.columns.length === own.length && !b.folds ? widthOfText(b.name, true) + 20 : 0, widthOfText(also, false) + 14, isWide ? widthFor(c.heading, { bold, lines: 2, folds: !!c.folds }, []) : 0);
+        const widths = own.map((x) => widthFor(isWide ? figureName(x) : c.heading, { bold, folds: !isWide && !!c.folds }, texts.map((line) => line[columns.indexOf(x)].text)));
         const more = Math.max(0, least - widths.reduce((n, width) => n + width, 0)) / own.length;
         own.forEach((x, i) =>
           gridColumns.push({
@@ -117,17 +133,17 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
     }
     return { gridColumns, groups };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, columns, texts, isWide, view.size]);
+  }, [blocks, columns, texts, isWide, view.size, view.folded, view.kept]);
   const bands = blocks.map((b) => ({
     key: b.key,
     columns: b.columns.length,
-    className: `band ${holdingColour(blocks, b)}`,
+    className: `band ${holdingColour(b)}`,
     head: b.folds ? (
       <button aria-expanded={b.open} title={`${b.open ? 'Fold' : 'Open'} ${b.name}`} onClick={() => toggle(b.key)}>
         <span aria-hidden="true">{b.open ? '▾' : '▸'}</span> {b.name}
       </button>
     ) : (
-      <span>{b.name}</span>
+      <span title={b.key === KEPT ? FIXED_HINT : undefined}>{b.name}</span>
     ),
   }));
 
@@ -166,7 +182,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
     grid,
     columns: spots,
     rows: all,
-    start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c) => c.is === 'one')) },
+    start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c, i) => i >= fixed && c.is === 'one')) },
     again: [from, view.rows, view.size],
     // Another figure of the same, or else the total for its kind when it folded away.
     headOf: (id) => {
@@ -373,6 +389,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
           bands={bands}
           groups={isWide ? groups : undefined}
           columns={gridColumns}
+          fixed={fixed}
           rows={gridRows}
           after={more.below}
           foot={foot}
@@ -385,8 +402,8 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
           onType={onType}
           {...does}
           onOpen={(c) => all[c.row].is === 'year' && all[c.row].when && years.turn(all[c.row].when)}
-          canDrag={() => false}
-          dropPlace={() => null}
+          canDrag={(h) => h.band === undefined && (h.col < fixed ? columns.slice(0, fixed).some((c) => c.key !== columns[h.col].key) : fixed > 0)}
+          dropPlace={(h, col, right) => (col < fixed ? dropFixed(columns, fixed, h.col, col, right, view.kept, (kept) => setView({ kept })) : null)}
           onHeading={(h) => h.band === undefined && columns[h.col].is === 'one' && setSetting({ holding: columns[h.col].of[0] })}
         />
       </Beside>

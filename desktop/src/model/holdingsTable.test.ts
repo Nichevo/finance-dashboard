@@ -5,8 +5,8 @@ import type { Book } from './book';
 import { addMonths } from './dates';
 import { hiddenHoldings } from './holdingEdit';
 import { worthsOf } from './holdings';
-import { columnId, holdingAt, holdingBlocks, keyIn, SHOWS, summaryAt, WEALTH, type HoldingOptions, type Show } from './holdingsTable';
-import { rowsFrom, type TableRow } from './planTable';
+import { columnId, holdingAt, holdingBlocks, holdingColour, keyIn, SHOWS, summaryAt, WEALTH, type HoldingOptions, type Show } from './holdingsTable';
+import { KEPT, rowsFrom, type TableRow } from './planTable';
 
 const book = loadedBook();
 const w = worthsOf(book);
@@ -45,6 +45,29 @@ describe('the columns', () => {
     expect(all.find((c) => c.name === 'Old fund')).toMatchObject({ hidden: 'old' });
     expect(all[0].also).toBeUndefined();
     expect(blocks()[1].columns[0].sums.worth('2025-10')).toBe(all[0].sums.worth('2025-10'));
+  });
+
+  it('can stay in view: then they come first, with their own colour, and are nowhere else', () => {
+    const [fund, card] = ['Index fund', 'Credit card'].map((n) => book.holdings.find((h) => h.name === n)!.key);
+    const all = blocks({ kept: [card, WEALTH, fund] });
+    expect([all[0].key, all[0].columns.map((c) => c.name)]).toEqual([KEPT, ['Credit card', 'Wealth', 'Index fund']]);
+    const ids = (some: typeof all) => some.flatMap((b) => b.columns.map((c) => c.id)).sort();
+    expect(ids(all)).toEqual(ids(blocks()));
+    const colours = (some: typeof all) => Object.fromEntries(some.flatMap((b) => b.columns.map((c) => [c.id, c.colour ?? holdingColour(b)])));
+    expect(colours(all)).toEqual(colours(blocks()));
+    const putIn = blocks().find((b) => b.name === 'End of the month')!.columns[0];
+    const apart = blocks({ kept: [putIn.key] });
+    expect([apart[0].columns[0].heading, colours(apart)]).toEqual(['Everyday (End of the month)', colours(blocks())]);
+    expect(names({ kept: ['gone'] })).toEqual(names());
+  });
+
+  it('stay in view when their block folds, and a total there still opens it', () => {
+    const [total, ...others] = blocks({ kept: ['investment total'], folded: new Set(['investment']) });
+    expect(total.columns[0]).toMatchObject({ heading: 'Investments', folds: { key: 'investment', open: false } });
+    expect(others.some((b) => b.key === 'investment')).toBe(false);
+    expect(blocks({ kept: ['investment total'] })[0].columns[0].folds).toEqual({ key: 'investment', open: true });
+    const both = blocks({ shows: ['worth', 'rate'], kept: ['investment total'] })[0].columns;
+    expect(both.map((c) => [c.show, !!c.folds])).toEqual([['worth', true], ['rate', false]]);
   });
 
   it('stand side by side when more than one figure is asked for, in their own order', () => {

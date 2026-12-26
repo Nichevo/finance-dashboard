@@ -1602,6 +1602,7 @@ select {
 }
 .sheet-body {
   position: relative;
+  isolation: isolate;
   /* So that the 12-month totals stand apart from the last year. */
   margin-bottom: 8px;
 }
@@ -1662,7 +1663,7 @@ select {
 }
 .sheet .band > div {
   position: sticky;
-  left: var(--head);
+  left: var(--edge);
   display: flex;
   width: fit-content;
   max-width: 100%;
@@ -1777,8 +1778,8 @@ select {
 .sheet .tools button {
   display: grid;
   place-items: center;
-  min-width: 1.7em;
-  padding: 0.1em 0.3em;
+  min-width: 1.35em;
+  padding: 0.1em 0.12em;
   border: 0;
   border-radius: 5px;
   background: none;
@@ -1802,6 +1803,24 @@ select {
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The columns that stay beside the headings of the rows. What scrolls goes behind them. */
+.sheet :is(.band, .cell).stays {
+  position: sticky;
+  z-index: 2;
+}
+.sheet :is(.band, .cell).edge {
+  border-right: 1px solid #aab3bf;
+}
+.sheet .band.stays > div {
+  position: static;
+}
+.sheet .stays-marks {
+  position: sticky;
+  z-index: 3;
+  left: 0;
+  width: 0;
+  height: 0;
 }
 .sheet .cell.first {
   border-left: 1px solid oklch(0.78 calc(0.06 * var(--tint, 1)) var(--h));

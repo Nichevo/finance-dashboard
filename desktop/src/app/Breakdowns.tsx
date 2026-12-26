@@ -2,14 +2,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { Book } from '../model/book';
 import { monthLabel, monthOf } from '../model/dates';
 import { misfit, readDetail, writeDetail } from '../model/detailEntry';
-import { detailAt, detailBlocks, detailColour, detailOver, goingOn, isWorkedOut, LOOSE, type DetailColumn } from '../model/detailTable';
+import { detailAt, detailBlocks, detailColour, detailOver, goingOn, isWorkedOut, type DetailColumn } from '../model/detailTable';
 import { looksBack, type Entry } from '../model/entry';
 import { figuresOf, type Figures } from '../model/figures';
 import { namesOf } from '../model/names';
 import { dropDetail } from '../model/planDrop';
 import type { CellEntry } from '../model/planEdit';
 import { hiddenColumns, withShown } from '../model/planHide';
-import { lastTwelve, nextTwelve, rowsFrom, timeOf, type TableRow } from '../model/planTable';
+import { KEPT, lastTwelve, nextTwelve, rowsFrom, timeOf, type TableRow } from '../model/planTable';
 import { isForGoogle } from '../model/planToGoogle';
 import { shape } from '../model/shape';
 import { yearAfter } from './addYear';
@@ -19,6 +19,7 @@ import { useChosen, type Place } from './chosen';
 import { DetailDialog, type DetailSubject } from './DetailDialog';
 import { detailSays, detailText } from './detailWords';
 import type { EntryBoxHandle } from './EntryBox';
+import { dropFixed, FIXED_HINT, pinFor } from './fixed';
 import { inDigits, plural } from './format';
 import { calledIn, whyNot } from './formulaWords';
 import { Grid, type Cell, type GridHandle, type GridText, type Heading } from './Grid';
@@ -30,9 +31,11 @@ import { breakable, readOver, showing, USUAL, useSaved, useYears, widthFor, widt
 interface View extends TableView {
   /** The blocks that are folded to the plan's own figure. */
   folded: string[];
+  /** The columns that stay beside the months. */
+  kept: string[];
 }
 
-const readView = readOver<View>({ ...USUAL, folded: [] });
+const readView = readOver<View>({ ...USUAL, folded: [], kept: [] });
 const HEAD = 112;
 
 interface Props {
@@ -64,7 +67,8 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
   const byYear = view.rows === 'years';
   const rows = useMemo(() => rowsFrom(book, figures, { from, folded: foldedYears, totals, budgets: false }), [book, figures, from, foldedYears, totals]);
   const hidden = useMemo(() => hiddenColumns(book, figures), [book, figures]);
-  const blocks = useMemo(() => detailBlocks(book, { folded: new Set(view.folded), hidden, all: view.hidden }), [book, view.folded, view.hidden, hidden]);
+  const blocks = useMemo(() => detailBlocks(book, { folded: new Set(view.folded), hidden, all: view.hidden, kept: view.kept }), [book, view.folded, view.hidden, hidden, view.kept]);
+  const fixed = blocks[0]?.key === KEPT ? blocks[0].columns.length : 0;
   const columns = useMemo(() => blocks.flatMap((b) => b.columns), [blocks]);
   /** The hidden ones as well, and those in blocks that are folded. */
   const every = useMemo(() => {
@@ -88,24 +92,36 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
         b.columns.map((c, i) => {
           const at = columns.indexOf(c);
           const alone = b.columns.length === 1 ? widthOfText(b.name, true) + (b.folds ? 40 : 20) : 0;
-          const width = Math.max(alone, widthFor(c.heading, { bold: !c.detail }, [...texts, ...twelve].map((line) => line[at].text)));
+          const width = Math.max(alone, widthFor(c.heading, { bold: !c.detail, folds: c.open !== undefined }, [...texts, ...twelve].map((line) => line[at].text)));
           return {
             key: c.key,
             width: Math.ceil((c.words ? Math.min(150, width) : width) * view.size),
             words: c.words,
-            className: ['cell', detailColour(blocks, n), c.detail ? '' : 'total', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
+            className: ['cell', c.colour ?? detailColour(blocks, n), c.detail ? '' : 'total', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
             title: c.detail ? `${c.name}${c.hidden ? `. ${whyHidden(book, figures, c.key, c.hidden)}` : ''}` : `${c.name}, as it is in Planning`,
             head: (
               <>
+                {c.open !== undefined && (
+                  <button className="turn" aria-expanded={c.open} aria-label={`${c.open ? 'Fold' : 'Open'} ${c.name}`} onClick={(e) => (e.stopPropagation(), toggle(c.key))}>
+                    {c.open ? '▾' : '▸'}
+                  </button>
+                )}
                 <span>{breakable(c.heading)}</span>
-                {c.detail && <HeadTools name={c.name} isHidden={!!c.hidden} onShow={(isShown) => showColumn(c, isShown)} onChange={() => setColumn(c)} changeHint="Change its name, or how it is written" />}
+                <HeadTools
+                  name={c.name}
+                  isHidden={!!c.hidden}
+                  keeping={pinFor(view.kept, c.key, (kept) => setView({ kept }))}
+                  onShow={c.detail && ((isShown) => showColumn(c, isShown))}
+                  onChange={c.detail && (() => setColumn(c))}
+                  changeHint="Change its name, or how it is written"
+                />
               </>
             ),
           };
         }),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [blocks, columns, texts, twelve, view.size],
+    [blocks, columns, texts, twelve, view.size, view.folded],
   );
   const bands = blocks.map((b, n) => ({
     key: b.key,
@@ -116,7 +132,7 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
         <span aria-hidden="true">{b.open ? '▾' : '▸'}</span> {b.name}
       </button>
     ) : (
-      <span>{b.name}</span>
+      <span title={b.key === KEPT ? FIXED_HINT : undefined}>{b.name}</span>
     ),
   }));
 
@@ -152,7 +168,7 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
   const now = rows.findIndex((r) => (r.is === 'month' ? r.when === nextMonth : r.is === 'year' && r.when === nextMonth.slice(0, 4)));
   const { chosen, choose, stay, goTo, goBack } = useChosen({
     grid, rows, columns,
-    start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c) => c.detail)) },
+    start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c, i) => i >= fixed && c.detail)) },
     again: [from, view.rows, view.size],
     first,
     // What folded away is behind the plan's own figure.
@@ -256,16 +272,19 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
 
   // ---- shaping ----
   const dropPlace = (h: Heading, col: number, right: boolean) => {
+    if (col < fixed) return dropFixed(columns, fixed, h.col, col, right, view.kept, (kept) => setView({ kept }));
+    if (h.col < fixed || !columns[h.col].detail) return null;
     const { name, block } = columns[h.col];
     const d = dropDetail(plan, blocks, h.col, col, right);
     const to = blocks[columns[col].block];
     return d && { line: d.line, label: `${name}: ${d.label[0].toLowerCase()}${d.label.slice(1)}`, drop: () => d.change && session.shape([d.change], `moving ${name}`, blocks[block] === to ? undefined : `Moved ${name} to ${to.name}.`) };
   };
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
-  const block = blocks[at.column.block];
+  /** The column of the plan that the chosen one says more about. */
+  const about = at.column.detail ? byKey.get(at.column.key)?.under : at.column.key;
   const more = yearAfter({ book, figures, session, byYear, hint: 'In Planning as well, going on like the year before it', goTo: (row) => goTo({ row }, 'well') });
   const adds = [
-    { is: 'column', name: 'Column…', hint: 'A reading, a price, or a part of what you pay', add: () => setSetting({ column: null, ...(block.key === LOOSE ? {} : { under: block.key }), ...(at.column.detail ? { after: at.column.key } : {}) }) },
+    { is: 'column', name: 'Column…', hint: 'A reading, a price, or a part of what you pay', add: () => setSetting({ column: null, ...(about && byKey.has(about) ? { under: about } : {}), ...(at.column.detail ? { after: at.column.key } : {}) }) },
     more.inMenu,
   ];
 
@@ -335,6 +354,7 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
         headWidth={Math.round(HEAD * view.size)}
         bands={bands}
         columns={gridColumns}
+        fixed={fixed}
         rows={gridRows}
         after={more.below}
         foot={foot}
@@ -351,7 +371,7 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
         }}
         {...does}
         onOpen={(c) => rows[c.row].is === 'year' && years.turn(rows[c.row].when)}
-        canDrag={(h) => h.band === undefined && !!columns[h.col].detail}
+        canDrag={(h) => h.band === undefined && (h.col < fixed ? fixed > 1 : fixed > 0 || !!columns[h.col].detail)}
         dropPlace={dropPlace}
         onHeading={(h) => h.band === undefined && setColumn(columns[h.col])}
       />

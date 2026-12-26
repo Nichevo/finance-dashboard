@@ -141,7 +141,7 @@ function monthsTab(book: Book, figures: Figures, planning: PlanningCells, w: Wor
   for (const b of [...blocks.filter((x) => x.key === WEALTH), ...counted]) {
     const [head] = b.columns;
     const parts = b.key === WEALTH ? counted.map((x) => x.columns[0].key) : onesOf(b).map((c) => c.key);
-    add(b.name, holdingColour(blocks, b), [
+    add(b.name, holdingColour(b), [
       ...(head.is === 'total' ? [total(head.key, head.heading, (m) => head.sums.worth(m), b.key === WEALTH ? (row) => parts.map((k) => cellIn(k, row)).join('+') : sumOf(parts))] : []),
       ...onesOf(b).map((c) => ({ key: c.key, heading: c.heading, growth: c.of[0].rate, ...foldOf(b, c), cell: (i: number, row: number) => worthCell(c.of[0], i, row) })),
     ]);
@@ -158,7 +158,7 @@ function monthsTab(book: Book, figures: Figures, planning: PlanningCells, w: Wor
     ]);
   }
   for (const b of blocks.filter((x) => x.key !== WEALTH && !counted.includes(x))) {
-    add(b.name, holdingColour(blocks, b), b.columns.map((c) => ({ key: c.key, heading: c.heading, growth: c.of[0].rate, ...foldOf(b, c), cell: (i: number, row: number) => worthCell(c.of[0], i, row) })));
+    add(b.name, holdingColour(b), b.columns.map((c) => ({ key: c.key, heading: c.heading, growth: c.of[0].rate, ...foldOf(b, c), cell: (i: number, row: number) => worthCell(c.of[0], i, row) })));
   }
   columns.forEach((c, i) => letters.set(c.key, colLetters(i + LEFT)));
 
@@ -190,7 +190,7 @@ function monthsTab(book: Book, figures: Figures, planning: PlanningCells, w: Wor
 
 /** How each investment did so far and in every year, and what the loans cost. */
 function returnsTab(w: Worths, blocks: HoldingBlock[], cellOf: CellOf): OutTab {
-  const columns = blocks.flatMap((b) => b.columns.map((c, i) => ({ ...c, b, fills: COLOURS[holdingColour(blocks, b)], ...(i ? {} : { band: b.name }) }))).map((c, i) => ({ ...c, letter: colLetters(i + 2) }));
+  const columns = blocks.flatMap((b) => b.columns.map((c, i) => ({ ...c, b, fills: COLOURS[holdingColour(b)], ...(i ? {} : { band: b.name }) }))).map((c, i) => ({ ...c, letter: colLetters(i + 2) }));
   type Cell = (c: (typeof columns)[number]) => OutCell | undefined;
   const line = (label: string, fill: string, cell: Cell): (OutCell | undefined)[] => [{ v: label, look: 'head', fill }, ...columns.map((c) => (c.is === 'one' ? cell(c) : { ...cell(c), fill: c.fills[1] }))];
   const amounts = (row: number, v: Cell, ofOne: Cell): Cell => (c) => {

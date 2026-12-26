@@ -181,6 +181,33 @@ try {
   await until('a category that was dragged to another group is saved', () => bookInFile().plan.find((c) => c.key === 'lunches')?.under === '= car');
   await picture(page, '3 planning');
 
+  // What is left over stays beside the months, and so does another column with a click on its pin.
+  const startOf = async (name: string) => Math.round((await (await cellOf(page, 'Jan 2027', name)).boundingBox())!.x);
+  const leftOver = await startOf('Left over');
+  await page.locator('[role=columnheader][title="Groceries"]').hover();
+  await page.getByRole('button', { name: 'Keep in view Groceries' }).click();
+  const groceries = await startOf('Groceries');
+  for (const x of [0, 900]) {
+    await page.locator('.sheet').evaluate((el, x) => (el.scrollLeft = x), x);
+    if ((await startOf('Left over')) !== leftOver || (await startOf('Groceries')) !== groceries) throw new Error('A column that should stay in view scrolled along.');
+  }
+  await picture(page, '3 planning, fixed columns');
+  await page.locator('[role=columnheader][title="Groceries"]').hover();
+  await page.getByRole('button', { name: 'Let go of Groceries' }).click();
+  console.log('ok  what is left over and a pinned column stay in view');
+  for (const [screen, name] of [['Holdings', 'Index fund'], ['Breakdowns', 'Units']]) {
+    await screens.getByRole('button', { name: screen }).click();
+    await page.locator(`[role=columnheader][title="${name}"]`).hover();
+    await page.getByRole('button', { name: `Keep in view ${name}` }).click();
+    const place = await startOf(name);
+    await page.locator('.sheet').evaluate((el) => (el.scrollLeft = 500));
+    if ((await startOf(name)) !== place) throw new Error(`${name} should stay in view in ${screen}, but it scrolled along.`);
+    await page.locator(`[role=columnheader][title="${name}"]`).hover();
+    await page.getByRole('button', { name: `Let go of ${name}` }).click();
+  }
+  await screens.getByRole('button', { name: 'Planning' }).click();
+  console.log('ok  so do pinned columns of the holdings and the breakdowns');
+
   // Columns that hide by themselves, one that is hidden by hand, and both back in sight.
   const heading = (name: string) => page.locator(`[role=columnheader][title^="${name}"]`);
   if (await heading('Gym').count()) throw new Error('A column that nothing went on for a year is still there.');

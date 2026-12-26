@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadedBook } from '../sample/loaded';
-import { readView, withColumn } from './planView';
+import { keptIn, readView, withColumn } from './planView';
 import { showing } from './tableView';
 
 describe('how the planning table was left', () => {
@@ -38,5 +38,14 @@ describe('coming from another table', () => {
     expect(inGroups.folded).toEqual(expect.arrayContaining(['= food', '= car']));
     expect([inGroups.folded!.includes('= home'), inGroups.folded!.includes('= loan costs')]).toEqual([false, false]);
     expect(withColumn(plan, { ...months, folded: ['= food', '= home'], closed: ['totals'] }, 'power').folded).toEqual(['= food']);
+  });
+});
+
+describe('the columns that stay beside the months', () => {
+  it('are what is left over, until something else was chosen', () => {
+    const { plan } = loadedBook();
+    expect(keptIn(plan, readView(null))).toEqual(['= left over']);
+    expect(keptIn(plan, readView(JSON.stringify({ kept: [] })))).toEqual([]);
+    expect(keptIn([], {})).toEqual([]);
   });
 });
