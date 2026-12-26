@@ -601,6 +601,32 @@ describe('the spare backup', () => {
     expect(s.get().spare).toEqual({ busy: false, kept: null, why: null });
   });
 
+  it('can be made while another setting is saved, without either being lost', async () => {
+    let now = new Date('2027-01-05T09:00:00');
+    const { pc, s } = await begun(demoComputer(), () => now);
+    await s.chooseSpare();
+    // Both take a moment, and end in the order in which they are let go.
+    const held: (() => void)[] = [];
+    const hold = () => new Promise<void>((go) => void held.push(go));
+    const { keepSpare, saveSettings } = pc;
+    pc.keepSpare = async () => (await hold(), keepSpare());
+    pc.saveSettings = async (settings) => (await hold(), saveSettings(settings));
+    now = new Date('2027-01-05T10:00:00');
+    const spare = s.keepSpare(true);
+    const app = s.useApp({ folder: 'C:\\Dropbox\\Apps\\Finance app', key: newKey() });
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+    held[0]();
+    // Time for the backup to say that it is made, while the setting is still being saved.
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    for (let i = 1; i < 3; i++) {
+      await vi.waitFor(() => expect(held.length).toBeGreaterThan(i));
+      held[i]();
+    }
+    await Promise.all([spare, app]);
+    expect(await pc.settings()).toMatchObject({ app: { folder: 'C:\\Dropbox\\Apps\\Finance app' }, spared: now.getTime() });
+    expect(s.get().settings).toEqual(await pc.settings());
+  });
+
   it('says why it couldn’t be made, and catches up later', async () => {
     let now = new Date('2027-01-05T09:00:00');
     const { pc, s } = await begun(demoComputer(), () => now);

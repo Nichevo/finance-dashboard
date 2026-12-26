@@ -146,6 +146,8 @@ export class Session {
   private sparing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
+  /** The settings that are being saved. */
+  private keeping: Promise<void> = Promise.resolve();
   private notStatements = new Set<string>();
   private toasts = 0;
   private readonly appCopy: AppCopy;
@@ -189,20 +191,20 @@ export class Session {
       const settings = await this.computer.settings();
       if (!settings) return this.set({ phase: 'first-use' });
       this.set({ settings });
-      if (!(await this.open(settings))) this.set({ phase: 'first-use', why: `There is no master file in ${settings.folder} any more. If it was moved, choose its new folder.` });
+      if (!(await this.open(settings.folder))) this.set({ phase: 'first-use', why: `There is no master file in ${settings.folder} any more. If it was moved, choose its new folder.` });
     } catch (e) {
       this.set({ phase: 'stuck', why: messageOf(e) });
     }
   }
 
-  /** Opens the folder's master file. False when it doesn't have one. */
-  private async open(settings: Settings): Promise<boolean> {
-    const saved = await this.computer.readBook(settings.folder);
+  /** Opens the folder's master file. False when it doesn't have one. `first` are the settings when they are new. */
+  private async open(folder: string, first?: Settings): Promise<boolean> {
+    const saved = await this.computer.readBook(folder);
     if (!saved) return false;
     const book = readBook(saved.text);
     this.stamp = saved.stamp;
-    this.set({ phase: 'ready', why: null, settings, book, past: [], news: null, save: { is: 'saved', at: null } });
-    await this.appCopy.open(settings.folder);
+    this.set({ phase: 'ready', why: null, settings: first ?? this.state.settings, book, past: [], news: null, save: { is: 'saved', at: null } });
+    await this.appCopy.open(folder);
     await this.look();
     await this.price();
     // What the last one missed, if the place for it was off then.
@@ -214,7 +216,7 @@ export class Session {
   async begin(settings: Settings, sheet: FileInfo | null): Promise<void> {
     this.set({ busy: 'Opening…' });
     try {
-      if (!(await this.open(settings))) {
+      if (!(await this.open(settings.folder, settings))) {
         if (!sheet) throw new Error('Choose a copy of your Google sheet first.');
         this.set({ busy: `Reading ${sheet.name}…` });
         const wb = openWorkbook(await this.computer.read(sheet.path));
@@ -226,17 +228,29 @@ export class Session {
         await this.look();
         await this.price();
       }
-      await this.computer.saveSettings(settings);
+      await this.keepSettings((is) => is);
     } finally {
       this.set({ busy: null });
     }
   }
 
   async useFolders(statements: string[]) {
-    const settings = { ...this.state.settings!, statements };
-    await this.computer.saveSettings(settings);
-    this.set({ settings });
+    await this.keepSettings((is) => ({ ...is, statements }));
     await this.look();
+  }
+
+  /**
+   * Changes a setting and saves them all. One at a time, each from what the one before left: a spare backup can be
+   * ready at any moment, and what it writes down would otherwise undo something that is being chosen.
+   */
+  private keepSettings(how: (is: Settings) => Settings): Promise<void> {
+    const kept = this.keeping.then(async () => {
+      const settings = how(this.state.settings!);
+      await this.computer.saveSettings(settings);
+      this.set({ settings });
+    });
+    this.keeping = kept.catch(() => undefined);
+    return kept;
   }
 
   // ---- statements ----
@@ -587,9 +601,8 @@ export class Session {
 
   /** Null stops making them. The ones that are there stay. */
   async useSpare(spare: string | null) {
-    const settings = { ...this.state.settings!, spare, spared: null };
-    await this.computer.saveSettings(settings);
-    this.set({ settings, spare: { busy: !!spare, kept: null, why: null } });
+    await this.keepSettings((is) => ({ ...is, spare, spared: null }));
+    this.set({ spare: { busy: !!spare, kept: null, why: null } });
     // One that is still being made goes to the folder before this one.
     await this.sparing;
     await this.keepSpare(true);
@@ -612,9 +625,9 @@ export class Session {
       const kept = await this.computer.keepSpare();
       if (!isStill()) return;
       this.sparedFrom = from;
-      const next = { ...this.state.settings!, spared: this.now().getTime() };
-      this.set({ settings: next, spare: { busy: false, kept, why: null } });
-      await this.computer.saveSettings(next);
+      const spared = this.now().getTime();
+      this.set({ spare: { busy: false, kept, why: null } });
+      await this.keepSettings((is) => (is.spare === settings.spare ? { ...is, spared } : is));
     } catch (e) {
       if (isStill()) this.set({ spare: { ...this.state.spare, busy: false, why: messageOf(e) } });
     }
@@ -642,9 +655,7 @@ export class Session {
 
   /** Null stops making it. The one that is there stays. */
   async useApp(app: Settings['app']) {
-    const settings = { ...this.state.settings!, app };
-    await this.computer.saveSettings(settings);
-    this.set({ settings });
+    await this.keepSettings((is) => ({ ...is, app }));
     this.appCopy.forget();
     await this.makeAppCopy();
   }
@@ -734,7 +745,7 @@ export class Session {
     const { settings, save, book } = this.state;
     try {
       if (save.is !== 'saved') await this.computer.setAside(settings!.folder, writeBook(book));
-      await this.open(settings!);
+      await this.open(settings!.folder);
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
     }
