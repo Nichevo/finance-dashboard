@@ -34,12 +34,14 @@ class First {
 
 /** Google's function for prices. It isn't among the others, because the tool can't always say what it comes to. */
 export const PRICE = 'GOOGLEFINANCE';
+/** And the one for a list on a website. The tool only knows those with the prices of a fund. */
+export const IMPORT = 'IMPORTDATA';
 /** Why a formula about earlier days keeps what Google had for them: those days are over. */
 export const OVER = 'OVER';
 
 /** What a formula asks about earlier days. */
 export interface Ask {
-  /** Such as "NZE:ABC", or "CURRENCY:USDNZD". */
+  /** Such as "NZE:ABC" or "CURRENCY:USDNZD", or the address of a list. */
   what: string;
   /** Day numbers. It is about all prices from the start of the first one up to the start of the last one. */
   from: number;
@@ -247,7 +249,7 @@ export class Calc {
     } catch (e) {
       if (!(e instanceof CantTell)) throw e;
       // A price that was never there isn't nothing. What adds it up would be too low, and nobody could tell.
-      return this.keep(tab, row, col, { v: input.v ?? (e.what === PRICE ? NA : null), kept: e.what });
+      return this.keep(tab, row, col, { v: input.v ?? (e.what === PRICE || e.what === IMPORT ? NA : null), kept: e.what });
     } finally {
       this.depth--;
       this.daily ||= before;
@@ -328,9 +330,10 @@ export class Calc {
   private call({ name, parts }: Part & { is: 'call' }, from: { tab: string; row: number; col: number }, names: Record<string, Value>): Value {
     const f = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
     if (!f) {
-      const price = name === PRICE ? this.price(parts.map((p) => this.part(p, from, names)), from) : undefined;
-      if (price === undefined) throw new CantTell(name);
-      return price;
+      const values = () => parts.map((p) => this.part(p, from, names));
+      const known = name === PRICE ? this.price(values(), from) : name === IMPORT ? this.list(values()) : undefined;
+      if (known === undefined) throw new CantTell(name);
+      return known;
     }
     const had: Value[] = [];
     const call: Call = {
@@ -372,6 +375,14 @@ export class Calc {
     const ask: Ask = { what, from: Math.floor(first), to: last < MOST_DAYS ? Math.floor(first) + last : last, isWeekly: every === 7 || (typeof every === 'string' && /^weekly$/i.test(every)) };
     this.asked?.push(ask);
     if (this.market && ask.to <= this.market.copied && this.isAsCopied(from)) throw new CantTell(OVER);
+    return this.market?.past(ask);
+  }
+
+  /** A whole list from a website, with the day and the price of each line. */
+  private list([address]: Value[]): Value | undefined {
+    if (typeof address !== 'string') return undefined;
+    const ask: Ask = { what: address, from: 0, to: Infinity, isWeekly: false };
+    this.asked?.push(ask);
     return this.market?.past(ask);
   }
 

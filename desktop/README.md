@@ -96,6 +96,10 @@ What an investment is made of goes in the window behind **Shares…**: the symbo
 many you have. Money in another currency has a symbol such as `$USD`. **Load them from a sheet…** finds them in a copy of a
 Google sheet that has a line for each, with a formula such as `=12.5*GOOGLEFINANCE("NZE:ABC")`.
 
+The 17 funds of Simplicity, which no exchange has, are in the list under the symbol too, such as `NZ-SHARE.SIMP`. MarketMonitor gets
+their unit prices from Simplicity's website, where the price of a day comes a working day or two later. Until it is there, the
+table has what the newest price comes to, and that changes by itself to the price of the 21st.
+
 From the 21st of each month on, the table fills in what the shares were worth on that day, and the exchange rates. They
 are values like the ones that you type, so they also go to the Google sheet.
 
@@ -235,7 +239,10 @@ called what the file is, up to the first dash: **Investments** for "Investments 
 - Its tabs work like the other tabs: typing, formulas, copying, rows, columns, new tabs, undo, and what isn't in Google yet. Its
   formulas only look at its own tabs.
 - `GOOGLEFINANCE("NZE:ABC")` and `GOOGLEFINANCE("CURRENCY:USDNZD")` get the price from MarketMonitor, once that has a newer one than
-  the last copy. What Google imports from a website stays as it was in the last copy.
+  the last copy.
+- `IMPORTDATA("https://…/unit-prices/nzshare.csv")`, a list with every unit price of a Simplicity fund, comes from MarketMonitor as well:
+  as a table, or inside a formula such as `=VLOOKUP(A2,IMPORTDATA("https://…/unit-prices/nzshare.csv"),2)` for the price on the day in
+  A2 or the last one before it. What else Google imports from a website stays as it was in the last copy.
 - `GOOGLEFINANCE("NZE:ABC","close",DATE(2017,1,1),TODAY(),"WEEKLY")` fills a table with a price for each week, and one without `"WEEKLY"`
   has each day. What Google had in it stays, and MarketMonitor's prices go on from there: every week gets a line by itself. When a share is
   split, all earlier prices change, and then the whole table comes from MarketMonitor. Nobody can type in these lines, and they aren't

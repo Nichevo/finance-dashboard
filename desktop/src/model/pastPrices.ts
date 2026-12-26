@@ -23,6 +23,7 @@ interface Closes {
   /** In order. */
   days: string[];
   of: Record<string, number>;
+  list?: Block;
 }
 const known = new WeakMap<Prices, Map<string, Closes>>();
 /** All that is known about what one of them closed at. */
@@ -95,6 +96,13 @@ function pricesIn(prices: Prices, asked: Asked, { from, to, isWeekly }: Span, sy
     if (a && b) out.push([day + MIDNIGHT, b / a]);
   }
   return out;
+}
+
+/** All that is known about one of them, the way that Google has a list of unit prices from a website. */
+export function wholeList(prices: Prices, symbol: string): Block | undefined {
+  const its = closesOf(prices, symbol);
+  if (!its.days.length) return undefined;
+  return (its.list ??= { rows: its.days.length + 1, cols: 2, cells: ['Date', 'Price', ...its.days.flatMap((day): One[] => [toSerial(day), its.of[day]])] });
 }
 
 const HEADINGS: One[] = ['Date', 'Close'];

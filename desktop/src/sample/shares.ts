@@ -27,6 +27,7 @@ const PRICES: Record<string, [price: number, currency: string]> = {
   'ZZDS.AX': [121, 'AUD'],
   ZZZQ: [182, 'USD'],
   QZZX: [214, 'USD'],
+  'NZ-SHARE.SIMP': [1.68, 'NZD'],
   'NZDUSD=X': [0.585, 'USD'],
   'NZDAUD=X': [0.9, 'AUD'],
 };
@@ -45,25 +46,31 @@ export function fakePrices(symbols: string[], now: Date): string {
   const today = now.toISOString().slice(0, 10);
   const days = Array.from({ length: 400 }, (_, i) => addDays(today, i - 400)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()));
   const known = symbols.filter((s) => PRICES[s]);
+  // The price of a fund comes two days later.
+  const daysOf = (symbol: string) => (symbol.endsWith('.SIMP') ? days.filter((d) => d <= addDays(today, -2)) : days);
+  const lastOf = (symbol: string) => (symbol.endsWith('.SIMP') ? `${daysOf(symbol).at(-1)}T03:45:00.000Z` : now.toISOString());
   return JSON.stringify({
     app: 'MarketMonitor',
     saved: now.toISOString(),
     prices: known.map((symbol) => ({
       symbol,
       currency: PRICES[symbol][1],
-      closes: Object.fromEntries(days.map((d) => [d, fakeClose(symbol, d)])),
-      last: { at: now.toISOString(), price: fakeClose(symbol, today) },
+      closes: Object.fromEntries(daysOf(symbol).map((d) => [d, fakeClose(symbol, d)])),
+      last: { at: lastOf(symbol), price: fakeClose(symbol, lastOf(symbol).slice(0, 10)) },
     })),
     unknown: symbols.filter((s) => !PRICES[s]),
   });
 }
+
+/** When the made-up fund began. */
+const FUND_FROM = '2026-01-05';
 
 /** The closes since the days that were asked for. */
 export function fakePast(since: Record<string, string>, now: Date): string {
   const today = now.toISOString().slice(0, 10);
   const daysFrom = (from: string) => Array.from({ length: Math.max(0, toSerial(today) - toSerial(from)) }, (_, i) => addDays(from, i)).filter((d) => ![0, 6].includes(new Date(d).getUTCDay()));
   const known = Object.entries(since).filter(([symbol]) => PRICES[symbol]);
-  return JSON.stringify({ app: 'MarketMonitor', saved: now.toISOString(), closes: Object.fromEntries(known.map(([symbol, from]) => [symbol, Object.fromEntries(daysFrom(from).map((d) => [d, fakeClose(symbol, d)]))])) });
+  return JSON.stringify({ app: 'MarketMonitor', saved: now.toISOString(), closes: Object.fromEntries(known.map(([symbol, from]) => [symbol, Object.fromEntries(daysFrom(symbol.endsWith('.SIMP') && from < FUND_FROM ? FUND_FROM : from).filter((d) => !symbol.endsWith('.SIMP') || d <= addDays(today, -2)).map((d) => [d, fakeClose(symbol, d)]))])) });
 }
 
 /** The way it comes out of Google Sheets, which leaves its own functions in there as text. */

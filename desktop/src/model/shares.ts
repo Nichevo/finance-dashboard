@@ -10,12 +10,12 @@ export interface Share {
   /** The key of the holding that it is in. */
   in: string;
   name: string;
-  /** What Yahoo calls it, such as "ZZZQ.NZ". Money goes by its currency: "$USD". */
+  /** What Yahoo calls it, such as "ZZZQ.NZ", or one of `FUNDS`. Money goes by its currency: "$USD". */
   symbol: string;
   units: number;
 }
 
-const SYMBOL = /^(\^?[A-Z\d][A-Z\d.=-]{0,18}|\$[A-Z]{3})$/;
+const SYMBOL = /^(\^?[A-Z\d][A-Z\d.=-]{0,19}|\$[A-Z]{3})$/;
 
 /** A symbol as it was typed, tidied up. Null when it can't be one. */
 export function readSymbol(text: string): string | null {

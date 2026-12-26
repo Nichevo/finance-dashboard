@@ -1,6 +1,7 @@
 /** Changing the other tabs here: what is typed into their cells, and what of that isn't in Google yet. */
 import type { Book } from './book';
 import { fromDmy, fromSerial, fromYmd } from './dates';
+import { isFundList } from './funds';
 import { newLines, type LineStep } from './rowSteps';
 import { PRICE } from './sheetCalc';
 import { NotAFormula, partsOf, readFormula, cellName } from './sheetFormula';
@@ -56,7 +57,7 @@ export function readTyped(text: string, look?: Look, hasPrices = false): { v?: E
   if (t.startsWith('=') && t.length > 1) {
     const f = tidy(t.slice(1).trim());
     for (const p of partsOf(readFormula(f))) {
-      if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name) && !(hasPrices && p.name === PRICE)) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
+      if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name) && !(hasPrices && (p.name === PRICE || isFundList(p)))) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
     }
     return { f };
   }

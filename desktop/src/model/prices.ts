@@ -4,6 +4,7 @@
  */
 import type { Book } from './book';
 import { addDays } from './dates';
+import { fundOf } from './funds';
 import { moneyIn } from './shares';
 import { catKey } from './text';
 import { isRateName } from './worthEntry';
@@ -81,7 +82,7 @@ const HUNDREDTHS: Record<string, string> = { GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR',
 const unitOf = (currency: string) => ({ code: HUNDREDTHS[currency] ?? currency.toUpperCase(), per: currency in HUNDREDTHS ? 100 : 1 });
 
 /** The currency that an exchange has its prices in, by what stands behind the dot. Only until the prices say so themselves. */
-const BY_EXCHANGE: Record<string, string> = { NZ: HOME, AX: 'AUD', L: 'GBP', DE: 'EUR', PA: 'EUR', AS: 'EUR', MI: 'EUR', TO: 'CAD', HK: 'HKD', T: 'JPY', SI: 'SGD', SW: 'CHF' };
+const BY_EXCHANGE: Record<string, string> = { NZ: HOME, AX: 'AUD', L: 'GBP', DE: 'EUR', PA: 'EUR', AS: 'EUR', MI: 'EUR', TO: 'CAD', HK: 'HKD', T: 'JPY', SI: 'SGD', SW: 'CHF', SIMP: HOME };
 const guessed = (symbol: string) => {
   const at = symbol.lastIndexOf('.');
   return at < 0 ? 'USD' : BY_EXCHANGE[symbol.slice(at + 1)];
@@ -123,7 +124,7 @@ export function wantedPrices(book: Pick<Book, 'shares' | 'holdings'>, prices: Pr
 /** A price that is older than this says nothing about the day any more. */
 const TOO_OLD = 10;
 /** Exchanges that close before the day is over in New Zealand. The others close when it is already the next day there. */
-const SAME_DAY = /\.(NZ|AX|T|HK|SS|SZ|KS|KQ|TW|TWO|SI|KL|JK|BK|NS|BO)$/;
+const SAME_DAY = /\.(NZ|AX|T|HK|SS|SZ|KS|KQ|TW|TWO|SI|KL|JK|BK|NS|BO|SIMP)$/;
 
 /** The day on this PC's calendar. */
 export const localDay = (at: string) => {
@@ -142,6 +143,13 @@ export function priceOn(p: Price | undefined, day: string): number | undefined {
   const isOld = (date = '') => date < addDays(day, -TOO_OLD);
   if (isOld(closed) && isOld(there)) return undefined;
   return there && there >= (closed ?? '') ? p.last!.price : p.closes[closed!];
+}
+
+/** Whether what something cost on a day can't change any more. The price of a fund only comes days later. */
+export function isSettled(prices: Prices, symbol: string, day: string): boolean {
+  const today = localDay(prices.saved);
+  if (!fundOf(symbol) || today <= day) return today > day;
+  return today > addDays(day, TOO_OLD) || Object.keys(prices.all.get(symbol)?.closes ?? {}).some((d) => d >= day);
 }
 
 /** What one New Zealand dollar bought of a currency on a day. */

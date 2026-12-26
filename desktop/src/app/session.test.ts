@@ -478,19 +478,20 @@ describe('another workbook', () => {
     expect(s.get()).toMatchObject({ busy: null, checks: { [KEY]: { file: file.name, tabs: { differences: [] } } } });
     expect(s.get().book.google!.file).toBe('Sample finances.xlsx');
     expect([units(s, 'Zedcorp'), units(s, 'US dollars')]).toEqual([22, 120]);
-    // One of its tabs has prices by week since the start of a year, and another one the rate at the end of each month.
-    expect(pc.wanted).toEqual({ symbols: ['NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ'], since: { 'NZDUSD=X': '2026-07-16', ZZZQ: '2025-12-22' } });
+    // One of its tabs has prices by week since the start of a year, and another one the rate and the price of a fund at the end of each month.
+    expect(pc.wanted).toEqual({ symbols: ['NZ-SHARE.SIMP', 'NZDAUD=X', 'NZDUSD=X', 'QZZX', 'ZZDS.AX', 'ZZKL.NZ', 'ZZZQ'], since: { 'NZ-SHARE.SIMP': '2000-01-01', 'NZDUSD=X': '2026-07-16', ZZZQ: '2025-12-22' } });
     s.undo();
     expect([s.get().book.workbooks, s.get().book.shares]).toEqual([[], undefined]);
   });
 
   it('is saved with the rest, and has a spreadsheet copy of its own', async () => {
-    const { pc, s } = await both();
+    const { pc, s, clock } = await both();
+    await s.price();
     await s.finish();
     expect([...pc.spreadsheets.keys()]).toEqual(['Finance spreadsheet.xlsx', 'Finance spreadsheet (Investments).xlsx']);
     expect(s.get().copy).toMatchObject({ name: 'Finance spreadsheet.xlsx', more: ['Finance spreadsheet (Investments).xlsx'], why: null });
     const write = vi.spyOn(pc, 'writeSpreadsheet');
-    const other = new Session(pc);
+    const other = new Session(pc, () => clock.now);
     await other.start();
     await other.finish();
     expect(write).not.toHaveBeenCalled();
@@ -527,7 +528,7 @@ describe('another workbook', () => {
     // It isn't something that you did.
     expect([s.get().past.at(-1)?.label, tabsForGoogle(inside(s.get().book, KEY)!)]).toEqual(['loading Investments - sample.xlsx', null]);
     await s.finish();
-    const other = new Session(pc);
+    const other = new Session(pc, () => clock.now);
     await other.start();
     expect(lines(other).filter((line) => line[0]?.grown)).toHaveLength(4);
     clock.now = new Date('2027-01-24T09:00:00+13:00');

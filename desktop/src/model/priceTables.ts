@@ -3,10 +3,11 @@
  * grow by themselves. Here, what Google had in them stays, and MarketMonitor's prices go on from there.
  */
 import type { Book } from './book';
+import { isFundList } from './funds';
 import { pricesFor } from './googlePrices';
 import { weekOf } from './pastPrices';
 import type { Prices } from './prices';
-import { partsFor, PRICE, type Ask, type Calc } from './sheetCalc';
+import { IMPORT, partsFor, PRICE, type Ask, type Calc } from './sheetCalc';
 import { cellName, type One, type Part } from './sheetFormula';
 import { isBlock, type Block } from './sheetValues';
 import { calcOf } from './tabCalc';
@@ -14,10 +15,11 @@ import { numberOf } from './tabEdit';
 import { cellIn, type Tab, type TabCell } from './tabs';
 import { changeInside, workbookIn } from './workbooks';
 
+const FILLS = new RegExp(`${PRICE}|${IMPORT}`, 'i');
 const AROUND = new Set(['IFERROR', 'IFNA', 'ARRAYFORMULA']);
 /** Whether a formula fills a table with prices of earlier days. */
-const isTable = (p: Part | null | undefined): boolean => p?.is === 'call' && (p.name === PRICE ? p.parts.length > 2 : AROUND.has(p.name) && isTable(p.parts[0]));
-export const fillsTable = (f: string | undefined) => !!f?.toUpperCase().includes(PRICE) && isTable(partsFor(f));
+const isTable = (p: Part | null | undefined): boolean => p?.is === 'call' && (p.name === PRICE ? p.parts.length > 2 : isFundList(p) || (AROUND.has(p.name) && isTable(p.parts[0])));
+export const fillsTable = (f: string | undefined) => !!f && FILLS.test(f) && isTable(partsFor(f));
 
 /** The formula whose table a cell is in. Nobody can type there, in Google either. */
 export function tableOf(tab: Tab, row: number, col: number): { row: number; col: number } | undefined {

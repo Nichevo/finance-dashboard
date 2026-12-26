@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Book } from '../model/book';
 import { addDays, dateLabel } from '../model/dates';
 import { worthAt } from '../model/holdingEdit';
+import { fundOf, FUNDS } from '../model/funds';
 import { linkedShares } from '../model/linkedShares';
 import { VALUE_DAY, valueDate, worthsOf, type Holding } from '../model/holdings';
 import { lastDue, pricedAt, worthOn } from '../model/priced';
@@ -84,6 +85,11 @@ export function SharesDialog({ state, session, toWorkbook, onClose }: { state: S
   }, [session]);
 
   const change = (id: number, part: Partial<Line>) => setLines(lines.map((l) => (l.id === id ? { ...l, ...part } : l)));
+  /** The name of a fund, when the line has no name yet. */
+  const named = (l: Line, symbol: string) => {
+    const [is, was] = [symbol, l.symbol].map((s) => fundOf(readSymbol(s) ?? '')?.name);
+    return is && (!l.name.trim() || l.name === was) ? { name: is } : {};
+  };
   const add = (key: string) => {
     setLines([...lines, { id: ++ids, in: key, name: '', symbol: '', units: '' }]);
     setTimeout(() => newest.current?.focus());
@@ -134,13 +140,13 @@ export function SharesDialog({ state, session, toWorkbook, onClose }: { state: S
           <input ref={l.id === last ? newest : undefined} aria-label="Name" disabled={isFixed} value={l.name} onChange={(e) => change(l.id, { name: e.target.value })} />
         </td>
         <td>
-          <input aria-label="Symbol" disabled={isFixed} className="symbol" aria-invalid={isUnknown || (bad && !symbol)} value={l.symbol} onChange={(e) => change(l.id, { symbol: e.target.value })} onFocus={() => setTyping(l.id)} onBlur={() => setTyping(null)} />
+          <input aria-label="Symbol" disabled={isFixed} className="symbol" list="funds" aria-invalid={isUnknown || (bad && !symbol)} value={l.symbol} onChange={(e) => change(l.id, { symbol: e.target.value, ...named(l, e.target.value) })} onFocus={() => setTyping(l.id)} onBlur={() => setTyping(null)} />
         </td>
         <td>
           <input aria-label="Units" disabled={isFixed} className="number" inputMode="decimal" aria-invalid={bad && n === null} value={l.units} onChange={(e) => change(l.id, { units: e.target.value })} />
         </td>
         <td className="number">
-          {quote ? moneyIn(symbol!) ? <span className="muted">1 {quote.code} = {money(1 / quote.rate)}</span> : <>{priceText(quote.price)} <small className="muted">{quote.code}</small></> : isUnknown ? <span className="bad">Yahoo doesn’t have it</span> : symbol && prices && <span className="muted">Looking it up…</span>}
+          {quote ? moneyIn(symbol!) ? <span className="muted">1 {quote.code} = {money(1 / quote.rate)}</span> : <>{priceText(quote.price)} <small className="muted">{quote.code}</small></> : isUnknown ? <span className="bad">{fundOf(symbol) ? 'Needs a newer MarketMonitor' : 'Yahoo doesn’t have it'}</span> : symbol && prices && <span className="muted">Looking it up…</span>}
         </td>
         <td className="number">{quote && n !== null && money((n * quote.price) / quote.rate)}</td>
         <td>
@@ -212,7 +218,14 @@ export function SharesDialog({ state, session, toWorkbook, onClose }: { state: S
             </table>
           </div>
         )}
-        {lines.length > 0 && <p className="small muted">The symbol is Yahoo’s: ABC.NZ in New Zealand, ABC.AX in Australia, only ABC in America, and $USD for US dollars.{rates.length > 0 && ` One New Zealand dollar buys ${list(rates)} now.`}</p>}
+        {lines.length > 0 && <p className="small muted">The symbol is Yahoo’s: ABC.NZ in New Zealand, ABC.AX in Australia, only ABC in America, and $USD for US dollars. Type Simplicity there to choose one of its funds: a unit price comes a day or two later than that of a share.{rates.length > 0 && ` One New Zealand dollar buys ${list(rates)} now.`}</p>}
+        <datalist id="funds">
+          {FUNDS.map((f) => (
+            <option key={f.symbol} value={f.symbol}>
+              {f.name}
+            </option>
+          ))}
+        </datalist>
         <div className="ways">
           <select aria-label="Add shares to" value="" onChange={(e) => add(e.target.value)}>
             <option value="">+ Add shares to…</option>

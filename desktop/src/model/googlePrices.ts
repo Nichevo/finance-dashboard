@@ -1,9 +1,10 @@
 /** What GOOGLEFINANCE comes to without Google: the prices that MarketMonitor keeps on this PC. */
 import type { OtherWorkbook } from './workbooks';
 import { addDays, fromSerial } from './dates';
-import { pastTable, type Asked } from './pastPrices';
+import { fundAt, isFundList } from './funds';
+import { pastTable, wholeList, type Asked } from './pastPrices';
 import { localDay, priceOn, rateOn, rateSymbol, type AskedFor, type Prices } from './prices';
-import { partsFor, PRICE, type Calc, type Market } from './sheetCalc';
+import { IMPORT, partsFor, PRICE, type Calc, type Market } from './sheetCalc';
 import { partsOf, type Part } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { fromGoogleSymbol } from './sharesTab';
@@ -18,6 +19,8 @@ const splitUp = (asked: string): [exchange: string, ticker: string] => {
 
 /** What Yahoo calls it, or the two currencies in "CURRENCY:USDNZD". Null when it can't be told. */
 function readAsked(what: string): Asked | null {
+  const fund = fundAt(what);
+  if (fund) return { symbol: fund.symbol };
   const [exchange, ticker] = splitUp(what);
   if (exchange.toUpperCase() === 'CURRENCY') return /^[A-Z]{6}$/i.test(ticker) ? { from: ticker.slice(0, 3).toUpperCase(), to: ticker.slice(3).toUpperCase() } : null;
   const symbol = fromGoogleSymbol(exchange, ticker);
@@ -41,6 +44,8 @@ export function pricesFor(its: Pick<OtherWorkbook, 'made'>, prices: Prices | nul
   return prices ? {
     now: (what) => (isNewer(prices, its) ? priceNow(prices, what) : undefined),
     past: ({ what, ...span }) => {
+      const fund = fundAt(what);
+      if (fund) return wholeList(prices, fund.symbol);
       const asked = readAsked(what);
       return asked ? pastTable(prices, asked, span, rateSymbol) : undefined;
     },
@@ -51,13 +56,14 @@ export function pricesFor(its: Pick<OtherWorkbook, 'made'>, prices: Prices | nul
 const isPrice = (p: Part): p is Part & { is: 'call' } => p.is === 'call' && p.name === PRICE;
 /** What this part of a formula asks the price of now. */
 const askedBy = (p: Part): string | undefined => (isPrice(p) && p.parts.length <= 2 && p.parts[0]?.is === 'value' && typeof p.parts[0].v === 'string' ? p.parts[0].v : undefined);
+const WITH_PRICES = new RegExp(`${PRICE}|${IMPORT}`, 'i');
 const partsWithPrice = (f: string | undefined): Part[] => {
-  const parts = f?.toUpperCase().includes(PRICE) ? partsFor(f) : null;
+  const parts = f && WITH_PRICES.test(f) ? partsFor(f) : null;
   return parts ? [...partsOf(parts)] : [];
 };
 
 /** Whether this formula asks for prices of earlier days. */
-export const asksForPast = (f: string | undefined): boolean => partsWithPrice(f).some((p) => isPrice(p) && p.parts.length > 2);
+export const asksForPast = (f: string | undefined): boolean => partsWithPrice(f).some((p) => (isPrice(p) && p.parts.length > 2) || isFundList(p));
 
 /** Whether the prices now are all that this formula needs. */
 export function needsPrices(f: string): boolean {
@@ -67,6 +73,8 @@ export function needsPrices(f: string): boolean {
 
 /** Google can start a little earlier than the day that it is asked for, and a currency goes by the day after. */
 const EARLIER = 10;
+/** From before the first fund. */
+const ALWAYS = '2000-01-01';
 
 /** The shares and the currencies whose price is in a formula of these tabs, and how far back that goes. */
 export function askedIn(tabs: Tab[], calc: Calc): AskedFor {
@@ -83,7 +91,7 @@ export function askedIn(tabs: Tab[], calc: Calc): AskedFor {
   for (const tab of tabs) {
     tab.cells.forEach((line, r) => line.forEach((cell, c) => {
       for (const p of partsWithPrice(cell?.f)) add(askedBy(p) ?? '');
-      if (asksForPast(cell?.f)) for (const { what, from } of calc.whole(tab.name, r + 1, c + 1).asks) if (from > EARLIER) add(what, addDays(fromSerial(from), -EARLIER));
+      if (asksForPast(cell?.f)) for (const { what, from } of calc.whole(tab.name, r + 1, c + 1).asks) if (fundAt(what)) add(what, ALWAYS); else if (from > EARLIER) add(what, addDays(fromSerial(from), -EARLIER));
     }));
   }
   return { symbols: [...symbols], codes: [...codes], since };

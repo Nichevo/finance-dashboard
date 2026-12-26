@@ -95,6 +95,18 @@ describe('filling values in', () => {
     expect(at(fillIn(typed, JAN, '2027-01-25').book, '$ index fund')).toBe(1);
   });
 
+  it('waits for the price of a fund, which comes days later', () => {
+    const b: Book = { ...book, shares: [...shares, { in: '$ retirement fund', name: 'NZ Share', symbol: 'NZ-SHARE.SIMP', units: 1000 }] };
+    const worth = (day: string) => Math.round(1000 * fakeClose('NZ-SHARE.SIMP', day) * 100) / 100;
+    // On Friday the 22nd, the newest price is the one of the 20th.
+    const early = fillIn(b, pricesAt('2027-01-22', b), '2027-01-22').book;
+    expect([at(early, '$ retirement fund'), fromPrices(early, month, '$ retirement fund')?.open]).toEqual([worth('2027-01-20'), true]);
+    expect(fromPrices(early, month, '$ us shares')?.open).toBeUndefined();
+    const later = fillIn(early, pricesAt('2027-01-25', b), '2027-01-25').book;
+    expect([at(later, '$ retirement fund'), fromPrices(later, month, '$ retirement fund')?.open]).toEqual([worth('2027-01-21'), undefined]);
+    expect(fillIn(later, pricesAt('2027-01-29', b), '2027-01-29').book).toBe(later);
+  });
+
   it('leaves out an exchange rate that isn’t kept any more', () => {
     const old: Book = { ...book, worth: Object.fromEntries(Object.entries(book.worth).map(([m, { '$ aud': aud, ...rest }]) => [m, m < '2026-02' ? { ...rest, '$ aud': aud } : rest])) };
     expect(fillIn(old, JAN, '2027-01-25').filled.map((c) => c.key)).toEqual(['$ index fund', '$ us shares', '$ usd']);
