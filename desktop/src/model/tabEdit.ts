@@ -1,6 +1,7 @@
 /** Changing the other tabs here: what is typed into their cells, and what of that isn't in Google yet. */
 import type { Book } from './book';
 import { fromDmy, fromSerial, fromYmd } from './dates';
+import { isFundList } from './funds';
 import { newLines, type LineStep } from './rowSteps';
 import { PRICE } from './sheetCalc';
 import { NotAFormula, partsOf, readFormula, cellName } from './sheetFormula';
@@ -56,7 +57,7 @@ export function readTyped(text: string, look?: Look, hasPrices = false): { v?: E
   if (t.startsWith('=') && t.length > 1) {
     const f = tidy(t.slice(1).trim());
     for (const p of partsOf(readFormula(f))) {
-      if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name) && !(hasPrices && p.name === PRICE)) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
+      if (p.is === 'call' && !Object.hasOwn(FUNCTIONS, p.name) && !(hasPrices && (p.name === PRICE || isFundList(p)))) throw new NotAFormula(`The tool can’t work out ${p.name}.`);
     }
     return { f };
   }
@@ -126,7 +127,7 @@ export function enterTab(tab: Tab, entries: TabEntry[]): Tab {
 export const asBefore = (tab: Tab): Tab => (tab.changed ? enterTab(tab, Object.entries(tab.changed).map(([cell, was]) => ({ ...placeOf(cell), to: was }))) : tab);
 
 /** The number of a look in the list, where it is put when it isn't there yet. */
-function numberOf(looks: Look[], look: Look): number {
+export function numberOf(looks: Look[], look: Look): number {
   const text = JSON.stringify(look);
   const at = looks.findIndex((l) => JSON.stringify(l) === text);
   return at < 0 ? looks.push(look) - 1 : at;

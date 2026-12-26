@@ -16,7 +16,7 @@ import { copyForGoogle, markPasted, mergeGoogle, waiting, type Merged } from '..
 import { enterWorth, type WorthCell } from '../model/holdingEdit';
 import { enter, type CellEntry } from '../model/planEdit';
 import { changeShares, fillIn, putPrices, wentBack, type FilledIn } from '../model/priced';
-import { readPrices, wantedPrices, type Prices } from '../model/prices';
+import { readPrices, wantedPrices, type AskedFor, type Prices } from '../model/prices';
 import { shape, type Change } from '../model/shape';
 import type { Share } from '../model/shares';
 import { findShares, type FoundShare } from '../model/sharesTab';
@@ -24,12 +24,13 @@ import { awayIn } from '../model/resets';
 import { madeFrom, spreadsheetOf, workbookCopy } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
-import { compareTabs, sheetTime, type TabComparison } from '../model/tabCalc';
+import { calcOf, compareTabs, sheetTime, type TabComparison } from '../model/tabCalc';
 import { openWorkbook, type Workbook } from '../model/xlsx';
 import { workbookOf } from '../model/forApp';
 import { askedIn } from '../model/googlePrices';
+import { growIn } from '../model/priceTables';
 import { followShares } from '../model/linkedShares';
-import { changeInside, inside, takeWorkbook, titlesOf, workbookIn, type WorkbookCheck } from '../model/workbooks';
+import { changeInside, inside, takeWorkbook, titlesOf, type WorkbookCheck } from '../model/workbooks';
 import { AppCopy, noAppCopy, type AppCopyState } from './appCopy';
 
 export type SaveState =
@@ -372,17 +373,36 @@ export class Session {
     let prices: Prices | null = null;
     let noPrices: string | null = null;
     try {
-      const text = await this.computer.prices();
-      prices = text === null ? null : readPrices(text);
+      const [text, past] = await Promise.all([this.computer.prices(), this.computer.pastPrices()]);
+      prices = text === null ? null : readPrices(text, past);
       if (text !== null && !prices) noPrices = 'The file with the prices can’t be read.';
       const { book } = this.state;
-      const wanted = wantedPrices({ ...book, shares: [...(book.shares ?? []), ...more] }, prices, askedIn(book.workbooks.flatMap((w) => w.tabs)));
-      if (wanted.length) await this.computer.wantPrices(wanted);
+      const wanted = wantedPrices({ ...book, shares: [...(book.shares ?? []), ...more] }, prices, this.asked(book));
+      if (wanted.symbols.length) await this.computer.wantPrices(wanted);
     } catch (e) {
       noPrices = messageOf(e);
     }
     this.set({ prices, noPrices });
+    this.growAll();
     if (prices) this.fill(fillIn(this.state.book, prices, this.today()));
+  }
+
+  /** What the formulas of the other workbooks ask the price of. */
+  private asked(book: Book): AskedFor {
+    const all = book.workbooks.map(({ key, tabs }) => askedIn(tabs, calcOf(inside(book, key)!, this.time())));
+    const since: AskedFor['since'] = {};
+    for (const [what, day] of all.flatMap((a) => Object.entries(a.since))) if (!(since[what] <= day)) since[what] = day;
+    return { symbols: all.flatMap((a) => a.symbols), codes: all.flatMap((a) => a.codes), since };
+  }
+
+  /** Tables with prices get their newest lines. In Google they grow by themselves too, so that is no step to go back to. */
+  private growAll() {
+    const { book, prices, save } = this.state;
+    if (save.is === 'elsewhere') return;
+    const next = book.workbooks.reduce((b, { key }) => growIn(b, key, prices, this.time()), book);
+    if (next === book) return;
+    this.set({ book: next });
+    this.saveSoon();
   }
 
   private fill({ book, before, filled }: FilledIn) {
@@ -450,13 +470,12 @@ export class Session {
     return {
       get: () => ({ book: inside(this.state.book, key)! }),
       plan: (how, label, toast) => {
-        const asked = () => askedIn(workbookIn(this.state.book, key)!.tabs);
-        const before = JSON.stringify(asked());
+        const before = JSON.stringify(this.asked(this.state.book));
         this.plan((b) => {
           const next = changeInside(b, key, how);
-          return next === b ? b : this.follow(next);
+          return next === b ? b : this.follow(growIn(next, key, this.state.prices, this.time()));
         }, label, toast);
-        if (JSON.stringify(asked()) !== before) void this.price();
+        if (JSON.stringify(this.asked(this.state.book)) !== before) void this.price();
       },
       tell: (text, more) => this.tell(text, more),
     };

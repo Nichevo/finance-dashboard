@@ -21,7 +21,7 @@ import { planCells, planPlaces } from './ownCells';
 import { googleNames } from './shape';
 import { Fault } from './sheetFormula';
 import { KINDS } from './statements';
-import { pricesIn } from './googlePrices';
+import { pricesFor } from './googlePrices';
 import type { Prices } from './prices';
 import type { Calc } from './sheetCalc';
 import { calcOf, sheetTime } from './tabCalc';
@@ -266,7 +266,7 @@ function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = 
   const calcs = new Map<string, { tabs: Tab[]; calc: Calc } | undefined>([['', { tabs: book.tabs, calc: calcOf(book, now) }]]);
   const of = (key: string) => {
     const its = inside(book, key);
-    if (its && !calcs.has(key)) calcs.set(key, { tabs: its.tabs, calc: calcOf(its, now, undefined, undefined, pricesIn(workbookIn(book, key)!, prices)) });
+    if (its && !calcs.has(key)) calcs.set(key, { tabs: its.tabs, calc: calcOf(its, now, undefined, undefined, pricesFor(workbookIn(book, key)!, prices)) });
     return calcs.get(key);
   };
   return Object.fromEntries(config.datasets.flatMap((d) => {

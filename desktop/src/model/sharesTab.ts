@@ -19,8 +19,15 @@ const BEHIND: Record<string, string> = {
   NASDAQ: '', NYSE: '', NYSEARCA: '', NYSEAMERICAN: '', BATS: '', OTCMKTS: '',
 };
 
+/** The indexes that people compare their shares with. Google and Yahoo have names of their own for each of them. */
+const INDEXES: Record<string, string> = {
+  'INDEXNZE:NZ50': '^NZ50', 'INDEXASX:XJO': '^AXJO', 'INDEXSP:.INX': '^GSPC', 'INDEXDJX:.DJI': '^DJI', 'INDEXNASDAQ:.IXIC': '^IXIC', 'INDEXNASDAQ:NDX': '^NDX', 'INDEXFTSE:UKX': '^FTSE', 'INDEXDB:DAX': '^GDAXI', 'INDEXNIKKEI:NI225': '^N225', 'INDEXHANGSENG:HSI': '^HSI', 'INDEXCBOE:VIX': '^VIX',
+};
+
 /** Yahoo's symbol for Google's "NZE:ZZZQ". Null when the exchange isn't known. */
 export function fromGoogleSymbol(exchange: string, ticker: string): string | null {
+  const index = INDEXES[`${exchange}:${ticker}`.toUpperCase()];
+  if (index) return index;
   const [behind, t] = [exchange ? BEHIND[exchange.toUpperCase()] : '', ticker.toUpperCase()];
   if (behind === undefined) return null;
   // Yahoo has a line where Google has a dot, as in BRK.B, and four numbers in Hong Kong.

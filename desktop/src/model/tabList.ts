@@ -193,7 +193,8 @@ function differencesFrom(theirs: Tab, mine: Tab): Record<string, Typed> {
   for (let row = 1; row <= Math.max(a.rows, b.rows); row++) {
     for (let col = 1; col <= Math.max(a.cols, b.cols); col++) {
       const [was, is] = [cellIn(theirs, row, col), cellIn(mine, row, col)];
-      if (!sameTyped(was, is)) out[cellName(row, col)] = was?.f !== undefined ? { f: was.f } : was?.v !== undefined ? { v: was.v } : null;
+      // Google fills those in itself.
+      if (!is?.grown && !sameTyped(was, is)) out[cellName(row, col)] = was?.f !== undefined ? { f: was.f } : was?.v !== undefined ? { v: was.v } : null;
     }
   }
   return out;

@@ -19,7 +19,7 @@ const { shares } = placeShares(loaded, FAKE_SHARES);
 const book: Book = { ...loaded, shares };
 const holding = (key: string, b = book) => b.holdings.find((h) => h.key === key)!;
 /** The prices as they are at noon on a day, on this PC. */
-const pricesAt = (day: string, b = book): Prices => readPrices(fakePrices(wantedPrices(b, null), new Date(`${day}T12:00:00`)))!;
+const pricesAt = (day: string, b = book): Prices => readPrices(fakePrices(wantedPrices(b, null).symbols, new Date(`${day}T12:00:00`)))!;
 const month = '2027-01';
 const JAN = pricesAt('2027-01-25');
 const at = (b: Book, key: string, m = month) => worthAt(b, m, key);
@@ -93,6 +93,18 @@ describe('filling values in', () => {
     // What was typed over it stays.
     const typed = enterWorth(early, [{ when: month, key: '$ index fund', entry: 1 }], '2027-01-21');
     expect(at(fillIn(typed, JAN, '2027-01-25').book, '$ index fund')).toBe(1);
+  });
+
+  it('waits for the price of a fund, which comes days later', () => {
+    const b: Book = { ...book, shares: [...shares, { in: '$ retirement fund', name: 'NZ Share', symbol: 'NZ-SHARE.SIMP', units: 1000 }] };
+    const worth = (day: string) => Math.round(1000 * fakeClose('NZ-SHARE.SIMP', day) * 100) / 100;
+    // On Friday the 22nd, the newest price is the one of the 20th.
+    const early = fillIn(b, pricesAt('2027-01-22', b), '2027-01-22').book;
+    expect([at(early, '$ retirement fund'), fromPrices(early, month, '$ retirement fund')?.open]).toEqual([worth('2027-01-20'), true]);
+    expect(fromPrices(early, month, '$ us shares')?.open).toBeUndefined();
+    const later = fillIn(early, pricesAt('2027-01-25', b), '2027-01-25').book;
+    expect([at(later, '$ retirement fund'), fromPrices(later, month, '$ retirement fund')?.open]).toEqual([worth('2027-01-21'), undefined]);
+    expect(fillIn(later, pricesAt('2027-01-29', b), '2027-01-29').book).toBe(later);
   });
 
   it('leaves out an exchange rate that isn’t kept any more', () => {

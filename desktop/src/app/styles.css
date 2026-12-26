@@ -2166,9 +2166,10 @@ select {
   outline-offset: -1px;
 }
 .shares td:first-child {
-  width: 40%;
+  width: 36%;
 }
 .shares .symbol {
+  min-width: 190px;
   text-transform: uppercase;
 }
 .shares .plain {

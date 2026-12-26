@@ -341,7 +341,7 @@ describe('the holdings in it', () => {
 describe('the shares in it', () => {
   const { shares } = placeShares(book, FAKE_SHARES);
   const withThem: Book = { ...book, shares };
-  const prices = readPrices(fakePrices(wantedPrices(withThem, null).filter((s) => s !== 'QZZX'), new Date(2026, 11, 22, 12)))!;
+  const prices = readPrices(fakePrices(wantedPrices(withThem, null).symbols.filter((s) => s !== 'QZZX'), new Date(2026, 11, 22, 12)))!;
   const file = openWorkbook(spreadsheetOf(withThem, 'v7', NOW, prices));
   const tab = file.sheet('Shares')!;
 

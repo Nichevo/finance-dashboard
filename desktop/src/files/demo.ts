@@ -2,7 +2,8 @@
 import { appSheet } from '../sample/app';
 import { statementFolder } from '../sample/files';
 import { investmentsCopy } from '../sample/investments';
-import { fakePrices, sharesCopy } from '../sample/shares';
+import type { Wanted } from '../model/prices';
+import { fakePast, fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type SavedBook, type Settings } from './computer';
 
@@ -25,8 +26,8 @@ export interface DemoComputer extends Computer {
   /** What is kept of what the app reads, and the locked copy that the app gets. */
   appPart: string | null;
   locked: Uint8Array | null;
-  /** The symbols that prices were asked for. */
-  wanted: string[];
+  /** What prices were asked for. */
+  wanted: Wanted;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -55,7 +56,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
     spreadsheets: new Map(),
     appPart: null,
     locked: null,
-    wanted: [],
+    wanted: { symbols: [], since: {} },
     settings: async () => settings,
     saveSettings: async (s) => {
       settings = s;
@@ -98,9 +99,10 @@ export function demoComputer(options: Options = {}): DemoComputer {
     writeLocked: async (bytes) => {
       me.locked = bytes;
     },
-    prices: async () => (options.hasPrices && me.wanted.length ? fakePrices(me.wanted, new Date()) : null),
-    wantPrices: async (symbols) => {
-      me.wanted = symbols;
+    prices: async () => (options.hasPrices && me.wanted.symbols.length ? fakePrices(me.wanted.symbols, new Date()) : null),
+    pastPrices: async () => (options.hasPrices && Object.keys(me.wanted.since).length ? fakePast(me.wanted.since, new Date()) : null),
+    wantPrices: async (wanted) => {
+      me.wanted = wanted;
     },
     copy: async (text) => {
       me.copied.push(text);

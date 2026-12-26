@@ -1,4 +1,5 @@
 /** What the tool needs from the computer it runs on. The Windows app and the browser demo each have their own version. */
+import type { Wanted } from '../model/prices';
 
 export interface FileInfo {
   path: string;
@@ -82,8 +83,10 @@ export interface Computer {
   writeLocked(bytes: Uint8Array): Promise<void>;
   /** The file with prices that MarketMonitor keeps on this PC, or null when there is none. */
   prices(): Promise<string | null>;
-  /** Tells MarketMonitor which prices are needed: their symbols, and nothing else. */
-  wantPrices(symbols: string[]): Promise<void>;
+  /** The file with the prices of earlier years, for the symbols that were asked for with a day. */
+  pastPrices(): Promise<string | null>;
+  /** Tells MarketMonitor which prices are needed: their symbols, how far back, and nothing else. */
+  wantPrices(wanted: Wanted): Promise<void>;
   copy(text: string): Promise<void>;
   /** Runs this before the window closes. */
   beforeClose(finish: () => Promise<void>): void;

@@ -238,7 +238,7 @@ fn write_locked(app: AppHandle, request: Request<'_>) -> Answer<()> {
     for_app::write_locked(Path::new(&to.folder), bytes)
 }
 
-/// Only two files in one folder of this PC can be used for this, and neither has an amount in it.
+/// Only three files in one folder of this PC can be used for this, and none of them has an amount in it.
 fn prices_folder(app: &AppHandle) -> Answer<PathBuf> {
     app.path()
         .local_data_dir()
@@ -252,8 +252,13 @@ fn read_prices(app: AppHandle) -> Answer<Option<String>> {
 }
 
 #[tauri::command(async)]
-fn want_prices(app: AppHandle, symbols: Vec<String>) -> Answer<()> {
-    prices::want(&prices_folder(&app)?, &symbols)
+fn read_past_prices(app: AppHandle) -> Answer<Option<String>> {
+    prices::read_past(&prices_folder(&app)?)
+}
+
+#[tauri::command(async)]
+fn want_prices(app: AppHandle, wanted: prices::Wanted) -> Answer<()> {
+    prices::want(&prices_folder(&app)?, &wanted)
 }
 
 fn main() {
@@ -289,6 +294,7 @@ fn main() {
             write_app_part,
             write_locked,
             read_prices,
+            read_past_prices,
             want_prices
         ])
         .run(tauri::generate_context!())

@@ -2,7 +2,7 @@
  * Works out the formulas of a sheet, a cell at a time and only when somebody asks for it. What it doesn't know how to
  * work out, such as a price that only Google can fetch, keeps the figure that it had last.
  */
-import { Fault, readFormula, type One, type Part, type Sign } from './sheetFormula';
+import { Fault, partsOf, readFormula, type One, type Part, type Sign } from './sheetFormula';
 import { CELL_BY_CELL, FUNCTIONS, type Call } from './sheetFunctions';
 import { asNumber, asText, DIV, isBlock, NA, NAME, NUM, order, REF, VALUE, type Block, type Value } from './sheetValues';
 import type { CellValue } from './xlsx';
@@ -19,6 +19,8 @@ export interface Cells {
   at(tab: string, row: number, col: number): Input | undefined;
   /** The last row and column that have something in them. Null when there is no such tab. */
   size(tab: string): { rows: number; cols: number } | null;
+  /** Whether something else was typed there since the last copy from Google. */
+  isChanged?(tab: string, row: number, col: number): boolean;
 }
 
 /** Thrown when a formula needs something that isn't here. The cell keeps what it had. */
@@ -32,12 +34,35 @@ class First {
 
 /** Google's function for prices. It isn't among the others, because the tool can't always say what it comes to. */
 export const PRICE = 'GOOGLEFINANCE';
-/** What the price of something is now, by what a formula asks for: "NZE:ABC", or "CURRENCY:USDNZD". */
-export type PriceOf = (asked: string) => number | undefined;
+/** And the one for a list on a website. The tool only knows those with the prices of a fund. */
+export const IMPORT = 'IMPORTDATA';
+/** Why a formula about earlier days keeps what Google had for them: those days are over. */
+export const OVER = 'OVER';
+
+/** What a formula asks about earlier days. */
+export interface Ask {
+  /** Such as "NZE:ABC" or "CURRENCY:USDNZD", or the address of a list. */
+  what: string;
+  /** Day numbers. It is about all prices from the start of the first one up to the start of the last one. */
+  from: number;
+  to: number;
+  isWeekly: boolean;
+}
+
+/** What is known here about prices, without Google. Undefined for what isn't. */
+export interface Market {
+  now(what: string): number | undefined;
+  /** A table with the day and the time of each price, below a line with headings. */
+  past(ask: Ask): Block | undefined;
+  /** When the last copy was made that Google worked out itself. */
+  copied: number;
+}
 
 const DEEP = 120;
 const CIRCLE = new Fault('#REF!');
 const MOST_COLUMNS = 20000;
+/** Day numbers are far above this, and nobody asks for this many days. */
+const MOST_DAYS = 10000;
 
 const read = new Map<string, Part | null>();
 /** The parts of a formula, or null when it can't be read. Each one is read once. */
@@ -129,9 +154,13 @@ export class Calc {
   private depth = 0;
   /** Whether something that was looked up since a cell was started depends on the day. */
   private daily = false;
+  /** What was asked about earlier days, while somebody wants to know that. */
+  private asked: Ask[] | null = null;
+  /** The cells that are sure to be as they were in the last copy, with everything that they go by. */
+  private readonly asCopied = new Set<string>();
 
   /** `now` is the day and the time as a sheet has them: a day number, with the time behind the point. */
-  constructor(private readonly cells: Cells, private readonly now: number, private readonly priceOf?: PriceOf) {}
+  constructor(private readonly cells: Cells, private readonly now: number, private readonly market?: Market) {}
 
   /** What the cell comes to. */
   value(tab: string, row: number, col: number): One {
@@ -146,6 +175,27 @@ export class Calc {
   /** Whether it can be something else tomorrow. */
   isDaily(tab: string, row: number, col: number): boolean {
     return !!this.cell(tab, row, col).daily;
+  }
+
+  /** All that a formula comes to, which can be more than one cell shows, and what it asks about earlier days. Without a value when something is missing. */
+  whole(tab: string, row: number, col: number): { v?: Value; asks: Ask[] } {
+    const asks: Ask[] = [];
+    // First on its own, so that what it needs is there.
+    this.cell(tab, row, col);
+    const p = partsFor(this.cells.at(tab, row, col)?.f ?? '');
+    if (!p) return { asks };
+    this.asked = asks;
+    try {
+      return { v: this.part(p, { tab, row, col }, {}), asks };
+    } catch (e) {
+      if (e instanceof CantTell) return { asks };
+      throw e;
+    } finally {
+      this.asked = null;
+      this.depth = 0;
+      this.daily = false;
+      this.busy.clear();
+    }
   }
 
   /** Cells can need each other in a long row, longer than a computer can go into one after another. So it starts again from far down. */
@@ -199,7 +249,7 @@ export class Calc {
     } catch (e) {
       if (!(e instanceof CantTell)) throw e;
       // A price that was never there isn't nothing. What adds it up would be too low, and nobody could tell.
-      return this.keep(tab, row, col, { v: input.v ?? (e.what === PRICE ? NA : null), kept: e.what });
+      return this.keep(tab, row, col, { v: input.v ?? (e.what === PRICE || e.what === IMPORT ? NA : null), kept: e.what });
     } finally {
       this.depth--;
       this.daily ||= before;
@@ -280,9 +330,10 @@ export class Calc {
   private call({ name, parts }: Part & { is: 'call' }, from: { tab: string; row: number; col: number }, names: Record<string, Value>): Value {
     const f = Object.hasOwn(FUNCTIONS, name) ? FUNCTIONS[name] : undefined;
     if (!f) {
-      const price = name === PRICE ? this.price(parts.map((p) => this.part(p, from, names))) : undefined;
-      if (price === undefined) throw new CantTell(name);
-      return price;
+      const values = () => parts.map((p) => this.part(p, from, names));
+      const known = name === PRICE ? this.price(values(), from) : name === IMPORT ? this.list(values()) : undefined;
+      if (known === undefined) throw new CantTell(name);
+      return known;
     }
     const had: Value[] = [];
     const call: Call = {
@@ -314,9 +365,49 @@ export class Calc {
     }
   }
 
-  /** The price now. What it was on a day, only Google knows. */
-  private price([asked, what = 'price', ...more]: Value[]): number | undefined {
-    return typeof asked === 'string' && typeof what === 'string' && what.toLowerCase() === 'price' && !more.length ? this.priceOf?.(asked) : undefined;
+  /** The price now, or those of earlier days. What Google had for days that were over by then stays as it is. */
+  private price([what, kind = 'price', start, end, every]: Value[], from: { tab: string; row: number; col: number }): Value | undefined {
+    if (typeof what !== 'string' || typeof kind !== 'string') return undefined;
+    if (start === undefined) return kind.toLowerCase() === 'price' ? this.market?.now(what) : undefined;
+    const [first, last] = [start, end ?? 1].map((v) => (isBlock(v) ? VALUE : asNumber(v)));
+    if (!/^(price|close)$/i.test(kind) || typeof first !== 'number' || typeof last !== 'number') return undefined;
+    // A small number is how many days it goes on for.
+    const ask: Ask = { what, from: Math.floor(first), to: last < MOST_DAYS ? Math.floor(first) + last : last, isWeekly: every === 7 || (typeof every === 'string' && /^weekly$/i.test(every)) };
+    this.asked?.push(ask);
+    if (this.market && ask.to <= this.market.copied && this.isAsCopied(from)) throw new CantTell(OVER);
+    return this.market?.past(ask);
+  }
+
+  /** A whole list from a website, with the day and the price of each line. */
+  private list([address]: Value[]): Value | undefined {
+    if (typeof address !== 'string') return undefined;
+    const ask: Ask = { what: address, from: 0, to: Infinity, isWeekly: false };
+    this.asked?.push(ask);
+    return this.market?.past(ask);
+  }
+
+  /** Whether a formula has a value from Google, and nothing that it goes by was changed here since. */
+  private isAsCopied({ tab, row, col }: { tab: string; row: number; col: number }): boolean {
+    const had = this.cells.at(tab, row, col)?.v;
+    if (had === undefined || had === '' || (typeof had === 'string' && had.startsWith('#'))) return false;
+    const seen = new Set<string>();
+    const next: [tab: string, row: number, col: number][] = [[tab, row, col]];
+    for (let at = next.pop(); at; at = next.pop()) {
+      const [t, r, c] = at;
+      const id = `${t.toLowerCase()}!${r},${c}`;
+      if (seen.has(id) || this.asCopied.has(id)) continue;
+      if (this.cells.isChanged?.(t, r, c)) return false;
+      seen.add(id);
+      const p = partsFor(this.cells.at(t, r, c)?.f ?? '');
+      for (const x of p ? partsOf(p) : []) {
+        if (x.is === 'cell') next.push([x.tab ?? t, x.row, x.col]);
+        if (x.is !== 'range') continue;
+        const size = this.cells.size(x.tab ?? t);
+        for (let i = x.top; i <= Math.min(x.bottom, size?.rows ?? 0); i++) for (let j = x.left; j <= Math.min(x.right, size?.cols ?? 0); j++) next.push([x.tab ?? t, i, j]);
+      }
+    }
+    for (const id of seen) this.asCopied.add(id);
+    return true;
   }
 
   /** What a function throws because of its parts is what it comes to. */

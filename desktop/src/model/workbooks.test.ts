@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { appSheet } from '../sample/app';
 import { investmentsCopy, LIST } from '../sample/investments';
 import { TODAY } from '../sample/loaded';
-import { FAKE_SHARES, fakePrices } from '../sample/shares';
+import { FAKE_SHARES, fakeClose, fakePrices } from '../sample/shares';
 import { fakeRows } from '../sample/world';
 import { emptyBook, readBook, writeBook, type Book } from './book';
 import { copyForApp, readForApp, workbookOf, type AppPart } from './forApp';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
 import { followShares, linkedShares } from './linkedShares';
-import { pricesIn } from './googlePrices';
+import { pricesFor } from './googlePrices';
 import { readPrices } from './prices';
 import { Fault } from './sheetFormula';
 import { workbookCopy } from './spreadsheet';
@@ -33,7 +33,7 @@ const later = readPrices(fakePrices(['ZZKL.NZ', 'ZZDS.AX', 'ZZZQ', 'QZZX', 'NZDU
 const tabOf = (b: Book, name: string) => workbookIn(b, KEY)!.tabs.find((t) => t.name === name)!;
 const at = (b: Book, tab: string, cell: string) => cellIn(tabOf(b, tab), placeOf(cell).row, placeOf(cell).col);
 const value = (b: Book, tab: string, cell: string, prices: typeof later | null = null) => {
-  const v = calcOf(inside(b, KEY)!, NOW, undefined, undefined, pricesIn(workbookIn(b, KEY)!, prices)).value(tab, placeOf(cell).row, placeOf(cell).col);
+  const v = calcOf(inside(b, KEY)!, NOW, undefined, undefined, pricesFor(workbookIn(b, KEY)!, prices)).value(tab, placeOf(cell).row, placeOf(cell).col);
   return v instanceof Fault ? v.name : v;
 };
 const type = (b: Book, tab: string, cells: Record<string, string>) =>
@@ -100,6 +100,14 @@ describe('another workbook that the app reads', () => {
     expect(now).not.toEqual(data(book));
     expect(JSON.stringify(data(type(book, LIST, { C2: '8000' })))).toContain('$8,000');
     expect(copyForApp(start, part, '2027-01-20T01:00:00Z').sheet.datasets.owned).toBeUndefined();
+  });
+
+  it('has the rate at the end of a month once it is over, and keeps those that Google had', () => {
+    const rates = (p: typeof later | null) => Array.from({ length: 8 }, (_, i) => value(book, 'Month ends', `B${i + 2}`, p));
+    const [was, is] = [rates(null), rates(later)];
+    expect(is.slice(0, 5)).toEqual(was.slice(0, 5));
+    expect([was.slice(5), is.slice(6)]).toEqual([['', '', ''], ['', '']]);
+    expect(is[5]).toBeCloseTo(1 / fakeClose('NZDUSD=X', '2027-01-01'), 9);
   });
 });
 

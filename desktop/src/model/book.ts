@@ -141,9 +141,10 @@ export type ByMonth<T = number> = Record<string, Record<string, T>>;
 
 /**
  * Version 2 has columns that say more about others, and formulas that look at other columns. Version 3 has the other tabs
- * of the workbook, and version 4 the columns and tabs that were put in and taken out here.
+ * of the workbook, and version 4 the columns and tabs that were put in and taken out here. Version 5 has the
+ * lines that the tool put in a table with prices.
  */
-const VERSION = 4;
+const VERSION = 5;
 
 export interface Book {
   version: typeof VERSION;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { toSerial } from './dates';
-import { Calc, CantTell, type Input } from './sheetCalc';
+import { Calc, CantTell, OVER, type Ask, type Input, type Market } from './sheetCalc';
 import { Fault } from './sheetFormula';
 import { placeOf } from './tabEdit';
 
@@ -189,9 +189,34 @@ describe('working out a formula', () => {
 
   it('has a price when something else knows it, and says so when nothing ever did', () => {
     const cells: Record<number, Input> = { 1: { f: 'GOOGLEFINANCE("X")', v: 3 }, 2: { f: 'GOOGLEFINANCE("Y","price")', v: 4 }, 3: { f: 'GOOGLEFINANCE("X","close",TODAY())', v: 5 }, 4: { f: '2*GOOGLEFINANCE("Y")' }, 5: { f: 'IFERROR(A4,0)' } };
-    const c = new Calc({ at: (_, row) => cells[row], size: () => ({ rows: 5, cols: 1 }) }, 0, (asked) => (asked === 'X' ? 7 : undefined));
+    const c = new Calc({ at: (_, row) => cells[row], size: () => ({ rows: 5, cols: 1 }) }, 0, { now: (asked) => (asked === 'X' ? 7 : undefined), past: () => undefined, copied: 0 });
     expect([1, 2, 3, 4, 5].map((row) => shown(c.value('Here', row, 1)))).toEqual([7, 4, 5, '#N/A', 0]);
     expect([1, 2, 3, 4].map((row) => c.kept('Here', row, 1))).toEqual([undefined, 'GOOGLEFINANCE', 'GOOGLEFINANCE', 'GOOGLEFINANCE']);
+  });
+
+  it('has the prices of earlier days when something else knows them, and keeps Google’s of days that were over', () => {
+    const asks: Ask[] = [];
+    const market: Market = {
+      now: () => undefined,
+      past: (ask) => (asks.push(ask), ask.what === 'X' ? { rows: 3, cols: 2, cells: ['Date', 'Close', ask.from + 0.5, 7, ask.from + 1.5, 8] } : undefined),
+      copied: 21000,
+    };
+    const last = (day: string) => `LET(g,GOOGLEFINANCE("X","price",${day}-5,${day}),INDEX(g,ROWS(g),2))`;
+    const cells: Record<string, Input> = {
+      A1: { v: 20990 }, B1: { f: last('A1'), v: 3 }, C1: { f: last('A1') }, D1: { f: 'A2+1' }, E1: { f: last('D1'), v: 4 }, A2: { v: 20900 },
+      A3: { f: 'GOOGLEFINANCE("X","close",DATE(1905,1,1),TODAY(),"WEEKLY")', v: 'Date' }, B3: { f: 'GOOGLEFINANCE("Y","close",A1,30)', v: 5 }, C3: { f: 'GOOGLEFINANCE("X","volume",A1,3)', v: 6 }, D3: { f: 'GOOGLEFINANCE("X","price",A1)' },
+    };
+    const calcWith = (changed: string[]) => new Calc({ at: (_, row, col) => cells[`${'ABCDE'[col - 1]}${row}`], size: () => ({ rows: 3, cols: 5 }), isChanged: (_, row, col) => changed.includes(`${'ABCDE'[col - 1]}${row}`) }, 22000, market);
+    const c = calcWith(['A2']);
+    // The third one has no value yet, and the last one goes by a day that is another one now.
+    expect([2, 3, 5].map((col) => [c.value('Here', 1, col), c.kept('Here', 1, col)])).toEqual([[3, OVER], [8, undefined], [8, undefined]]);
+    expect(calcWith([]).value('Here', 1, 5)).toBe(4);
+    asks.length = 0;
+    expect([1, 2, 3, 4].map((col) => [c.value('Here', 3, col), c.kept('Here', 3, col)])).toEqual([['Date', undefined], [5, 'GOOGLEFINANCE'], [6, 'GOOGLEFINANCE'], ['Date', undefined]]);
+    expect(asks).toEqual([{ what: 'X', from: 1828, to: 22000, isWeekly: true }, { what: 'Y', from: 20990, to: 21020, isWeekly: false }, { what: 'X', from: 20990, to: 20991, isWeekly: false }]);
+    expect(c.whole('Here', 3, 1)).toMatchObject({ v: { rows: 3, cols: 2 }, asks: [{ what: 'X', from: 1828 }] });
+    expect(c.whole('Here', 1, 2)).toEqual({ asks: [{ what: 'X', from: 20985, to: 20990, isWeekly: false }] });
+    expect(c.whole('Here', 1, 1)).toEqual({ asks: [] });
   });
 
   it('can look at the formula of a cell', () => {

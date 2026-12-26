@@ -1,5 +1,5 @@
-/** The second made-up workbook that the app reads: a list of what someone has, what that comes to by kind, and prices of funds. */
-import { fromSerial, toSerial } from '../model/dates';
+/** The second made-up workbook that the app reads: a list of what someone has, what that comes to by kind, and prices of earlier days. */
+import { addDays, fromSerial, toSerial } from '../model/dates';
 import { makeXlsx } from '../model/makeXlsx';
 import { makeTab, type FakeFile } from './files';
 import { FAKE_SHARES, fakeClose } from './shares';
@@ -9,6 +9,9 @@ const BY_KIND = 'By kind';
 /** The day that the copy has its prices from. */
 const DAY = '2026-12-18';
 const [HEAD, MONEY] = ['33547F', '"$"#,##0'];
+
+/** A list with every unit price of a fund. */
+export const FUND_LIST = 'https://files.example/unit-prices/nzshare.csv';
 
 /** The way it comes out of Google Sheets, which leaves its own functions in there as text. */
 const asSaved = (formula: string, v: number | string) => `IFERROR(__xludf.DUMMYFUNCTION("${formula.replace(/"/g, '""')}"),${typeof v === 'number' ? v : `"${v}"`})`;
@@ -78,11 +81,22 @@ export function investmentsCopy(price = 104.5): FakeFile {
       put(n + 2, 2, fakeClose(symbol, fromSerial(day)), asSaved('COMPUTED_VALUE', fakeClose(symbol, fromSerial(day))), '0.00');
     }
   });
-  for (const tab of [list, kinds]) tab.rows[0] = tab.rows[0]!.map((c) => ({ ...c, look: 'band', fill: HEAD }));
+  const rates = makeTab('Month ends', (put) => {
+    ['Month end', 'US dollar', 'NZ Share fund'].forEach((v, c) => put(1, c + 1, v));
+    ['2026-07-31', '2026-08-31', '2026-09-30', '2026-10-31', '2026-11-30', '2026-12-31', '2027-01-31', '2027-02-28'].forEach((day, i) => {
+      const row = i + 2;
+      const v = day < DAY ? 1 / fakeClose('NZDUSD=X', addDays(day, 1)) : '';
+      put(row, 1, toSerial(day), undefined, 'd mmm yyyy');
+      put(row, 2, v, asSaved(`IFERROR(LET(g,GOOGLEFINANCE("CURRENCY:USDNZD","price",A${row}-5,A${row}+1),INDEX(g,ROWS(g),2)),"")`, v), '0.0000');
+      const unit = day < DAY ? fakeClose('NZ-SHARE.SIMP', day) : '';
+      if (day < '2027-01-01') put(row, 3, unit, asSaved(`VLOOKUP(A${row},IMPORTDATA("${FUND_LIST}"),2)`, unit), '0.0000');
+    });
+  });
+  for (const tab of [list, kinds, rates]) tab.rows[0] = tab.rows[0]!.map((c) => ({ ...c, look: 'band', fill: HEAD }));
   kinds.rows[4] = kinds.rows[4]!.map((c) => ({ ...c, look: 'head' }));
   const fees = makeTab('Fund list', (put) => [['Fund', 'Fee'], ['Kiwi Leaders Fund', 0.0021], ['World Fund', 0.0031]].forEach((line, r) => line.forEach((v, c) => put(r + 1, c + 1, v, undefined, r && c ? '0.00%' : undefined))));
   return {
     name: 'Investments - sample.xlsx',
-    bytes: makeXlsx([{ ...list, widths: [20, 26, 12, 14, 10], freeze: { rows: 1, columns: 0 } }, { ...kinds, widths: [14, 14, 10] }, prices, history, fees]),
+    bytes: makeXlsx([{ ...list, widths: [20, 26, 12, 14, 10], freeze: { rows: 1, columns: 0 } }, { ...kinds, widths: [14, 14, 10] }, prices, history, { ...rates, widths: [14, 12, 16] }, fees]),
   };
 }

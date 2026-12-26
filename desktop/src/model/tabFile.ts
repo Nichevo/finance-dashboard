@@ -7,7 +7,9 @@ import { shiftFormula, type CellValue } from './xlsx';
 
 /** The same formula as in the cell above it, or as in the one to its left. */
 const [ABOVE, LEFT] = ['^', '<'];
-/** What a cell has in the file: null for nothing, and a list for a formula with the last value that it had. */
+/** What the tool put in the table of a formula. */
+const GROWN = '>';
+/** What a cell has in the file: null for nothing, and a list for a formula with the last value that it had, or for what is in a table. */
 type Written = CellValue | null | [formula: string, last: CellValue];
 
 type Row = (TabCell | undefined)[];
@@ -20,6 +22,7 @@ function written(row: Row, above: Row | undefined): string {
   const cells = Array.from(row, (cell, i): Written => {
     if (!cell) return null;
     const { v, f } = cell;
+    if (cell.grown && v !== undefined) return [GROWN, v];
     if (f === undefined) return typeof v === 'string' && /^[=^<']/.test(v) ? `'${v}` : (v ?? null);
     const [up, left] = [above?.[i]?.f, row[i - 1]?.f];
     const short = up !== undefined && shiftFormula(up, 1, 0) === f ? ABOVE : left !== undefined && shiftFormula(left, 0, 1) === f ? LEFT : `=${f}`;
@@ -63,6 +66,7 @@ export const readTabs = (tabs: unknown): Tab[] =>
       some.forEach((w, i) => {
         if (w === null) return;
         const [what, v] = Array.isArray(w) ? w : [w, undefined];
+        if (what === GROWN && v !== undefined) return void (row[i] = { v, grown: true });
         if (typeof what !== 'string' || !/^[=^<']/.test(what)) row[i] = { v: what };
         else if (what[0] === "'") row[i] = { v: what.slice(1) };
         else row[i] = { ...(v === undefined ? {} : { v }), f: what === ABOVE ? shiftFormula(above[i]!.f!, 1, 0) : what === LEFT ? shiftFormula(row[i - 1]!.f!, 0, 1) : what.slice(1) };

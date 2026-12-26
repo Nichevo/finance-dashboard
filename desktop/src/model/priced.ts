@@ -6,7 +6,7 @@ import type { Book, ByMonth } from './book';
 import { addMonths, monthOf, monthRange } from './dates';
 import { enterWorth, worthAt, type WorthCell } from './holdingEdit';
 import { valueDate, type Holding } from './holdings';
-import { codeOf, localDay, quoteOn, rateOn, type Prices } from './prices';
+import { codeOf, isSettled, localDay, quoteOn, rateOn, type Prices } from './prices';
 import { canHold, sharesIn, withShares, type Share } from './shares';
 import { cents } from './text';
 import { sameWorth } from './worthEntry';
@@ -14,7 +14,7 @@ import { sameWorth } from './worthEntry';
 /** What was filled in for a month. It stays when you type something else or empty the cell, so that it isn't filled in again. */
 export interface Priced {
   n: number;
-  /** Set while that day isn't over, so that the prices can still change. */
+  /** Set while that day isn't over or the price of a fund for it isn't there yet, so that it can still change. */
   open?: true;
 }
 
@@ -77,7 +77,8 @@ export function putPrices(book: Book, prices: Prices, cells: { month: string; ke
     const h = holdings.get(key);
     const n = h && pricedAt(book, prices, h, month, today);
     if (n === undefined) continue;
-    const isOpen = localDay(prices.saved) <= valueDate(book, month);
+    const day = valueDate(book, month);
+    const isOpen = localDay(prices.saved) <= day || sharesIn(book, key).some((s) => !isSettled(prices, s.symbol, day));
     const was = fromPrices(book, month, key);
     if (was?.n === n && !!was.open === isOpen) continue;
     const mark = (list: ByMonth<Priced>) => ({ ...list, [month]: { ...list[month], [key]: { n, ...(isOpen ? { open: true as const } : {}) } } });
