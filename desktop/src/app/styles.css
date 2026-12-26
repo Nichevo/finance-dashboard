@@ -820,6 +820,12 @@ kbd {
   color: var(--accent-dark);
   font-weight: 600;
 }
+.menu > .newer {
+  border-color: #b9dbe6;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 600;
+}
 .grow {
   flex: 1;
 }
@@ -2266,6 +2272,26 @@ select {
 .settings input.key {
   width: 330px;
   font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+}
+.settings .key-steps {
+  padding-left: 20px;
+  list-style: decimal;
+}
+.settings .key-steps .inline {
+  padding: 0;
+  color: var(--accent);
+}
+.settings .versions form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.settings .news > div {
+  flex: 1 1 300px;
+}
+.settings .news-of {
+  padding-left: 18px;
+  list-style: disc;
 }
 .settings .folders li {
   display: flex;

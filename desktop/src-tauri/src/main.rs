@@ -1,5 +1,5 @@
 //! The window around the screens. It finds, reads and saves files for them, and shows the dialogs that ask for
-//! a file or a folder. It never goes online.
+//! a file or a folder. Only `updates.rs` goes online, to GitHub, for new versions of the tool.
 //!
 //! Every command here has its other half in `src/files/tauri.ts`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -11,12 +11,16 @@ mod master;
 mod prices;
 mod settings;
 mod spare;
+mod updates;
 
 use std::{
     collections::HashSet,
     env,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -27,9 +31,10 @@ use settings::{Settings, SettingsFile};
 use spare::Kept;
 use tauri::{
     AppHandle, Manager, State, WebviewWindow,
-    ipc::{InvokeBody, Request, Response},
+    ipc::{Channel, InvokeBody, Request, Response},
 };
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+use updates::{Site, Updates};
 
 /// Looking through a big Dropbox folder stops after this long, with what it has by then.
 const SEARCH_TIME: Duration = Duration::from_secs(15);
@@ -261,6 +266,97 @@ fn want_prices(app: AppHandle, wanted: prices::Wanted) -> Answer<()> {
     prices::want(&prices_folder(&app)?, &wanted)
 }
 
+/// The installer that was fetched and checked, until it is started.
+#[derive(Default)]
+struct Fetched {
+    busy: AtomicBool,
+    file: Mutex<Option<PathBuf>>,
+}
+
+fn new_versions(app: &AppHandle) -> Answer<Updates> {
+    let place = app.path();
+    let settings = place.app_config_dir().map_err(|e| e.to_string())?;
+    let local = place.app_local_data_dir().map_err(|e| e.to_string())?;
+    // The check on Windows puts a stand-in for GitHub there.
+    let site = Site::new(env::var("FINANCE_TOOL_VERSIONS").ok().as_deref());
+    Ok(Updates::new(settings, &local, site))
+}
+
+fn now() -> i64 {
+    Local::now().timestamp_millis()
+}
+
+#[tauri::command(async)]
+fn updates(app: AppHandle) -> Answer<updates::View> {
+    Ok(new_versions(&app)?.view())
+}
+
+#[tauri::command(async)]
+fn look_for_updates(app: AppHandle) -> Answer<updates::View> {
+    new_versions(&app)?.look(now())
+}
+
+#[tauri::command(async)]
+fn set_update_key(app: AppHandle, key: &str) -> Answer<updates::View> {
+    new_versions(&app)?.set_key(key, now())
+}
+
+#[tauri::command(async)]
+fn set_auto_updates(app: AppHandle, on: bool) -> Answer<updates::View> {
+    new_versions(&app)?.set_auto(on)
+}
+
+/// Fetches the newest version. Nothing is started yet, because the screens save first.
+#[tauri::command(async)]
+fn fetch_update(app: AppHandle, told: Channel<f64>, fetched: State<Fetched>) -> Answer<()> {
+    if !cfg!(windows) {
+        return Err("Installing from here only works on Windows.".into());
+    }
+    if fetched.busy.swap(true, Ordering::SeqCst) {
+        return Err("It is being fetched already.".into());
+    }
+    let got = new_versions(&app).and_then(|u| {
+        u.fetch(now(), &|share| {
+            let _ = told.send(share);
+        })
+    });
+    fetched.busy.store(false, Ordering::SeqCst);
+    *fetched.file.lock().unwrap() = Some(got?);
+    Ok(())
+}
+
+/// Starts the installer that was fetched, and closes the tool. The installer waits for that (`installer.nsh`), replaces the
+/// tool and opens it again.
+#[tauri::command(async)]
+fn install_update(app: AppHandle, fetched: State<Fetched>) -> Answer<()> {
+    let file = fetched.file.lock().unwrap().take();
+    let file = file.ok_or("The new version has to be fetched first.")?;
+    // Only shows how far it is, goes over this version, and opens the tool again.
+    std::process::Command::new(file)
+        .args(["/P", "/R", "/UPDATE"])
+        .spawn()
+        .map_err(|e| format!("The installer didn’t start: {}", files::reason(&e)))?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Opens one of two pages of GitHub in the browser.
+#[tauri::command(async)]
+fn open_page(which: &str) -> Answer<()> {
+    let page = updates::page(which).ok_or("There is no such page.")?;
+    let (program, first) = if cfg!(windows) {
+        ("rundll32", Some("url.dll,FileProtocolHandler"))
+    } else {
+        ("xdg-open", None)
+    };
+    std::process::Command::new(program)
+        .args(first)
+        .arg(page)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("The browser didn’t open: {}", files::reason(&e)))
+}
+
 fn main() {
     tauri::Builder::default()
         // A second start brings the window forward, so that two of them never save over each other.
@@ -272,6 +368,13 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(Offered::default())
+        .manage(Fetched::default())
+        .setup(|app| {
+            if let Ok(updates) = new_versions(app.handle()) {
+                updates.started(&app.package_info().version.to_string(), now());
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             settings,
             save_settings,
@@ -295,7 +398,14 @@ fn main() {
             write_locked,
             read_prices,
             read_past_prices,
-            want_prices
+            want_prices,
+            updates,
+            look_for_updates,
+            set_update_key,
+            set_auto_updates,
+            fetch_update,
+            install_update,
+            open_page
         ])
         .run(tauri::generate_context!())
         .expect("the window couldn’t be opened");

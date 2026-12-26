@@ -282,6 +282,28 @@ describe('the planning table', () => {
   });
 });
 
+describe('a new version of the tool', () => {
+  it('is only installed once the last change is saved', async () => {
+    const { pc, s } = await begun();
+    await s.newVersions.useKey('github_pat_EXAMPLE');
+    s.add();
+    pc.writeBook = async () => Promise.reject(new Error('The disk is full.'));
+    await s.update();
+    expect(pc.installed).toBe(false);
+    expect(s.get().versions.why).toMatch(/isn’t saved/);
+  });
+
+  it('comes after a change that wasn’t saved yet', async () => {
+    const { pc, s } = await begun();
+    await s.newVersions.useKey('github_pat_EXAMPLE');
+    const { stamp } = pc.saved!;
+    s.add();
+    await s.update();
+    expect(pc.saved!.stamp).not.toBe(stamp);
+    expect(pc.installed).toBe(true);
+  });
+});
+
 describe('the holdings', () => {
   it('take values for the months up to this one, and what is expected after it', async () => {
     const { pc, s } = await begun(undefined, () => new Date(2027, 0, 1, 8, 30));

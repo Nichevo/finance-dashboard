@@ -1,5 +1,5 @@
 /**
- * Prices of shares and exchange rates. The tool never goes online, so they come from a file on this PC that MarketMonitor
+ * Prices of shares and exchange rates. The tool doesn't look them up itself, so they come from a file on this PC that MarketMonitor
  * keeps up to date. The tool only tells it which ones it needs, and never how many you have.
  */
 import type { Book } from './book';

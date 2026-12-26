@@ -40,6 +40,36 @@ export interface SavedBook {
   stamp: string;
 }
 
+/** A version of the tool that was published. */
+export interface NewVersion {
+  version: string;
+  /** What is new in it, in a line. */
+  what: string;
+  /** When it was published, with its date and time in UTC. */
+  at: string;
+  bytes: number;
+}
+
+/** Which version this is, and what is known about newer ones. Times are in milliseconds. */
+export interface Versions {
+  now: string;
+  /** The version that ran before this one, and when this one first ran. */
+  before: string | null;
+  since: number;
+  /** The versions after this one, newest first. */
+  ready: NewVersion[];
+  /** What the last update brought, newest first. */
+  got: NewVersion[];
+  /** When GitHub last said which versions there are. */
+  checked: number | null;
+  /** Whether the tool looks for them by itself. */
+  auto: boolean;
+  /** Whether there is a key for GitHub. The key itself is never on a screen. */
+  key: boolean;
+  /** Whether a new version can be installed from here. */
+  can: boolean;
+}
+
 /** The master file was changed by something else after the tool opened it. */
 export class ChangedElsewhere extends Error {}
 
@@ -87,6 +117,18 @@ export interface Computer {
   pastPrices(): Promise<string | null>;
   /** Tells MarketMonitor which prices are needed: their symbols, how far back, and nothing else. */
   wantPrices(wanted: Wanted): Promise<void>;
+  versions(): Promise<Versions>;
+  /** Asks GitHub which versions there are. This and fetching one are the only things that the tool does online. */
+  lookForVersions(): Promise<Versions>;
+  /** Keeps a key for GitHub, once that has taken it. An empty one takes the key away. */
+  setVersionKey(key: string): Promise<Versions>;
+  setAutoVersions(on: boolean): Promise<Versions>;
+  /** Fetches the newest version and checks that it is the file that was published. `told` hears how far it is, from 0 to 1. */
+  fetchVersion(told: (share: number) => void): Promise<void>;
+  /** Closes the tool, and installs what was fetched. The tool opens again by itself. */
+  installVersion(): Promise<void>;
+  /** Opens a page of GitHub in the browser: where a key is made, or where the versions are. */
+  openPage(which: 'key' | 'versions'): Promise<void>;
   copy(text: string): Promise<void>;
   /** Runs this before the window closes. */
   beforeClose(finish: () => Promise<void>): void;

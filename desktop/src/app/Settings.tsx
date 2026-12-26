@@ -3,7 +3,7 @@ import { dayLabel } from '../model/dates';
 import { plural, when } from './format';
 import { Mark } from './parts';
 import type { Session, State } from './session';
-import { version } from '../../package.json';
+import { VersionCard } from './VersionCard';
 
 /** Where everything is kept, and which folders are searched for statements. */
 export function Settings({ state, session, toAppSettings }: { state: State; session: Session; toAppSettings: () => void }) {
@@ -18,6 +18,7 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
       <header className="screen-head">
         <h1>Files and folders</h1>
       </header>
+      <VersionCard state={state} session={session} />
       <section className="card">
         <h2>Your master file</h2>
         <p className="path">{settings.folder}\Finance master.json</p>
@@ -101,7 +102,6 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
           <button onClick={() => void add()}>Add a folder</button>
         </div>
       </section>
-      <p className="muted small">Version {version}</p>
     </div>
   );
 }

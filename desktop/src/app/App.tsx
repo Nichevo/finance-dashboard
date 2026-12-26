@@ -96,6 +96,8 @@ export function App({ session }: { session: Session }) {
   useEffect(() => {
     const onFocus = () => void session.refresh();
     const onBlur = () => void session.finish();
+    // For a window that stays open for days.
+    const timer = setInterval(() => void session.newVersions.lookIfDue(), 3_600_000);
     const onKey = (e: KeyboardEvent) => {
       if (!isUndo(e)) return;
       e.preventDefault();
@@ -105,6 +107,7 @@ export function App({ session }: { session: Session }) {
     window.addEventListener('blur', onBlur);
     window.addEventListener('keydown', onKey);
     return () => {
+      clearInterval(timer);
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('keydown', onKey);
@@ -130,6 +133,7 @@ export function App({ session }: { session: Session }) {
     );
   }
 
+  const newest = state.versions.known?.ready[0];
   const go = (to: Screen, at?: Place) => {
     setPlace(at);
     setScreen(to);
@@ -162,9 +166,19 @@ export function App({ session }: { session: Session }) {
           </button>
         ))}
         <span className="grow" />
+        {newest && (
+          <button className="newer" title={newest.what} onClick={() => go('settings')}>
+            New version {newest.version}
+          </button>
+        )}
         <SaveStatus state={state} session={session} />
         <button aria-current={screen === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
           Files and folders
+          {state.versions.badKey && (
+            <span className="count hot" title="GitHub doesn’t take the key for new versions any more">
+              !
+            </span>
+          )}
           {session.isSpareLate() && (
             <span className="count hot" title="There hasn’t been a spare backup for a week">
               !

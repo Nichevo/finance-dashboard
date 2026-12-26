@@ -1,4 +1,4 @@
-//! Prices of shares and exchange rates. This tool never goes online, so MarketMonitor, a program on the same PC, gets
+//! Prices of shares and exchange rates. This tool doesn't look them up itself: MarketMonitor, a program on the same PC, gets
 //! them. The two leave each other files in one folder: this one says which symbols it needs, and of some of them from which
 //! day on. Nothing more than that.
 use std::{
