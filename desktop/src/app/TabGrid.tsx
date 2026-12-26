@@ -8,7 +8,7 @@ import { colLetters } from '../model/xlsx';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
 import { blockOf, type Cell, type Selection } from './Grid';
 import type { Lines } from './LineMenu';
-import { fillDown, onTableKey } from './tableKeys';
+import { fillDown, onTableKey, type LookKey } from './tableKeys';
 import { widthIn } from './tableView';
 
 const [ROW, HEAD] = [22, 46];
@@ -35,6 +35,8 @@ export interface TabGridHandle {
   reveal(c: Cell): void;
   /** Puts this name into the formula that is being typed in the table. False when none is. */
   take(name: string): boolean;
+  /** Whether there is room to keep this many rows and columns in view, as the window is now. */
+  holds(stays: Cell): boolean;
 }
 
 /** Rows and columns are counted by what is shown, from 0. `rows` and `columns` have their numbers in the sheet. */
@@ -65,6 +67,7 @@ interface Props {
   onFill: (from: Selection, to: Selection) => void;
   /** Ctrl with + or −, for the rows that are selected, or for the columns when all of them is. */
   onLines: (what: Lines, isOut: boolean) => void;
+  onLook: (what: LookKey) => void;
   /** The right mouse button, or the key for it, and what that is about. It is selected by then. */
   onMenu: (x: number, y: number, what: Lines[]) => void;
   /** Makes these columns so wide, or as wide as what is in them. Missing when they can't be now. */
@@ -126,7 +129,7 @@ const Line = memo(function Line({ index, number, isNew, columns, lefts, frozen, 
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onMenu, onWidth }: Props) {
+export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EntryBoxHandle>(null);
   const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
@@ -144,7 +147,8 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   const headWidth = Math.round(HEAD * size);
   const lefts = useMemo(() => columns.reduce<number[]>((all, c) => [...all, all[all.length - 1] + c.width], [headWidth]), [columns, headWidth]);
   // In a small window nothing would be left to scroll.
-  const frozen = { row: (wanted.row + 1) * high <= view.height * MOST ? wanted.row : 0, col: (lefts[wanted.col] ?? Infinity) <= view.width * MOST ? wanted.col : 0 };
+  const fits = { row: (n: number) => (n + 1) * high <= view.height * MOST, col: (n: number) => (lefts[n] ?? Infinity) <= view.width * MOST };
+  const frozen = { row: fits.row(wanted.row) ? wanted.row : 0, col: fits.col(wanted.col) ? wanted.col : 0 };
   const last = { row: rows.length - 1, col: columns.length - 1 };
   const block = blockOf(selection);
   const { at } = selection;
@@ -176,7 +180,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (right > el.scrollLeft) el.scrollLeft = Math.min(left, right);
   };
-  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, take: (name) => !!editor.current?.take(name) }));
+  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
 
   const select = (to: Cell, extend = false) => {
     const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };
@@ -205,7 +209,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   const onKey = (e: KeyboardEvent) => {
     if (e.target !== box.current) return;
     onTableKey(e, {
-      selection, last, start, onSelect, onClear,
+      selection, last, start, onSelect, onClear, onLook,
       onLines: (isOut) => onLines(wholeColumns && !wholeRows ? 'columns' : 'rows', isOut),
       page: Math.max(1, Math.floor(box.current!.clientHeight / high) - frozen.row - 2),
       move: (from, down, across, extend) => select({ row: from.row + down, col: from.col + across }, extend),

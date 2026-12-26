@@ -25,6 +25,7 @@ import { pricesFor } from './googlePrices';
 import type { Prices } from './prices';
 import type { Calc } from './sheetCalc';
 import { calcOf, sheetTime } from './tabCalc';
+import { formatToRead } from './tabLooks';
 import type { Tab } from './tabs';
 import { inside, workbookIn } from './workbooks';
 import type { Workbook } from './xlsx';
@@ -279,7 +280,7 @@ function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = 
     const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
       if (!cell || c < c0 || c > c1) return '';
       const v = cell.f === undefined ? cell.v : its.calc.value(tab.name, r + 1, c + 1);
-      return v === null || v instanceof Fault ? '' : asShown(v, tab.looks[cell.s ?? 0]?.format);
+      return v === null || v instanceof Fault ? '' : asShown(v, formatToRead(tab, r + 1, c + 1));
     })));
     const cells = sliceGrid(rows, range, 'ROWS');
     return cells.length ? [[d.key, cells]] : [];

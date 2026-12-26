@@ -1,5 +1,6 @@
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { makeXlsx } from './makeXlsx';
 import { colLetters, colNumber, openWorkbook, shiftFormula } from './xlsx';
 
 const book = (sheet: string, strings = '') =>
@@ -58,5 +59,13 @@ describe('reading a workbook', () => {
 
   it('says what to do when the file isn’t a workbook', () => {
     expect(() => openWorkbook(strToU8('hello'))).toThrow(/Download > Microsoft Excel/);
+  });
+});
+
+describe('writing a workbook', () => {
+  it('writes what empty cells look like, for what is typed there later', () => {
+    const bytes = makeXlsx([{ name: 'One', rows: [[{ like: { bold: true } }, { like: {} }, {}]] }]);
+    const cells = [...strFromU8(unzipSync(bytes)['xl/worksheets/sheet1.xml']).matchAll(/<c [^>]*>/g)].map((m) => m[0]);
+    expect(cells).toEqual([expect.stringMatching(/^<c r="A1" s="\d+"\/>$/)]);
   });
 });

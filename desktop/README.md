@@ -138,6 +138,7 @@ forecast that you change in the planning table goes on into them straight away.
   at a part of the bank tab that the tool doesn't have does so too.
 - What was copied in one tab can be pasted in another, with its formulas and its looks. From another workbook it is only the text.
 - **Rows** and **Columns**, above the table, put them in and take them out, and so does the right mouse button, or Ctrl with + or −. See below.
+- **Look**, beside those, makes what is selected bold or italic, gives it a colour and changes how its numbers are written. See below too.
 - **+ New tab**, behind the names, adds one that is empty or a copy of another. The ▾ behind a name can rename, copy and remove it.
 - **Put it away**, there too, takes a tab out of the list. Formulas that look at it keep working, and **Put away** at the
   end of the list has it. Only one plan by age stays in the list by itself, the one that `AppConfig` names, so older plans and
@@ -164,6 +165,20 @@ that needs a column or a tab more.
   After that, paste the cells below it.
 - An orange corner on a number, a letter or a name is a row, a column or a tab that Google doesn't have yet. A fresh copy without it doesn't
   take it away, and once the sheet has it, the tool knows.
+
+### Bold, colours and headings that stay in view
+
+- **Look** has bold and italic (Ctrl+B and Ctrl+I), on which side of the cell it stands, a digit more or less behind the point, the kind of number,
+  and the colours behind it and of its text: those of this tab, Google's own, and with **+** any other. **Clear the look** (Ctrl+\) takes it all off.
+- **Like the cell I copied** (Ctrl+Alt+V) gives the selected cells the looks of what was copied and leaves what is in them.
+- **Rows** and **Columns** have a line to keep everything down to the selected row, or up to the selected column, in view, and to let all of them scroll.
+- All of this is the tool's own, as widths are. There is no orange corner on it, and nothing to take to Google. The Google screen lists what looks
+  another way here, in the words of Google's menus, for when the sheet has to look the same.
+- A fresh copy leaves it alone. What the sheet itself changed since about the look of a cell counts, one thing at a time: a new colour there doesn't
+  take away the bold from here. When rows or columns came, went or moved in the sheet, the looks go with the cells they belong to, which the tool knows by
+  what is in them.
+- What the app gets has the numbers as Google writes them, so no look from here changes anything there. The spreadsheet copy looks as the tool does.
+- A master file that this version has saved can't be opened by one before 0.20.0.
 
 ### Resetting the plan
 
@@ -306,8 +321,9 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - the other tabs: reading a formula (`sheetFormula.ts`), what values do (`sheetValues.ts`), the functions
     (`sheetFunctions.ts`), working out cells that look at each other (`sheetCalc.ts`), the tabs themselves (`tabs.ts`) with the
     tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), rows and
-    columns that come and go (`tabRows.ts`) with every formula after that (`rowSteps.ts`), whole tabs and what a fresh copy leaves
-    of all this (`tabList.ts`), and how the master file has them (`tabFile.ts`)
+    columns that come and go (`tabRows.ts`) with every formula after that (`rowSteps.ts`), what cells look like and what stays in view
+    (`tabLooks.ts`, `colours.ts`), whole tabs and what a fresh copy leaves of all this (`tabList.ts`), also when rows came and went in the
+    sheet itself (`lineMatch.ts`), and how the master file has them (`tabFile.ts`)
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
@@ -319,8 +335,8 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
     `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
-  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx` and `TabMenu.tsx`
-  are its menus.
+  nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx`, `LookMenu.tsx` and
+  `TabMenu.tsx` are its menus.
   `Things.tsx` has what goes with the list of what you bought. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.

@@ -18,14 +18,20 @@ interface Table {
   onFill: (across: boolean) => void;
   /** Ctrl with + puts rows or columns in, and with − takes them out. Only where those are your own. */
   onLines?: (isOut: boolean) => void;
+  /** What cells look like: Ctrl with B, I or \, and Ctrl and Alt with V for the look of what was copied. Only in a table where that is up to you. */
+  onLook?: (what: LookKey) => void;
 }
 
+export type LookKey = 'bold' | 'italic' | 'plain' | 'like';
+const LOOK_KEYS: Record<string, LookKey> = { b: 'bold', i: 'italic', '\\': 'plain' };
+
 /** Does what a key is for. The browser does the rest with the keys that aren't for the table. */
-export function onTableKey(e: KeyboardEvent, { selection, last, page, move, start, onSelect, onClear, onFill, onLines }: Table) {
+export function onTableKey(e: KeyboardEvent, { selection, last, page, move, start, onSelect, onClear, onFill, onLines, onLook }: Table) {
   const { at, to } = selection;
   const ctrl = e.ctrlKey || e.metaKey;
   const go = (down: number, across: number) => move(e.shiftKey ? to : at, down, across, e.shiftKey);
   const far = last.row + last.col + 2;
+  const look = !ctrl || !onLook || e.shiftKey ? undefined : e.altKey ? (e.key.toLowerCase() === 'v' ? 'like' : undefined) : LOOK_KEYS[e.key.toLowerCase()];
   const keys: Record<string, () => void> = {
     ArrowUp: () => go(ctrl ? -far : -1, 0),
     ArrowDown: () => go(ctrl ? far : 1, 0),
@@ -45,6 +51,7 @@ export function onTableKey(e: KeyboardEvent, { selection, last, page, move, star
   // At the edge, Tab leaves the table as it does anywhere else.
   if (e.key === 'Tab' && (e.shiftKey ? at.col === 0 : at.col === last.col)) return;
   if (keys[e.key]) keys[e.key]();
+  else if (look) onLook!(look);
   else if (ctrl && /^[dr]$/i.test(e.key) && !e.shiftKey) onFill(e.key.toLowerCase() === 'r');
   else if (ctrl && onLines && /^[+=\-_]$/.test(e.key)) onLines(/[-_]/.test(e.key));
   else if (e.key.length === 1 && !ctrl && !e.altKey) start(at, e.key);

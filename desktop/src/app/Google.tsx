@@ -10,6 +10,7 @@ import type { Clash } from '../model/planEdit';
 import { planForGoogle, planNews } from '../model/planToGoogle';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { tabsForGoogle } from '../model/tabEdit';
+import { ownLooks } from '../model/tabLooks';
 import { inside, plainName, titlesOf, workbookIn } from '../model/workbooks';
 import { colLetters } from '../model/xlsx';
 import { workbookWords } from './AppCopyCard';
@@ -21,7 +22,7 @@ import { Mark } from './parts';
 import { span } from './Paste';
 import { PlanChanges, PlanDifferences } from './PlanToGoogle';
 import type { Session, SheetCheck, State } from './session';
-import { TabChanges, TabResult } from './TabsToGoogle';
+import { LooksHere, TabChanges, TabResult } from './TabsToGoogle';
 
 /** One bank table's new rows, and the three steps that take them to the sheet. */
 function CopyCard({ book, kind, session, toStatements }: { book: Book; kind: Kind; session: Session; toStatements: () => void }) {
@@ -283,6 +284,7 @@ export function Google({ state, session, toStatements }: { state: State; session
     const changes = tabsForGoogle(inside(book, w.key)!);
     return changes ? [{ key: w.key, changes }] : [];
   }), [book]);
+  const looks = useMemo(() => [...ownLooks(book), ...book.workbooks.flatMap((w) => ownLooks(w).map((l) => ({ ...l, tab: `${l.tab} in ${titles.get(w.key)}` })))], [book, titles]);
   const files = useMemo(() => [book.google?.file, ...book.workbooks.map((w) => w.file)].filter((f) => f !== undefined), [book.google?.file, book.workbooks]);
   const numberOf = (is: 'worth' | 'tabs' | 'others' | 'fresh') => 2 + (paste ? 1 : 0) + (is !== 'worth' && worth ? 1 : 0) + ((is === 'others' || is === 'fresh') && tabs ? 1 : 0) + (is === 'fresh' ? others.length : 0);
 
@@ -333,6 +335,8 @@ export function Google({ state, session, toStatements }: { state: State; session
           <TabChanges paste={changes} session={session} />
         </Fragment>
       ))}
+
+      {looks.length > 0 && <LooksHere all={looks} />}
 
       <h2 className="section">{numberOf('fresh')}. Load a fresh copy and compare</h2>
       <section className="card">

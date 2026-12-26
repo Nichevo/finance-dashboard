@@ -5,7 +5,7 @@
  */
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import type { Book } from './book';
-import { addStep, formulaAfter, lineAfter, newLines, rangeAfter, stepsOf, type LineStep } from './rowSteps';
+import { addStep, formulaAfter, lineAfter, rangeAfter, stepsOf, type LineStep } from './rowSteps';
 import { cellName } from './sheetFormula';
 import { asBefore, enterTab, placeOf, type TabEntry } from './tabEdit';
 import { cellIn, sameTyped, sizeOf, unknownIn, USUAL_WIDTH, widthOf, type Tab } from './tabs';
@@ -46,24 +46,28 @@ export function tabsAfter(tabs: Tab[], name: string, step: LineStep): Tab[] {
       const next = line.map((c) => c && after(c));
       return next.some((c, i) => c !== line[i]) ? next : line;
     });
-    const { changed: was = {}, ...rest } = tab;
-    const changed = Object.entries(was).flatMap(([cell, typed]) => {
+    /** What the tab has by the name of a cell, once that moved. */
+    const byCell = <T,>(all: Record<string, T>): [string, T][] => (!isIn ? Object.entries(all) : Object.entries(all).flatMap(([cell, has]) => {
       const { row, col } = placeOf(cell);
-      const next = isIn ? lineAfter(step.cols ? col : row, step) : 0;
-      if (next === null) return [];
-      return [[isIn ? cellName(step.cols ? row : next, step.cols ? next : col) : cell, typed && after(typed)] as const];
-    });
+      const next = lineAfter(step.cols ? col : row, step);
+      return next === null ? [] : [[cellName(step.cols ? row : next, step.cols ? next : col), has]];
+    }));
+    const { changed: was = {}, dressed: had = {}, ...rest } = tab;
+    const [changed, dressed] = [byCell(was).map(([cell, typed]) => [cell, typed && after(typed)] as const), byCell(had)];
+    const reach = (of: Tab['frozen']) => ({ ...of, [way]: rangeAfter(0, of[way], step)![1] });
     return {
       ...rest,
       cells: isIn ? cellsAfter(cells, step) : cells,
       ...(isIn
         ? {
             hidden: { ...tab.hidden, [way]: tab.hidden[way].flatMap((l) => lineAfter(l, step) ?? []) },
-            frozen: { ...tab.frozen, [way]: rangeAfter(0, tab.frozen[way], step)![1] },
+            frozen: reach(tab.frozen),
+            ...(tab.stays ? { stays: reach(tab.stays) } : {}),
             ...(step.cols ? { widths: byLine(tab.widths, step), ...(tab.wide ? { wide: byLine(tab.wide, step) } : {}) } : {}),
           }
         : {}),
       ...(changed.length ? { changed: Object.fromEntries(changed) } : {}),
+      ...(dressed.length ? { dressed: Object.fromEntries(dressed) } : {}),
     };
   });
 }
@@ -186,17 +190,14 @@ function stepsLeft(theirs: Tab, mine: Tab): LineStep[] {
   return best;
 }
 
-/** The tabs of a fresh copy, with the rows and columns put in and taken out that Google doesn't have yet. */
+/** The tabs of a fresh copy, with the rows and columns put in and taken out that Google doesn't have yet. What was in the new ones is for `keepTabs`. */
 export function redoSteps({ tabs, behind }: Pick<Book, 'tabs' | 'behind'>, mine: Tab[]): Pick<Book, 'tabs' | 'behind'> {
   for (const tab of mine) {
     const theirs = tabs.find((t) => t.name === tab.name);
     const left = theirs && tab.steps && stepsLeft(theirs, tab);
     if (!left?.length) continue;
     for (const step of left) [tabs, behind] = [tabsAfter(tabs, tab.name, step), tabsAfter(behind, tab.name, step)];
-    // What is typed in the new lines is for `keepTabs`. This is what they look like.
-    const [rows, cols] = [newLines(left), newLines(left, true)];
-    const looks = tab.cells.flatMap((line, r) => Array.from(line, (c, i): TabEntry[] => (c?.s && (rows.has(r + 1) || cols.has(i + 1)) ? [{ row: r + 1, col: i + 1, to: null, look: tab.looks[c.s] }] : [])).flat());
-    tabs = tabs.map((t) => (t.name === tab.name ? { ...enterTab(t, looks), steps: left } : t));
+    tabs = tabs.map((t) => (t.name === tab.name ? { ...t, steps: left } : t));
   }
   return { tabs, behind };
 }

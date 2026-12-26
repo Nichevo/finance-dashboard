@@ -64,6 +64,18 @@ function moved({ row, col, is, look }: Clipped, to: { row: number; col: number }
 /** As many numbers as it takes, going on after these. Past the end of the tab too, where there is nothing yet. */
 const onward = (from: number[], n: number) => [...from.slice(0, n), ...Array.from({ length: Math.max(0, n - from.length) }, (_, i) => (from.at(-1) ?? 0) + i + 1)];
 
+/** The rows and columns that a block of this size goes in. When it fits in the selection a whole number of times, it fills that. */
+const reached = (from: TabArea, picked: { rows: number; cols: number }, h: number, w: number): TabArea => ({
+  rows: onward(from.rows, picked.rows % h ? h : Math.max(h, picked.rows)),
+  cols: onward(from.cols, picked.cols % w ? w : Math.max(w, picked.cols)),
+});
+
+/** Gives cells the look of what was copied, and nothing else of it. */
+export function pasteLooks(from: TabArea, picked: { rows: number; cols: number }, { cells }: TabClip): TabEntry[] {
+  const { rows, cols } = reached(from, picked, cells.length, cells[0].length);
+  return rows.flatMap((row, i) => cols.map((col, j) => ({ row, col, look: cells[i % cells.length][j % cells[0].length].look })));
+}
+
 /**
  * Puts a text in the selected cells, or as far from the first of them as it goes. `from` has every row and column from
  * the first selected one on, and `picked` says how many of them are selected. `bad` counts the cells that got nothing
@@ -82,9 +94,7 @@ export function pasteArea(tab: Tab, from: TabArea, picked: { rows: number; cols:
     const entries = mine.cells.flatMap((line, i) => line.map(({ is, look }, j): TabEntry => ({ row: rows[i], col: cols[j], to: is?.f === undefined ? is : { f: formulaMoved(is.f, tab.name, move, true) }, look })));
     return { entries, bad: 0, move };
   }
-  // What fits in the selection a whole number of times fills it.
-  const [down, across] = [picked.rows % h ? h : Math.max(h, picked.rows), picked.cols % w ? w : Math.max(w, picked.cols)];
-  const [rows, cols] = [onward(from.rows, down), onward(from.cols, across)];
+  const { rows, cols } = reached(from, picked, h, w);
   const entries: TabEntry[] = [];
   let bad = 0;
   rows.forEach((row, i) => cols.forEach((col, j) => {

@@ -13,7 +13,7 @@ import { partsFor, PRICE, type Market } from './sheetCalc';
 import { Fault, partsOf, type One, type Part } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { calcOf } from './tabCalc';
-import { cellIn, looksIn, sizeOf, widthOf } from './tabs';
+import { cellIn, inView, looksIn, sizeOf, widthOf } from './tabs';
 
 /** Functions that a file has under another name, and those that other programs work out in a way of their own. */
 const NEWER = new Set(['IFS', 'SWITCH', 'XLOOKUP', 'CONCAT', 'TEXTJOIN', 'MINIFS', 'MAXIFS', 'XOR', 'IFNA', 'DAYS']);
@@ -130,7 +130,7 @@ export function tabsCopy(book: Book, now: number, taken: string[], ours?: OwnFig
       widths: columns.map((c) => characters(widthOf(t, c))),
       hidden: columns.map((c) => hidden.has(c)),
       hiddenRows: t.hidden.rows,
-      freeze: { rows: Math.min(t.frozen.rows, rows), columns: Math.min(t.frozen.cols, cols) },
+      freeze: { rows: Math.min(inView(t).rows, rows), columns: Math.min(inView(t).cols, cols) },
       rows: t.cells.map((line, r) =>
         Array.from(line, (cell, c): OutCell | undefined => {
           if (!cell) return undefined;

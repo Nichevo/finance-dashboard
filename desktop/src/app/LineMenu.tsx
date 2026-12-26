@@ -14,8 +14,8 @@ export interface Picked {
 export type Lines = 'rows' | 'columns';
 
 export interface LineMenuHandle {
-  /** On a cell, the menu is about its row and its column. */
-  openAt(x: number, y: number, what: Lines[]): void;
+  /** On a cell, the menu is about its row and its column. False when there is nothing to choose. */
+  openAt(x: number, y: number, what: Lines[]): boolean;
 }
 
 interface Props {
@@ -23,46 +23,63 @@ interface Props {
   /** Null when it is all of them, or when they can't come and go now. */
   rows: Picked | null;
   columns: Picked | null;
+  /** How many rows and columns stay in view. */
+  stays: Record<Lines, number>;
   /** Why rows can't, when that isn't about what is selected. */
   whyNot?: string;
   onInsert: (what: Lines, isBehind: boolean) => void;
   onRemove: (what: Lines) => void;
+  /** Keeps all of them up to this one in view, or none. */
+  onStay: (what: Lines, upTo: number) => void;
   /** Makes the columns as wide as what is in them. */
   onFit: () => void;
 }
 
 const about = ({ first, last, about: words }: Picked) => (words ? `${first === last ? '' : 'From '}${words} · ` : '');
 
-export function LineMenu({ ref, rows, columns, whyNot, onInsert, onRemove, onFit }: Props) {
+export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove, onStay, onFit }: Props) {
   const menu = useRef<MenuHandle>(null);
-  const choices = (what: Lines, picked: Picked | null, isShort = false): Choice[] => {
+  const bare = (all: Choice[]) => all.map(({ name, go }) => ({ name, go }));
+  /** Which of them stay in view while the others scroll. */
+  const staying = (what: Lines, picked: Picked | null): Choice[] => {
+    const [kept, last] = [stays[what], picked?.last ?? 0];
+    const isRow = what === 'rows';
+    const upTo = last === 1 ? (isRow ? 'row 1' : 'column A') : isRow ? `rows 1 to ${last}` : `columns A to ${colLetters(last)}`;
+    return [
+      ...(picked && last !== kept ? [{ name: `Keep ${upTo} in view`, hint: `The ${isRow ? 'headings stay when you scroll down' : 'names stay when you scroll to the side'}`, go: () => onStay(what, last) }] : []),
+      ...(kept ? [{ name: `Let all ${what} scroll`, hint: `Now ${isRow ? (kept === 1 ? 'row 1 stays' : `rows 1 to ${kept} stay`) : kept === 1 ? 'column A stays' : `columns A to ${colLetters(kept)} stay`} in view`, go: () => onStay(what, 0) }] : []),
+    ];
+  };
+  const choices = (what: Lines, picked: Picked | null): Choice[] => {
     if (!picked) return [];
     const { first, last } = picked;
     const [one, isRow] = [what === 'rows' ? 'row' : 'column', what === 'rows'];
     const some = first === last ? `a ${one}` : plural(last - first + 1, one);
     const name = (n: number) => (isRow ? String(n) : colLetters(n));
     const key = (sign: string) => `Ctrl and ${sign}${isRow ? '' : ', after a click on its letter'}`;
-    const all: Choice[] = [
+    return [
       { name: `Insert ${some} ${isRow ? 'above row' : 'left of'} ${name(first)}`, hint: key('+'), go: () => onInsert(what, false) },
       { name: `Insert ${some} ${isRow ? 'below row' : 'right of'} ${name(last)}`, hint: `Formulas that the ${what} around it share go on in it`, go: () => onInsert(what, true) },
       { name: first === last ? `Remove ${one} ${name(first)}` : `Remove ${what} ${name(first)} to ${name(last)}`, hint: `${about(picked)}${key('−')}`, go: () => onRemove(what) },
       ...(isRow ? [] : [{ name: first === last ? 'Fit it to what is in it' : 'Fit them to what is in them', hint: 'Or drag the line beside its letter', go: onFit }]),
     ];
-    return isShort ? all.map(({ name: n, go }) => ({ name: n, go })) : all;
   };
   const picked = { rows, columns };
+  /** What is about both rows and columns only has room for the names. */
+  const groupsFor = (...what: Lines[]) => (what.length > 1 ? what.map((w) => bare(choices(w, picked[w]))) : what.flatMap((w) => [choices(w, picked[w]), staying(w, picked[w])])).filter((g) => g.length);
   useImperativeHandle(ref, () => ({
     openAt(x, y, what) {
-      const groups = what.map((w) => choices(w, picked[w], what.length > 1)).filter((g) => g.length);
+      const groups = groupsFor(...what);
       if (groups.length) menu.current!.openAt(x, y, groups);
+      return groups.length > 0;
     },
   }));
   return (
     <>
-      <MenuButton id="tab-rows" disabled={!rows} title={whyNot ?? 'Insert or remove rows here. A right-click on a row does that too.'} groups={[choices('rows', rows)]}>
+      <MenuButton id="tab-rows" disabled={!rows} title={whyNot ?? 'Insert or remove rows here, or keep the first ones in view. A right-click on a number does that too.'} groups={groupsFor('rows')}>
         Rows <span aria-hidden="true">▾</span>
       </MenuButton>
-      <MenuButton id="tab-columns" disabled={!columns} title="Insert, remove or widen columns here. A right-click on a letter does that too." groups={[choices('columns', columns)]}>
+      <MenuButton id="tab-columns" disabled={!columns} title="Insert, remove or widen columns here, or keep the first ones in view. A right-click on a letter does that too." groups={groupsFor('columns')}>
         Columns <span aria-hidden="true">▾</span>
       </MenuButton>
       <MenuAt ref={menu} id="tab-lines" />
