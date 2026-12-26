@@ -9,6 +9,9 @@ header, 2 = second, …), not by letter. Inserting, deleting or moving columns i
 Renaming a header is the one change that needs an AppConfig edit; the Home screen's
 "Sheet health" card names any column it can no longer find.
 
+The Finance Tool (`desktop/`) has this tab too, and says beside it what each row finds and
+what is wrong. It reads its explanations of the settings from the table below.
+
 Header row 1 of the tab:
 
 | Type | Key | Label | Tab | Header | Occurrence | Parent | Group | Formula | Value | Notes |

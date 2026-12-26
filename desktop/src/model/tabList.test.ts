@@ -3,6 +3,7 @@ import { appSheet } from '../sample/app';
 import { TODAY } from '../sample/loaded';
 import { THINGS_AT_HOME as THINGS } from '../sample/whatIfs';
 import { fakeRows } from '../sample/world';
+import { partNow } from './appSettings';
 import { emptyBook, readBook, writeBook, type Book } from './book';
 import { copyForApp, planTabIn, readForApp, thingsTabIn, type AppPart } from './forApp';
 import { readGoogleCopy, type GoogleCopy } from './googleCopy';
@@ -176,11 +177,12 @@ describe('another name for a tab', () => {
     const later = renameTab(book, 'Loan faster', "Jo's loan");
     expect(at(later, 'Stop early', 'B6')!.f).toContain("+'Jo''s loan'!B1");
     expect(value(later, 'Stop early', 'B6')).toBe(value(book, 'Stop early', 'B6'));
-    expect(thingsTabIn(book, part)).toBe(THINGS);
-    expect(thingsTabIn(mine, part)).toBe('Our things');
-    expect(copyForApp(mine, part, TODAY).sheet.datasets.assets[3][1]).toBe('Teapot');
-    expect(planTabIn(renameTab(book, 'Stop early', 'Freedom'), part)).toBe('Freedom');
-    expect(inBar(mine, part).map((b) => b.tab)).toEqual(['Stop early', 'Our things']);
+    const now = (b: Book) => partNow(b, part, 46_000);
+    expect(thingsTabIn(now(book))).toBe(THINGS);
+    expect(thingsTabIn(now(mine))).toBe('Our things');
+    expect(copyForApp(mine, now(mine), TODAY).sheet.datasets.assets[3][1]).toBe('Teapot');
+    expect(planTabIn(now(renameTab(book, 'Stop early', 'Freedom')))).toBe('Freedom');
+    expect(inBar(mine, now(mine)).map((b) => b.tab)).toEqual(['Stop early', 'Our things']);
   });
 
   it('keeps what goes by the name', () => {

@@ -3,9 +3,9 @@ name: Finance Tool
 on:
   push:
     branches: [main]
-    paths: ["desktop/**", "src/components/LineChart.tsx", "src/config/**", "src/data/**", "src/model/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "src/components/LineChart.tsx", "docs/appconfig.md", "src/config/**", "src/data/**", "src/model/**", ".github/workflows/desktop.yml"]
   pull_request:
-    paths: ["desktop/**", "src/components/LineChart.tsx", "src/config/**", "src/data/**", "src/model/**", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "src/components/LineChart.tsx", "docs/appconfig.md", "src/config/**", "src/data/**", "src/model/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
 permissions:

@@ -42,11 +42,11 @@ export function useSettled(book: Book): Book | null {
 }
 
 /** A table with its graphs to the right of it. */
-export const Beside = ({ graphs, children }: { graphs?: ReactNode; children: ReactNode }) => (
+export const Beside = ({ graphs, name = 'Graphs', children }: { graphs?: ReactNode; name?: string; children: ReactNode }) => (
   <div className="with-graphs">
     {children}
     {graphs && (
-      <aside className="graphs" aria-label="Graphs">
+      <aside className="graphs" aria-label={name}>
         {graphs}
       </aside>
     )}

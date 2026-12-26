@@ -5,6 +5,8 @@ import type { Worths } from './holdings';
 import { bankTables, ownCells } from './ownCells';
 import { Calc, CantTell, type Cells, type Market } from './sheetCalc';
 import { cellName, Fault, type One } from './sheetFormula';
+import { asShown } from './asShown';
+import { formatToRead } from './tabLooks';
 import { cellIn, sizeOf, type Tab } from './tabs';
 import type { Workbook } from './xlsx';
 
@@ -42,6 +44,22 @@ export function calcOf(book: Book, now: number, f?: Figures, w?: Worths, market?
   };
   return new Calc(cells, now, market);
 }
+
+/** A part of a tab. All of it are counted from 0, with the last ones in it. */
+export interface Area {
+  r0?: number;
+  r1?: number;
+  c0?: number;
+  c1?: number;
+}
+
+/** What a tab shows, the way that the app gets it, with nothing outside this part. */
+export const textIn = (tab: Tab, calc: Pick<Calc, 'value'>, { r0 = 0, r1 = Infinity, c0 = 0, c1 = Infinity }: Area = {}): string[][] =>
+  tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
+    if (!cell || c < c0 || c > c1) return '';
+    const v = cell.f === undefined ? cell.v : calc.value(tab.name, r + 1, c + 1);
+    return v === null || v instanceof Fault ? '' : asShown(v, formatToRead(tab, r + 1, c + 1));
+  })));
 
 /** A cell that the tool works out otherwise than Google. */
 export interface TabDifference {

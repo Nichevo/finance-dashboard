@@ -384,7 +384,16 @@ try {
   await making.getByRole('button', { name: 'Rename it' }).click();
   await until('its new name is saved', () => !later() && bookInFile().tabs.some((t) => t.name === 'Rates in 2028'));
 
+  // The app's settings: one that finds nothing gets a column from the list.
+  await tabNames.getByRole('button', { name: 'AppConfig' }).click();
+  await page.locator('.app-settings').getByRole('button', { name: /^Not there/ }).click();
+  await page.getByLabel('Column', { exact: true }).selectOption({ label: 'C  Raise' });
+  await page.getByText('It finds Raise in Plan, column C.').waitFor();
+  await until('a setting of the app is saved', () => !!bookInFile().tabs.find((t) => t.name === 'AppConfig')?.cells.some((r) => r?.[1]?.v === 'not_there' && r[4]?.v === 'Raise'));
+  await picture(page, '14c the settings of the app');
+
   // The graphs beside the tables, which this window is too narrow for.
+  await tabNames.getByRole('button', { name: 'Rates in 2028' }).click();
   const graphs = page.getByRole('complementary', { name: 'Graphs' });
   if (await graphs.count()) throw new Error('The graphs take up room in a narrow window.');
   const devtools = await page.context().newCDPSession(page);
@@ -549,6 +558,8 @@ try {
   const inBook = rowsInFile().filter((r) => r.kind === 'card' && r.category).length;
   if (cards !== inBook) throw new Error(`The copy for the app has ${cards} card rows with a category, and the master file has ${inBook}.`);
   console.log(`ok  the app gets a locked copy, with ${inApp.months.length} months and all ${cards} card rows`);
+  if (!inApp.data.columns.not_there?.includes('Raise')) throw new Error('The app doesn’t have the column that its settings name now.');
+  console.log('ok  and it goes by the settings as they are in the tool');
 
   const second = spawn(exe, { env });
   await until('a second start goes away again', () => second.exitCode !== null);

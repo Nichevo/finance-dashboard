@@ -3,7 +3,7 @@
  * settings tab. Everything that the tool works out itself is put in new. That is all there is, once it has a copy of each
  * workbook that the app reads. What is in one that it only knows from before stays as it was then.
  */
-import { CONFIG_TAB, parseConfig, type AppConfig } from '../../../src/config/appConfig';
+import { CONFIG_TAB, type AppConfig } from '../../../src/config/appConfig';
 import { parseRange, quoteTab } from '../../../src/data/a1';
 import { buildLedger, type Ledger } from '../../../src/data/ledger';
 import { fingerprint, loadSheet, type SheetData } from '../../../src/data/load';
@@ -12,6 +12,8 @@ import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
 import { planHeaders, type Plan } from '../../../src/model/future';
 import { keepPlan, KEPT_PLAN, onTrack, writeKept, type KeptPlan, type OnTrack } from '../../../src/model/onTrack';
 import { planOf } from '../../../src/model/planOf';
+import { withOwnColumns } from './appColumns';
+import { columnIn, configOf, NOT_LOADED, nothingIn } from './appSettings';
 import { asShown } from './asShown';
 import { rowMonth, type Book, type Role, type Txn } from './book';
 import { MONTH_NAMES } from './dates';
@@ -19,18 +21,19 @@ import { figuresOf } from './figures';
 import { worthsOf } from './holdings';
 import { planCells, planPlaces } from './ownCells';
 import { googleNames } from './shape';
-import { Fault } from './sheetFormula';
 import { KINDS } from './statements';
 import { pricesFor } from './googlePrices';
 import type { Prices } from './prices';
 import type { Calc } from './sheetCalc';
-import { calcOf, sheetTime } from './tabCalc';
-import { formatToRead } from './tabLooks';
+import { calcOf, sheetTime, textIn } from './tabCalc';
 import type { Tab } from './tabs';
 import { inside, workbookIn } from './workbooks';
 import type { Workbook } from './xlsx';
 
-/** What the app reads, as it was in the last copies of the workbooks. */
+/**
+ * What the app reads, as it was in the last copies of the workbooks. With the settings that the tool has now it comes from
+ * `partNow`, and that is what everything goes by that puts the tool's own figures in it.
+ */
 export interface AppPart {
   from: Record<string, CopyOf>;
   sheet: SheetCopy;
@@ -71,7 +74,7 @@ const others = (config: AppConfig) => [...new Set(config.datasets.map((d) => d.w
 
 /** The workbooks that the app reads, and which of them the tool has seen a copy of. */
 export function workbooksOf({ from, sheet }: AppPart): AppWorkbook[] {
-  const config = parseConfig(sheet.configGrid);
+  const config = configOf(sheet.configGrid);
   const tabsOf = (key: string) => [...new Set(config.datasets.filter((d) => d.workbook === key).map((d) => d.tab))];
   return ['', ...others(config)].map((key) => ({ key, tabs: tabsOf(key), from: from[key] }));
 }
@@ -94,27 +97,27 @@ function withMissing(config: AppConfig, sheet: SheetCopy, from: AppPart['from'])
   const sets = new Set(config.datasets.map((d) => d.key));
   const missing = [
     ...sheet.missing.filter((m) => !sets.has(m.key)),
-    ...config.datasets.filter((d) => !sheet.datasets[d.key]).map((d) => ({ key: d.key, reason: from[d.workbook] ? `nothing in ${d.tab}!${d.range} (check the tab name and range)` : 'the Finance Tool hasn’t read a copy of this workbook yet' })),
+    ...config.datasets.filter((d) => !sheet.datasets[d.key]).map((d) => ({ key: d.key, reason: from[d.workbook] ? nothingIn(d) : NOT_LOADED })),
   ];
   return sealed({ ...sheet, missing });
 }
 
 /**
  * Takes what the app needs out of a copy of one of its workbooks. Null when this isn't one of them. The finance sheet
- * comes first, because it says what the app reads in the others.
+ * comes first, because it says what the app reads in the others. `key` is the workbook that it is, when that is known
+ * from settings that Google doesn't have yet.
  */
-export async function readForApp(part: AppPart | null, wb: Workbook, of: CopyOf): Promise<AppPart | null> {
+export async function readForApp(part: AppPart | null, wb: Workbook, of: CopyOf, key = workbookOf(part, wb)): Promise<AppPart | null> {
   const source = sourceOf(wb);
   if (wb.names.includes(CONFIG_TAB)) {
     const { config, configGrid, headers, columns, found, missing, datasets } = await loadSheet(source, () => new Date(of.at));
     // What came from the other workbooks is still there, as long as the app still reads it.
     const kept = config.datasets.flatMap((d) => (d.workbook && part?.from[d.workbook] && part.sheet.datasets[d.key] ? [[d.key, part.sheet.datasets[d.key]] as const] : []));
-    const from = { ...Object.fromEntries(Object.entries(part?.from ?? {}).filter(([key]) => others(config).includes(key))), '': of };
+    const from = { ...part?.from, '': of };
     return { from, sheet: withMissing(config, { configGrid: configGrid!, headers: headers!, columns, found, missing, datasets: { ...datasets, ...Object.fromEntries(kept) }, signature: '' }, from) };
   }
-  const key = workbookOf(part, wb);
   if (!part || !key) return null;
-  const config = parseConfig(part.sheet.configGrid);
+  const config = configOf(part.sheet.configGrid);
   const sets = config.datasets.filter((d) => d.workbook === key);
   const grids = await source.batchGet(sets.map((d) => `${quoteTab(d.tab)}!${d.range}`), 'ROWS');
   const datasets = { ...part.sheet.datasets };
@@ -244,24 +247,6 @@ function bank(book: Book, sheet: SheetCopy): SheetCopy['columns'] {
   return out;
 }
 
-const readSettings = new WeakMap<Tab, AppConfig>();
-/** The settings of the app as they are here: rows and columns that come and go, and a new name for a tab, are in them straight away. */
-export function settingsIn(book: Pick<Book, 'tabs'>): AppConfig {
-  const tab = book.tabs.find((t) => t.name === CONFIG_TAB);
-  const had = tab && readSettings.get(tab);
-  if (had) return had;
-  const config = parseConfig((tab?.cells ?? []).map((line) => Array.from(line, (c) => String(c?.v ?? ''))));
-  if (tab) readSettings.set(tab, config);
-  return config;
-}
-
-type Place = Pick<AppConfig['datasets'][number], 'key' | 'tab' | 'range' | 'workbook'>;
-/** Where something is now that the app reads. `tabs` are those of its workbook. */
-function placeNow(book: Pick<Book, 'tabs'>, d: Place, tabs: Tab[]): Pick<Place, 'tab' | 'range'> {
-  const mine = settingsIn(book).datasets.find((m) => m.key === d.key && m.workbook === d.workbook);
-  return mine && tabs.some((t) => t.name === mine.tab) ? mine : d;
-}
-
 /** What the app reads in the other tabs, and in the other workbooks, worked out again with the figures that there are now. */
 function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = null }: { only?: string[]; prices?: Prices | null } = {}): SheetCopy['datasets'] {
   const calcs = new Map<string, { tabs: Tab[]; calc: Calc } | undefined>([['', { tabs: book.tabs, calc: calcOf(book, now) }]]);
@@ -272,42 +257,50 @@ function otherTabs(book: Book, config: AppConfig, now: number, { only, prices = 
   };
   return Object.fromEntries(config.datasets.flatMap((d) => {
     const its = !only || only.includes(d.key) ? of(d.workbook) : undefined;
-    const now = its && placeNow(book, d, its.tabs);
-    const tab = its?.tabs.find((t) => t.name === now?.tab);
-    if (!its || !now || !tab) return [];
-    const range = `${quoteTab(now.tab)}!${now.range}`;
-    const { c0 = 0, c1 = Infinity, r0 = 0, r1 = Infinity } = parseRange(range);
-    const rows = tab.cells.map((line, r) => (r < r0 || r > r1 ? [] : Array.from(line, (cell, c) => {
-      if (!cell || c < c0 || c > c1) return '';
-      const v = cell.f === undefined ? cell.v : its.calc.value(tab.name, r + 1, c + 1);
-      return v === null || v instanceof Fault ? '' : asShown(v, formatToRead(tab, r + 1, c + 1));
-    })));
-    const cells = sliceGrid(rows, range, 'ROWS');
+    const tab = its?.tabs.find((t) => t.name === d.tab);
+    if (!its || !tab) return [];
+    const range = `${quoteTab(d.tab)}!${d.range}`;
+    const cells = sliceGrid(textIn(tab, its.calc, parseRange(range)), range, 'ROWS');
     return cells.length ? [[d.key, cells]] : [];
   }));
+}
+
+/** The app's columns, with the tool's own figures in them. */
+function columnsOf(book: Book, config: AppConfig, sheet: SheetCopy, now: number): SheetCopy['columns'] {
+  // Columns that Google doesn't have yet get a place there, so that they are like any other.
+  const all = withOwnColumns(book, sheet.headers[book.google?.plan?.tab ?? ''] ?? []);
+  const fresh = Object.keys(sheet.found).filter((field) => !sheet.columns[field]);
+  const calc = fresh.length ? calcOf(all, now) : undefined;
+  const read = Object.fromEntries(fresh.map((field) => {
+    const { tab, c0 = 0 } = parseRange(sheet.found[field]);
+    return [field, columnIn(all, tab, c0 + 1, calc!)];
+  }));
+  const columns = { ...sheet.columns, ...read };
+  const full = { ...sheet, columns };
+  return { ...columns, ...bank(all, full), ...planning(all, config, full) };
 }
 
 /** Google leaves out the empty cells at the end of a column. */
 const trimmed = (columns: SheetCopy['columns']) => Object.fromEntries(Object.entries(columns).map(([field, cells]) => [field, cells.slice(0, cells.findLastIndex((c) => c !== '') + 1)]));
 
 /** What the settings of the app call the columns of the plan by age. */
-export const planHeadersIn = (part: AppPart | null) => (part ? planHeaders(parseConfig(part.sheet.configGrid)) : {});
+export const planHeadersIn = (part: AppPart | null) => (part ? planHeaders(configOf(part.sheet.configGrid)) : {});
 
-/** The tab that the app's settings name for something. Undefined when they name none in this workbook. */
-function tabFor(book: Pick<Book, 'tabs'>, part: AppPart | null, key: string): string | undefined {
-  const d = part && parseConfig(part.sheet.configGrid).datasets.find((x) => x.key === key && x.workbook === '');
-  return d ? placeNow(book, d, book.tabs).tab : undefined;
-}
+/** The tab that the app's settings name for something. Undefined when they name none in the finance sheet. */
+const tabFor = (part: AppPart | null, key: string) => (part ? configOf(part.sheet.configGrid).datasets.findLast((d) => d.key === key && d.workbook === '')?.tab : undefined);
 /** The tab with the plan by age that the app goes by. */
-export const planTabIn = (book: Pick<Book, 'tabs'>, part: AppPart | null) => tabFor(book, part, 'plan');
+export const planTabIn = (part: AppPart | null) => tabFor(part, 'plan');
 /** The tab with what you bought for your home. */
-export const thingsTabIn = (book: Pick<Book, 'tabs'>, part: AppPart | null) => tabFor(book, part, 'assets');
+export const thingsTabIn = (part: AppPart | null) => tabFor(part, 'assets');
 
 /** What the app reads for the plan by age, with the tool's own figures. Null when the sheet has no such plan. */
 export function planFor(book: Book, { sheet }: AppPart, now: Date): { ledger: Ledger; plan: Plan } | null {
-  const config = parseConfig(sheet.configGrid);
-  const columns = { ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) };
-  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), { only: ['plan'] }) };
+  const config = configOf(sheet.configGrid);
+  const time = sheetTime(now);
+  const columns = columnsOf(book, config, sheet, time);
+  // Besides the plan, only what wasn't read in Google.
+  const only = ['plan', ...Object.keys(sheet.datasets).filter((key) => !sheet.datasets[key].length)];
+  const datasets = { ...sheet.datasets, ...otherTabs(book, config, time, { only }) };
   const ledger = buildLedger({ ...sheet, columns, datasets, config, loadedAt: now.toISOString() });
   const plan = planOf(ledger, now);
   return plan && { ledger, plan };
@@ -327,9 +320,15 @@ export function planToKeep(book: Book, part: AppPart, now: Date, on: string): Ke
 
 /** What the app gets. */
 export function copyForApp(book: Book, { from, sheet }: AppPart, made: string, prices: Prices | null = null): ToolCopy {
-  const config = parseConfig(sheet.configGrid);
-  const columns = trimmed({ ...sheet.columns, ...bank(book, sheet), ...planning(book, config, sheet) });
+  const config = configOf(sheet.configGrid);
+  const time = sheetTime(new Date(made));
+  const columns = trimmed(columnsOf(book, config, sheet, time));
+  const read = { ...sheet.datasets, ...otherTabs(book, config, time, { prices }) };
+  const its = withMissing(config, { ...sheet, columns, datasets: Object.fromEntries(Object.entries(read).filter(([, cells]) => cells.length)) }, from);
   const kept = book.resets.at(-1);
-  const datasets = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(new Date(made)), { prices }), ...(kept ? { [KEPT_PLAN]: writeKept(kept) } : {}) };
-  return { app: 'Finance Tool', version: 1, made, from, sheet: sealed({ ...sheet, columns, datasets }) };
+  const used = ['', ...others(config)];
+  return {
+    app: 'Finance Tool', version: 1, made, from: Object.fromEntries(Object.entries(from).filter(([key]) => used.includes(key))),
+    sheet: kept ? sealed({ ...its, datasets: { ...its.datasets, [KEPT_PLAN]: writeKept(kept) } }) : its,
+  };
 }

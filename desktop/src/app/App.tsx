@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
@@ -183,7 +184,7 @@ export function App({ session }: { session: Session }) {
         {own && <OwnTab key={own.tab} state={state} session={session} own={own} onOpen={(tab) => go(tab ? screenOf(tab) : 'tabs')} />}
         {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
         {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
-        {screen === 'settings' && <Settings state={state} session={session} />}
+        {screen === 'settings' && <Settings state={state} session={session} toAppSettings={() => go(screenOf(CONFIG_TAB))} />}
       </main>
       {state.toast && <ToastView key={state.toast.id} toast={state.toast} session={session} />}
     </div>

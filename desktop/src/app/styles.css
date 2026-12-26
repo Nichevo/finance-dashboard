@@ -416,11 +416,110 @@ small,
   padding: 3px 6px;
   color: var(--text);
 }
-/* In a narrow window the table needs all of it. */
+/* What the app makes of its settings, and what the row that is selected means. */
+.app-settings {
+  min-height: 0;
+}
+.app-settings .link {
+  color: var(--accent);
+}
+.app-settings ul {
+  display: grid;
+  gap: 9px;
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+.app-settings .name {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+}
+.app-settings .name:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
+}
+.app-settings .name small {
+  font-weight: 400;
+}
+.app-settings li > p {
+  margin-top: 1px;
+}
+.app-settings .troubles li,
+.app-settings .trouble {
+  padding-left: 9px;
+  border-left: 3px solid var(--bad);
+}
+.app-settings .troubles .note,
+.app-settings .trouble.note {
+  border-color: #c3c9d3;
+}
+.app-settings .trouble {
+  margin-top: 9px;
+}
+.app-settings .troubles + p {
+  margin-top: 14px;
+}
+.app-settings .fresh li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.app-settings .fresh .small {
+  padding: 2px 9px;
+}
+.app-settings .chosen {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.app-settings .chosen select {
+  min-width: 0;
+  padding: 4px 6px;
+}
+.app-settings dl {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.app-settings dl > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
+}
+.app-settings dt {
+  color: var(--text);
+}
+.app-settings dd {
+  margin: 0;
+}
+/* In a narrow window the table needs all of it. The settings go above what they say then. */
 @media (max-width: 1160px) {
-  .graphs,
+  .graphs:not(:has(> .app-settings)),
   .ticks .wide {
     display: none;
+  }
+  .with-graphs:has(> .graphs > .app-settings) {
+    flex-direction: column;
+  }
+  .graphs:has(> .app-settings) {
+    flex-direction: row;
+    align-items: flex-start;
+    width: auto;
+    height: 42%;
+  }
+  .graphs > .app-settings {
+    flex: 1;
+    min-width: 0;
   }
 }
 

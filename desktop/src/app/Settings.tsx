@@ -6,7 +6,7 @@ import type { Session, State } from './session';
 import { version } from '../../package.json';
 
 /** Where everything is kept, and which folders are searched for statements. */
-export function Settings({ state, session }: { state: State; session: Session }) {
+export function Settings({ state, session, toAppSettings }: { state: State; session: Session; toAppSettings: () => void }) {
   const { copy, spare } = state;
   const settings = state.settings!;
   const add = async () => {
@@ -83,7 +83,7 @@ export function Settings({ state, session }: { state: State; session: Session })
           )}
         </div>
       </section>
-      <AppCopyCard state={state} session={session} />
+      <AppCopyCard state={state} session={session} toSettings={toAppSettings} />
       <section className="card">
         <h2>Statement folders</h2>
         <p className="muted">The tool looks here for new files when it opens and when you come back to it. It never changes them.</p>

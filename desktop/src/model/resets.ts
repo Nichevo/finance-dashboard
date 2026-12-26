@@ -141,7 +141,7 @@ export function changesIn(was: PlanInput[], now: PlanInput[]): InputChange[] {
 
 /** The plan as it is now, the way that a reset keeps it. Null when there is none. */
 export function planNow(book: Book, part: AppPart, now: Date, on: string): PlanReset | null {
-  const tab = book.tabs.find((t) => t.name === planTabIn(book, part));
+  const tab = book.tabs.find((t) => t.name === planTabIn(part));
   const place = tab && planIn(tab, planHeadersIn(part));
   const kept = place && planToKeep(book, part, now, on);
   if (!tab || !place || !kept) return null;
@@ -174,7 +174,7 @@ export const forgetReset = (book: Book, on: string): Book => ({ ...book, resets:
  * isn't the one that counts.
  */
 export function awayIn(book: Book, part: AppPart | null): Set<string> {
-  const main = planTabIn(book, part);
+  const main = planTabIn(part);
   const headers = planHeadersIn(part);
   const isThere = book.tabs.some((t) => t.name === main);
   const isOut = (t: Tab) => t.name !== main && (!!t.isHidden || (isThere && !!planIn(t, headers)));
@@ -191,7 +191,7 @@ export interface BarTab {
 
 /** The tabs with a button of their own: the plan by age that counts, what you bought, and those that you put there. */
 export function inBar(book: Book, part: AppPart | null): BarTab[] {
-  const usual = [planTabIn(book, part), thingsTabIn(book, part)];
+  const usual = [planTabIn(part), thingsTabIn(part)];
   const away = awayIn(book, part);
   const own = book.tabs.map((t) => t.name).filter((name) => !away.has(name) && (book.bar[name] ?? usual.includes(name)));
   // A sheet can have more than one version of the plan, with names such as FIRE and FIRE2. Only one of them counts.

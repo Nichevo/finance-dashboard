@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { cleanKey, newKey } from '../../../src/data/locked';
 import { LOCKED_NAME } from '../../../src/data/toolCopy';
 import type { AppWorkbook } from '../model/forApp';
+import { troublesIn, viewOf } from '../model/settingsCheck';
 import { workbookIn } from '../model/workbooks';
 import { list, plural, when } from './format';
 import { Mark } from './parts';
@@ -43,13 +45,15 @@ function OtherKey({ was, onUse, onClose }: { was: string; onUse: (key: string) =
 }
 
 /** The locked copy that the finance app on your phone reads: its folder, its key, and what it was made from. */
-export function AppCopyCard({ state, session }: { state: State; session: Session }) {
-  const { workbooks, busy, at, why } = state.app;
+export function AppCopyCard({ state, session, toSettings }: { state: State; session: Session; toSettings: () => void }) {
+  const { workbooks, part, busy, at, why } = state.app;
+  const { book } = state;
+  const wrong = useMemo(() => (part ? troublesIn(book, viewOf(part)).filter((t) => !t.isNote).length : 0), [book, part]);
   const app = state.settings!.app;
   const [found, setFound] = useState<string | null>(null);
   const [key, setKey] = useState<'hidden' | 'shown' | 'changing'>('hidden');
   const isSet = !!app;
-  const others = workbooks.filter((w) => w.key && !workbookIn(state.book, w.key));
+  const others = workbooks.filter((w) => w.key && !workbookIn(book, w.key));
   useEffect(() => {
     if (!isSet) void session.computer.appFolder().then(setFound, () => {});
   }, [isSet, session]);
@@ -115,8 +119,16 @@ export function AppCopyCard({ state, session }: { state: State; session: Session
             ))}
           </ul>
           <p className="muted">
-            Everything in the copy comes from this tool{others.length > 0 && `, but for what is in ${list(others.map(workbookWords))}. That is as it was in its last copy, until you load a new one on the Google screen`}.
+            Everything in the copy comes from this tool{others.length > 0 && `, but for what is in ${list(others.map(workbookWords))}. That is as it was in its last copy, until you load a new one on the Google screen`}. What the app shows, and where it finds that, is in the tab {CONFIG_TAB}, and a change to it counts from the next copy on.
           </p>
+          <div className="actions">
+            {wrong > 0 && <Mark ok={false}>{plural(wrong, 'setting')} {wrong === 1 ? 'doesn’t' : 'don’t'} work.</Mark>}
+            {book.tabs.some((t) => t.name === CONFIG_TAB) && (
+              <button className="link small" onClick={toSettings}>
+                {wrong ? 'See what is wrong' : 'Open the app’s settings'}
+              </button>
+            )}
+          </div>
         </>
       )}
       <div className="actions">
