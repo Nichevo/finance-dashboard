@@ -371,6 +371,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
         }
       </Bar>
       <Beside
+        onHide={graphs.hide}
         graphs={
           graphs.isOn && (
             <>

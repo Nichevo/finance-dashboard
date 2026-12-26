@@ -12,7 +12,7 @@ import { calcOf, sheetTime } from './tabCalc';
 import { enterCells, placeOf, readTyped } from './tabEdit';
 import { insertRows } from './tabRows';
 import { cellIn } from './tabs';
-import { cellNames, isAtTop, ownNames, setVariable, usersOf, variablesIn, withNames, withoutNames, withOwnWays, wrongWith } from './variables';
+import { cellNames, groupsAbove, isAtTop, ownNames, renameHeading, setVariable, usersOf, variablesIn, withNames, withoutNames, withOwnWays, wrongWith } from './variables';
 import { openWorkbook } from './xlsx';
 
 const NOW = new Date(TODAY);
@@ -50,10 +50,19 @@ describe('the variables of a plan', () => {
     expect(makesADifference(mine, tab, HEADERS, plan, all[3], NOW)).toBe(true);
   });
 
-  it('leave out what nothing looks at', () => {
+  it('say so when one is how much more something gets', () => {
+    const b = type(mine, { C9: '1%', D9: '2%', E9: '3%', F9: '4%', C12: '=G11+G11*C$9', D12: '=(1+$D$9)*100', E12: '=B12*$E$9', F12: '=C12+D12*F$9' });
+    expect(read(b).all.filter((v) => v.row === 9).map((v) => v.name)).toEqual(['At the start growth', 'Put in growth', 'Spent', 'Growth']);
+    expect(withNames('G11+G11*C$9+$E$9', cellNames(read(b).all))).toBe('G11+G11*[At the start growth]+$E$9');
+  });
+
+  it('have the numbers that nothing looks at after the others', () => {
     const noted = type(mine, { C7: 'Slower', D7: '7', D8: '=D7*2' });
     // D8 looks at D7, and the table doesn't look at D8.
     expect(read(noted).all.map((v) => [v.cell, v.isInPlan]).slice(6)).toEqual([['D7', false]]);
+    // Words and what is worked out from them aren't there, and the others keep the names that they had.
+    const loose = type(mine, { D9: '2%', E8: '400', E9: '3%', E12: '=B12*$E$9', F8: 'Later' });
+    expect(read(loose).all.slice(6).map((v) => [v.cell, v.label, !!v.isUnused, v.isInPlan])).toEqual([['E9', 'Spent', false, true], ['D9', 'Put in', true, false], ['E8', 'Spent (E8)', true, false]]);
     expect(read(type(noted, { B5: '=40000+D8' })).all.map((v) => [v.cell, v.isInPlan]).slice(6)).toEqual([['D7', true]]);
   });
 
@@ -69,12 +78,14 @@ describe('the variables of a plan', () => {
   it('tell what is only about one column', () => {
     const b = type(mine, { E8: '2%', E9: '400', F9: '3%', E11: '=IF(A11<$B$8,0,$B$5*(1+$E$8)^(B11-$B$11)+E$9*$F$9)' });
     const [percent, amount, below] = ['E8', 'E9', 'F9'].map((c) => variable(b, c));
-    expect(percent).toMatchObject({ name: 'Spent', isDetail: true, step: 0.005 });
+    expect(percent).toMatchObject({ label: 'Spent', name: 'Spent growth', isDetail: true, step: 0.005 });
     // An amount for one column is still something to choose. Neither has the column's name in formulas, where that is the column.
     expect(amount).toMatchObject({ name: 'Spent (E9)', step: 20 });
     expect([amount.isDetail, amount.isCalled, percent.isCalled]).toEqual([undefined, undefined, undefined]);
     // Right above a heading, a number belongs to that, whatever stands at the start of the line.
-    expect(below).toMatchObject({ name: 'Growth', isDetail: true });
+    expect(below).toMatchObject({ name: 'Growth', isDetail: true, isNear: true });
+    // Right above the headings it stands at the top as well.
+    expect([below, percent].map((v) => isAtTop(v, new Set(['E8', 'F9'])))).toEqual([true, false]);
   });
 
   it('take steps that fit the number', () => {
@@ -91,6 +102,14 @@ describe('the variables of a plan', () => {
     expect(top(b)).toEqual(['B3', 'B4', 'B5', 'B6', 'B7', 'B8', 'D8']);
     // You can say so yourself as well.
     expect(top(setVariable(setVariable(b, PLAN, variable(b, 'D7').label, { top: true }), PLAN, 'Age now', { top: false }))).toEqual(['B4', 'B5', 'B6', 'B7', 'B8', 'D7', 'D8']);
+  });
+
+  it('leave the words over columns to the table', () => {
+    const b = type(mine, { B9: 'Money', E9: 'Going out', G9: '2%', F9: 'Rate' });
+    const { tab, place, all } = read(b);
+    // "Rate" is what G9 is called, and nothing else.
+    expect(groupsAbove(tab, place.head, all)).toEqual([{ col: 2, last: 4, text: 'Money' }, { col: 5, last: 7, text: 'Going out' }]);
+    expect(groupsAbove(read(mine).tab, place.head, all)).toEqual([]);
   });
 
   it('know which columns go by them', () => {
@@ -136,6 +155,25 @@ describe('a name of your own', () => {
     const { tab, place } = read(named);
     const nameOf = ownNames(tab, place, named.variables[PLAN]);
     expect([nameOf('B8', 'Stop at age'), nameOf('B8', 'Something else'), nameOf('B4', 'Return a year'), nameOf('Z1', 'Gone')]).toEqual(['Last day (work)', 'Something else', 'Return a year', 'Gone']);
+  });
+});
+
+describe('another name for a column', () => {
+  const rename = (b: Book, col: number, name: string) => {
+    const { tab, place } = read(b);
+    return renameHeading(b, tab, place, HEADERS, col, name);
+  };
+
+  it('goes into the row with the headings', () => {
+    const to = rename(mine, 4, '  Saved  up ') as Book;
+    expect(cellIn(read(to).tab, 10, 4)?.v).toBe('Saved up');
+    expect(rename(mine, 4, 'Put in')).toBe(mine);
+    expect(cellIn(read(rename(mine, 4, '') as Book).tab, 10, 4)?.v).toBeUndefined();
+  });
+
+  it('isn’t for one that the app or the tool goes by', () => {
+    expect(rename(mine, 5, 'Costs')).toContain('The app finds this column by its name, Spent');
+    expect(rename(type(mine, { D10: '="Put"&" in"' }), 4, 'Saved')).toContain('A formula in D10');
   });
 });
 

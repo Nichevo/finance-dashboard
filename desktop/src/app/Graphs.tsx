@@ -19,9 +19,9 @@ import type { Tick } from './TableTools';
 import { readOver, useSaved } from './tableView';
 
 /** Whether they are shown, which goes for all of the screens. */
-export function useGraphs(): { isOn: boolean; tick: Tick } {
+export function useGraphs(): { isOn: boolean; hide: () => void; tick: Tick } {
   const [{ isOn }, set] = useSaved('graphs', readOver({ isOn: true }));
-  return { isOn, tick: { name: 'Graphs', hint: 'Beside the table, when the window is wide enough', isWide: true, isOn, onTurn: (on) => set({ isOn: on }) } };
+  return { isOn, hide: () => set({ isOn: false }), tick: { name: 'Graphs', hint: 'Beside the table, when the window is wide enough', isWide: true, isOn, onTurn: (on) => set({ isOn: on }) } };
 }
 
 /** How long nobody has typed before the slower graphs follow, in milliseconds. */
@@ -41,12 +41,17 @@ export function useSettled(book: Book): Book | null {
   return settled;
 }
 
-/** A table with its graphs to the right of it. */
-export const Beside = ({ graphs, name = 'Graphs', children }: { graphs?: ReactNode; name?: string; children: ReactNode }) => (
+/** A table with its graphs to the right of it. With `onHide` they can be put away there too. */
+export const Beside = ({ graphs, name = 'Graphs', onHide, children }: { graphs?: ReactNode; name?: string; onHide?: () => void; children: ReactNode }) => (
   <div className="with-graphs">
     {children}
     {graphs && (
       <aside className="graphs" aria-label={name}>
+        {onHide && (
+          <button className="link small hide" title="More room for the table. The tick for Graphs, at the top, brings them back." onClick={onHide}>
+            Hide graphs <span aria-hidden="true">›</span>
+          </button>
+        )}
         {graphs}
       </aside>
     )}

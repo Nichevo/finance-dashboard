@@ -72,7 +72,8 @@ export function Variables({ all, counting, tab, plan, trying, tell, canSpend, on
   const groups: [string, Variable[]][] = [
     ['The plan looks at these too. A grey one makes no difference to it now.', rest.filter((v) => v.isInPlan && !v.isDetail)],
     ['About one column of the plan', rest.filter((v) => v.isInPlan && v.isDetail)],
-    ['For other figures in the table', rest.filter((v) => !v.isInPlan)],
+    ['For other figures in the table', rest.filter((v) => !v.isInPlan && !v.isUnused)],
+    ['No formula goes by these', rest.filter((v) => v.isUnused)],
   ];
   const draw = (v: Variable) => {
     const [cell, was] = [cellIn(tab, v.row, v.col), cellIn(plan, v.row, v.col)];
