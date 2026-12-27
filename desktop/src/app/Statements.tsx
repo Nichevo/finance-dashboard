@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { bookWith, notInStatements, withGuesses } from '../model/akahu';
 import { checkAccount, checkWise, rowMonth, spent, type Book, type Gap, type Txn } from '../model/book';
 import { addMonths, dayLabel, monthLabel } from '../model/dates';
 import { readyForGoogle, waiting } from '../model/googleSync';
@@ -12,6 +13,7 @@ import { CategoryInput } from './CategoryInput';
 import { dayRange, money, plural } from './format';
 import { MonthPanel } from './MonthPanel';
 import { Amount, Dialog, Mark, Payee, placeOf, RowsDialog, RowTable } from './parts';
+import { NotFinal } from './NotFinal';
 import type { Session, State } from './session';
 import { SplitDialog } from './SplitDialog';
 
@@ -183,7 +185,7 @@ function PasteDialog({ onAdd, onClose }: { onAdd: (text: string) => void; onClos
   );
 }
 
-type Tab = 'todo' | 'filled' | 'all';
+type Tab = 'todo' | 'filled' | 'all' | 'akahu';
 const MOST_ROWS = 400;
 
 export function Statements({ state, session, month, setMonth, toGoogle }: { state: State; session: Session; month: string; setMonth: (m: string) => void; toGoogle: () => void }) {
@@ -198,7 +200,13 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
   const [find, setFind] = useState('');
   const [pasting, setPasting] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  const tab = chosen ?? (todo.length ? 'todo' : filled.length ? 'filled' : 'all');
+  const { is: akahu } = state.akahu;
+  const isShown = !!akahu?.key && akahu.choices.rows && Object.keys(akahu.choices.accounts).length > 0;
+  const notFinal = useMemo(() => (akahu && isShown ? withGuesses(notInStatements(book, akahu), akahu, matcher) : []), [akahu, isShown, book, matcher]);
+  const tab = chosen && (chosen !== 'akahu' || isShown) ? chosen : todo.length ? 'todo' : filled.length ? 'filled' : 'all';
+  /** With the rows that aren't final, a month can be added up before its statements are there. */
+  const soFar = useMemo(() => (tab === 'akahu' ? bookWith(book, notFinal) : book), [tab, book, notFinal]);
+  const lastMonth = notFinal[0] ? rowMonth(notFinal[0]) : month;
 
   const all = useMemo(() => {
     const words = catKey(find).split(' ').filter(Boolean);
@@ -218,6 +226,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
     ['todo', 'Needs a category', todo.length],
     ['filled', 'Filled in for you', filled.length],
     ['all', 'All rows', all.length],
+    ...(isShown ? [['akahu', 'Not final', notFinal.length] as [Tab, string, number]] : []),
   ];
 
   return (
@@ -312,6 +321,8 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
               <p className="done">Nothing to look over. New rows that were filled in for you show up here until they’re in Google.</p>
             ))}
 
+          {tab === 'akahu' && <NotFinal rows={notFinal} state={state} session={session} />}
+
           {tab === 'all' &&
             (all.length ? (
               <>
@@ -323,7 +334,11 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
             ))}
         </section>
 
-        <MonthPanel book={book} month={month} waiting={waitingHere} onOpen={setOpen} />
+        {tab === 'akahu' ? (
+          <MonthPanel book={soFar} month={lastMonth} waiting={soFar.rows.filter((r) => r.category === undefined && rowMonth(r) === lastMonth).length} note="With the rows that aren’t final" />
+        ) : (
+          <MonthPanel book={book} month={month} waiting={waitingHere} onOpen={setOpen} />
+        )}
       </div>
 
       {pasting && <PasteDialog onAdd={(t) => session.addText(t)} onClose={() => setPasting(false)} />}

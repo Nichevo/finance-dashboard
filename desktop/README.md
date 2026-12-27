@@ -25,8 +25,9 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | What couldn't be saved when the tool closed | `%LOCALAPPDATA%\app.financetool.desktop\unsaved`, on that PC, until you choose what to do with it. |
 | Which folders to use, and the key of the copy for the app | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 | Prices | `%LOCALAPPDATA%\MarketMonitor prices`, on each PC. See below. |
+| Bank rows from Akahu, if you use it | The tokens, locked with your Windows sign-in, and your choices in `%APPDATA%\app.financetool.desktop\akahu.json`. The rows in `%LOCALAPPDATA%\app.financetool.desktop\akahu rows.json`. Only on the PC where you set it up. |
 
-The tool goes online for one thing: new versions of itself, from GitHub (see below). A folder on a NAS is one that Windows opens for it, like any other.
+The tool goes online for one thing: new versions of itself, from GitHub (see below). Only if you set it up, a separate small program gets bank rows from Akahu (see below). A folder on a NAS is one that Windows opens for it, like any other.
 
 To go back to a backup, choose **Settings → Go back to an earlier version**. It has every one of them, also the spare ones, and says
 what is in it before anything changes. The version that you had is kept, and Undo brings it back. When the master file can't be
@@ -157,11 +158,35 @@ What goes out of the main bank account and into it, day by day, and how low that
 
 - The tool finds bills by itself: the same payee, at least three times after about the same time (twice when it is once a year). The day and
   the amount go by the last ones. Click one to change it, or to say that it isn't a bill. **+ Add a bill** makes one of your own, also for something once.
-- The balance goes on from the bank's own figure in the last statement, or from what you type in with **Type in today's**, until there is a newer statement.
+- The balance goes on from the bank's own figure in the last statement, or from what you type in with **Type in today's**, until there is a newer statement. If you use Akahu for it, from that balance when it is the newest.
 - **Everything else**, such as paying off the card, counts as an even amount: the middle one of the last six months. One large payment doesn't move that.
 - What is on the card is in the list when it costs about the same each time, but only paying off the card takes money from the account.
 - Something that should have been in the last statement and wasn't is expected the day after it, for ten days at most.
 - Nothing of this changes the plan, and none of it goes to Google or the app. Calculations: `src/model/bills.ts`.
+
+## Bank rows from Akahu
+
+Shows what happened since your last statement, without a download. It is off until you set it up under **Settings**, and your statement
+files stay the record: these rows never go into the master file, a total, the spreadsheet copy, the app or Google.
+
+To set it up, on each PC where you want it:
+
+1. Sign up at [my.akahu.nz](https://my.akahu.nz), which is free for your own accounts. It asks who you are, and for a second step when you sign in.
+2. Connect your banks there. For a bank in New Zealand's open banking, such as ASB, you say yes in the bank's own app. For one that isn't,
+   such as Wise, Akahu signs in as you, so it has what you sign in with.
+3. Under Developers, make a personal app, and paste its App ID Token and User Access Token into the tool.
+4. Choose for each account what it is used as. Nothing comes in before that.
+
+- You choose which accounts count, whether rows come only when you click or also once a day while the tool is open, whether **Statements** shows them, and
+  whether **Bills** starts from the balance.
+- **Statements → Not final** has them, with the category that each one probably has, and the month beside them as it is with these rows.
+- A row goes away once a statement has one of the same amount in the same account, five days earlier or later at most. One that is older than what the
+  statements reach isn't shown: the statement is right.
+- A bank can still change a row for a while, and what is only held on a card isn't there yet.
+- Akahu itself asks the banks about once a day. Getting the rows again gets what it has by then.
+- **Stop using it** takes the tokens and the rows off this PC. To end Akahu's own access, remove the connection there.
+- The program is `bank-rows`, beside the tool. It asks `api.akahu.io` for your accounts and the last three months of the chosen ones, and nothing else.
+  When it doesn't work, the rest of the tool goes on without it. Calculations: `src/model/akahu.ts`.
 
 ## Shares and prices
 
@@ -482,6 +507,7 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
   - the list of the month (`monthly.ts`)
+  - rows from Akahu that no statement has yet (`akahu.ts`)
   - earlier versions of the master file, and one that lost its rows (`backups.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
@@ -502,6 +528,8 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, what couldn't be saved, the copy for the app, prices, dialogs.
+- `bank-rows/` is the separate program for Akahu, also in Rust: what it asks (`akahu.rs`), what it keeps (`kept.rs`) and locking the
+  tokens (`lock.rs`). `src-tauri/src/bank_rows.rs` starts it, and `scripts/bank-rows.mjs` builds it into the installer.
 - `src/sample/` makes the made-up data that tests and pictures use.
 
 ## Rules it keeps
@@ -586,6 +614,7 @@ npm test        # the model and the session
 npm run build
 npx tauri dev   # the real window (needs Rust)
 cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path bank-rows/Cargo.toml
 ```
 
 `.github/workflows/desktop.yml` runs all of this, builds the Windows installer, and tries the built app

@@ -6,6 +6,8 @@ coverage/
 *.tsbuildinfo
 /desktop/src-tauri/target/
 /desktop/src-tauri/gen/
+/desktop/src-tauri/binaries/
+/desktop/bank-rows/target/
 /desktop/build/
 /desktop/pictures/
 

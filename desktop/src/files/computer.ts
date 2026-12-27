@@ -139,7 +139,7 @@ export interface Computer {
   /** Tells MarketMonitor which prices are needed: their symbols, how far back, and nothing else. */
   wantPrices(wanted: Wanted): Promise<void>;
   versions(): Promise<Versions>;
-  /** Asks GitHub which versions there are. This and fetching one are the only things that the tool does online. */
+  /** Asks GitHub which versions there are. This and fetching one are the only things that the tool itself does online. */
   lookForVersions(): Promise<Versions>;
   /** Keeps a key for GitHub, once that has taken it. An empty one takes the key away. */
   setVersionKey(key: string): Promise<Versions>;
@@ -148,8 +148,13 @@ export interface Computer {
   fetchVersion(told: (share: number) => void): Promise<void>;
   /** Closes the tool, and installs what was fetched. The tool opens again by itself. */
   installVersion(): Promise<void>;
-  /** Opens a page of GitHub in the browser: where a key is made, or where the versions are. */
-  openPage(which: 'key' | 'versions'): Promise<void>;
+  /**
+   * Asks the program that gets bank rows from Akahu for something, and gives its answer as JSON. Null when it was never used
+   * here. What it needs goes along as JSON too: the two tokens, or what you chose.
+   */
+  akahu(command: 'state' | 'keys' | 'choose' | 'get' | 'forget', input?: string): Promise<string | null>;
+  /** Opens a page in the browser: where a key is made at GitHub, where the versions are, or your page at Akahu. */
+  openPage(which: 'key' | 'versions' | 'akahu'): Promise<void>;
   copy(text: string): Promise<void>;
   /** Runs this before the window closes. */
   beforeClose(finish: () => Promise<void>): void;

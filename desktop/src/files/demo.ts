@@ -1,4 +1,5 @@
 /** A pretend computer for the browser demo and the tests: made-up files, kept in memory only. */
+import { akahuProgram, fakeAkahu } from '../sample/akahu';
 import { appSheet } from '../sample/app';
 import { statementFolder } from '../sample/files';
 import { investmentsCopy } from '../sample/investments';
@@ -166,6 +167,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
     installVersion: async () => {
       me.installed = true;
     },
+    akahu: akahuProgram(fakeAkahu(rows)),
     openPage: async () => {},
     copy: async (text) => {
       me.copied.push(text);

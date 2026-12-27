@@ -210,9 +210,14 @@ export interface Coming {
   balance?: number;
 }
 
+interface Balance {
+  date: string;
+  amount: number;
+}
+
 export interface Ahead {
-  /** What was in the account, on which day, and whether you typed that in. */
-  start: { date: string; amount: number; isTyped: boolean };
+  /** What was in the account, on which day, and who says so. */
+  start: Balance & { from: 'statement' | 'you' | 'akahu' };
   coming: Coming[];
   /** What the account has at the end of each day, from the start on. */
   days: string[];
@@ -222,12 +227,16 @@ export interface Ahead {
   others: number;
 }
 
-/** The balance to go on from: what the bank said last, or what you typed in after that. */
-function startOf(book: Book): Ahead['start'] | null {
+/** The balance to go on from, which is the newest there is: the bank's in the last statement, what you typed in, or what Akahu has. */
+function startOf(book: Book, akahu: Balance | null): Ahead['start'] | null {
   const bank = checkAccount(book);
   const typed = choicesOf(book).balance;
-  if (typed && (!bank || typed.date >= bank.asOf)) return { ...typed, isTyped: true };
-  return bank && { date: bank.asOf, amount: bank.balance, isTyped: false };
+  const all: Ahead['start'][] = [];
+  if (bank) all.push({ date: bank.asOf, amount: bank.balance, from: 'statement' });
+  if (akahu) all.push({ ...akahu, from: 'akahu' });
+  if (typed) all.push({ ...typed, from: 'you' });
+  // On one day, what you typed goes before the others.
+  return all.reduce<Ahead['start'] | null>((best, x) => (!best || x.date >= best.date ? x : best), null);
 }
 
 const middle = (some: number[]) => {
@@ -252,9 +261,9 @@ function othersIn(book: Book, found: Found[], day: string): number {
   return cents(middle([...months].filter(([m]) => m >= first).map(([, n]) => n))) / 100;
 }
 
-/** What comes, day by day, up to a day. Null while there is no balance to go on from. */
-export function comingUp(book: Book, until: string, withOthers = true): Ahead | null {
-  const start = startOf(book);
+/** What comes, day by day, up to a day. Null while there is no balance to go on from. `akahu` is what that has for the account. */
+export function comingUp(book: Book, until: string, withOthers = true, akahu: Balance | null = null): Ahead | null {
+  const start = startOf(book, akahu);
   if (!start) return null;
   const found = findBills(book);
   const others = othersIn(book, found, start.date);
@@ -262,8 +271,8 @@ export function comingUp(book: Book, until: string, withOthers = true): Ahead | 
     const period = EVERY[bill.every];
     // One that came a few days early or late is still the one of its day.
     const since = bill.last && Number.isFinite(period) ? addDays(bill.last, Math.min(10, Math.floor(period / 2))) : '';
-    // A balance that you typed in has everything up to its day in it.
-    const missed = !start.isTyped && since && since < start.date ? datesOf(bill, since, start.date).slice(-1) : [];
+    // A balance from after the last statement has everything up to its day in it.
+    const missed = start.from === 'statement' && since && since < start.date ? datesOf(bill, since, start.date).slice(-1) : [];
     // Only when it is a few days late. Later than that, it was paid in another way.
     const late = missed.filter((d) => daysBetween(d, start.date) <= Math.min(10, period / 2)).map((): Coming => ({ date: addDays(start.date, 1), bill, isLate: true }));
     return [...late, ...datesOf(bill, since > start.date ? since : start.date, until).map((date) => ({ date, bill }))];

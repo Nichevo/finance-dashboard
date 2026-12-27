@@ -1,9 +1,11 @@
 //! The window around the screens. It finds, reads and saves files for them, and shows the dialogs that ask for
-//! a file or a folder. Only `updates.rs` goes online, to GitHub, for new versions of the tool.
+//! a file or a folder. Only `updates.rs` goes online, to GitHub, for new versions of the tool. Bank rows from Akahu are
+//! got by another program (`bank_rows.rs`).
 //!
 //! Every command here has its other half in `src/files/tauri.ts`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bank_rows;
 mod copies;
 mod files;
 mod for_app;
@@ -409,10 +411,24 @@ fn install_update(app: AppHandle, fetched: State<Fetched>) -> Answer<()> {
     Ok(())
 }
 
-/// Opens one of two pages of GitHub in the browser.
+/// Asks the program that gets bank rows from Akahu for something. The answer is JSON, or nothing when it was never used.
+#[tauri::command(async)]
+fn akahu(app: AppHandle, command: &str, input: Option<&str>) -> Answer<Option<String>> {
+    let place = app.path();
+    let settings = place.app_config_dir().map_err(|e| e.to_string())?;
+    let rows = place.app_local_data_dir().map_err(|e| e.to_string())?;
+    let program = env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name(bank_rows::PROGRAM);
+    bank_rows::ask(&program, &settings, &rows, command, input)
+}
+
+/// Opens one of a few pages of GitHub or Akahu in the browser.
 #[tauri::command(async)]
 fn open_page(which: &str) -> Answer<()> {
-    let page = updates::page(which).ok_or("There is no such page.")?;
+    let page = updates::page(which)
+        .or_else(|| bank_rows::page(which).map(str::to_string))
+        .ok_or("There is no such page.")?;
     let (program, first) = if cfg!(windows) {
         ("rundll32", Some("url.dll,FileProtocolHandler"))
     } else {
@@ -480,6 +496,7 @@ fn main() {
             set_auto_updates,
             fetch_update,
             install_update,
+            akahu,
             open_page
         ])
         .run(tauri::generate_context!())

@@ -71,6 +71,7 @@ export function tauriComputer(): Computer {
       return call('fetch_update', { told });
     },
     installVersion: () => call('install_update'),
+    akahu: (command, input) => call('akahu', { command, input }),
     openPage: (which) => call('open_page', { which }),
     copy: (text) => navigator.clipboard.writeText(text),
     beforeClose: (finish) => {

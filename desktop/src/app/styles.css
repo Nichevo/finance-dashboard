@@ -1284,6 +1284,12 @@ th {
 .transactions th.last {
   width: 186px;
 }
+.not-final th.last {
+  width: 110px;
+}
+.not-final th.category-cell {
+  width: 150px;
+}
 .transactions :is(.fixed, .category) {
   display: block;
   max-width: 100%;
@@ -2462,6 +2468,19 @@ select {
   padding: 0;
   color: var(--accent);
 }
+.settings .akahu fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.akahu-accounts td:first-child small,
+.akahu-accounts td:last-child small {
+  display: block;
+}
+.settings .akahu form,
 .settings .versions form {
   display: flex;
   flex-direction: column;

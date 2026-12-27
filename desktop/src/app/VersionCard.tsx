@@ -132,7 +132,7 @@ export function VersionCard({ state, session }: { state: State; session: Session
         </div>
       )}
       <p className="muted">
-        This is the only thing that the tool does online. It asks GitHub which versions there are and sends nothing about you or your figures. An update is checked against the file that was published, and everything is saved before the tool closes. It takes about a minute.
+        This is the only thing that the tool itself does online. It asks GitHub which versions there are and sends nothing about you or your figures. An update is checked against the file that was published, and everything is saved before the tool closes. It takes about a minute.
       </p>
     </section>
   );
