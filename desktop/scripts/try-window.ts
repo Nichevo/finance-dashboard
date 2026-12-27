@@ -658,6 +658,11 @@ try {
   const menu = () => page.getByRole('navigation', { name: 'Screens' });
   const planned = () => bookInFile().entered['2027-01']?.groceries;
   await menu().getByRole('button', { name: 'Planning' }).click();
+  // It still has the years and groups that were chosen above.
+  await page.getByRole('group', { name: 'Rows' }).getByRole('button', { name: 'Months' }).click();
+  await page.getByRole('group', { name: 'Columns' }).getByRole('button', { name: 'Categories' }).click();
+  await page.locator('[role=rowheader]', { hasText: 'Jan 2027' }).waitFor();
+  await page.locator('[role=columnheader][title="Groceries"]').waitFor();
   await (await cellOf(page, 'Jan 2027', 'Groceries')).click();
   renameSync(money, `${money} is off`);
   await page.keyboard.type('777');
