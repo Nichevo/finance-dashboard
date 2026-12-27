@@ -58,7 +58,7 @@ function SyncButton({ state, session }: { state: State; session: Session }) {
   return (
     <button className={sync.busy ? 'busy' : undefined} aria-disabled={sync.busy} title={[...why, does].join('\n')} onClick={() => void session.sync()}>
       <Icon of="sync" />
-      <span role="status">{sync.busy ? 'Syncing…' : isBad ? 'Not synced' : sync.at ? `Synced ${clockOrDay(sync.at)}` : 'Sync now'}</span>
+      <span aria-live="polite">{sync.busy ? 'Syncing…' : isBad ? 'Not synced' : sync.at ? `Synced ${clockOrDay(sync.at)}` : 'Sync now'}</span>
       {isBad && !sync.busy && <span className="count hot">!</span>}
     </button>
   );
