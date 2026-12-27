@@ -614,7 +614,7 @@ try {
   writeFileSync(spreadsheet, spreadsheetOf(bookInFile(), 'an older version', new Date().toISOString()));
   const excel = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${spreadsheet}', 'Open', 'Read', 'Read'); 'open'; Start-Sleep 60`], { stdio: ['ignore', 'pipe', 'inherit'] });
   await once(excel.stdout, 'data');
-  await page.getByRole('button', { name: 'Files and folders' }).click();
+  await page.getByRole('button', { name: /^Settings/ }).click();
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('open in another program').waitFor();
   const make = page.getByRole('button', { name: 'Make it now' });
@@ -631,6 +631,10 @@ try {
   await page.getByRole('button', { name: 'Bring it up to date' }).click();
   await page.getByText('Up to date, checked').waitFor();
   console.log('ok  a spreadsheet copy that is open in another program is made as soon as it is closed');
+
+  await page.getByRole('button', { name: /Synced|Not synced|Sync now/ }).click();
+  await page.getByRole('button', { name: /^Synced/ }).waitFor();
+  console.log('ok  the button at the bottom says when everything was synced');
 
   const forApp = page.locator('section', { hasText: 'The copy for your app' });
   await forApp.getByRole('button', { name: 'Use the app’s folder in Dropbox' }).click();

@@ -17,7 +17,7 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | --- | --- |
 | Master file | `Finance master.json`, in a folder you choose. In Dropbox, every PC has it. |
 | Backups | The `backups` folder next to it: how the file was at the start of each day. The last 30 are kept, and the first of every month. |
-| Spare backup | In another folder you choose under **Files and folders**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copies, and the app data below. The same number of days is kept. |
+| Spare backup | In another folder you choose under **Settings**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copies, and the app data below. The same number of days is kept. |
 | Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, what you own and owe with its returns, and the other tabs of the sheet with their formulas. Another workbook has one of its own. They are made again when you leave or close the tool after a change. |
 | Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
 | App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
@@ -33,9 +33,17 @@ The spreadsheet copy is the way out. It opens in LibreOffice, Excel and Google S
 how to carry on in it without the tool. If you change it yourself, the tool leaves it alone and makes its
 next copy under another name.
 
+## Settings and Synced
+
+Both are at the bottom of the menu, on every screen. **Synced** says when everything was last up to date. The tool does that by itself when
+it opens and whenever you leave it or come back to it. A click does it right away: it saves, opens a newer master file from another
+PC, looks for new statements and prices, and brings the spreadsheet copy, the copy for the app and the spare backup up to date.
+Dropbox then takes them to your other devices by itself. Google isn't part of it. When something doesn't work, it says
+**Not synced**, and a click tries again and says why.
+
 ## New versions
 
-**Files and folders** says which version this is and what is new. **Update and restart** fetches the newest one, saves everything,
+**Settings** says which version this is and what is new. **Update and restart** fetches the newest one, saves everything,
 closes the tool, installs it and opens it again. **New version** in the menu shows that there is one.
 
 - The versions are releases of this private repository, so GitHub asks for a key, once on each PC: a fine-grained token for

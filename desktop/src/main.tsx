@@ -12,4 +12,5 @@ async function computer(): Promise<Computer> {
 
 const session = new Session(await computer());
 createRoot(document.getElementById('root')!).render(<App session={session} />);
-void session.start();
+// Then the menu can say from the start when everything was synced.
+void session.start().then(() => session.finish());

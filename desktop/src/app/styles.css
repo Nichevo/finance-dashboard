@@ -898,7 +898,57 @@ kbd {
   font-size: 15px;
   font-weight: 650;
 }
-.menu > button {
+.menu .screens {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.menu .screens > button:focus-visible {
+  outline-offset: -2px;
+}
+.menu .bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -10px;
+  padding: 8px 10px 0;
+  border-top: 1px solid var(--grid);
+}
+.menu .bottom > button {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.menu .bottom .count {
+  margin-left: auto;
+}
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.busy > .icon {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy > .icon {
+    animation: none;
+  }
+}
+.menu :where(.screens, .bottom) > button,
+.menu > .newer {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -906,7 +956,7 @@ kbd {
   border-color: transparent;
   text-align: left;
 }
-.menu > button[aria-current] {
+.menu button[aria-current] {
   background: var(--accent-soft);
   color: var(--accent-dark);
   font-weight: 600;
@@ -916,9 +966,6 @@ kbd {
   background: var(--accent-soft);
   color: var(--accent-dark);
   font-weight: 600;
-}
-.grow {
-  flex: 1;
 }
 .save {
   display: flex;

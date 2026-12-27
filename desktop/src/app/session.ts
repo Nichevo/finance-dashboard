@@ -97,6 +97,8 @@ export interface State {
   /** Prices of shares and exchange rates, or why there are none. Both are empty until MarketMonitor saves some. */
   prices: Prices | null;
   noPrices: string | null;
+  /** `at` is when everything was last up to date: the master file, the spreadsheet copy and the copy for the app. */
+  sync: { busy: boolean; at: number | null };
   /** This version of the tool, and newer ones. */
   versions: VersionState;
   toast: Toast | null;
@@ -137,7 +139,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, versions: noNewVersions(), toast: null,
+    spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, versions: noNewVersions(), toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -594,7 +596,37 @@ export class Session {
     if (this.copied !== this.stamp) await this.makeCopy();
     await this.makeAppCopy();
     await Promise.race([this.keepSpare(), new Promise((done) => setTimeout(done, SPARE_WAIT))]);
+    if (this.state.phase === 'ready' && this.state.save.is === 'saved' && !this.notSynced().length) this.set({ sync: { ...this.state.sync, at: this.now().getTime() } });
   }
+
+  /** Everything that also happens when you leave the tool and come back to it, now. */
+  async sync() {
+    if (this.state.phase !== 'ready' || this.state.sync.busy) return;
+    this.set({ sync: { ...this.state.sync, busy: true } });
+    try {
+      await this.queue;
+      // What isn't saved yet would keep a version from another PC from being noticed.
+      if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
+      await this.refresh();
+      // Somebody may have moved or changed the spreadsheet copy in the meantime.
+      this.copied = '';
+      await this.finish();
+      const { spare } = this.state;
+      const why = [...this.notSynced(), ...(spare.why ? [spare.why] : [])];
+      if (why.length) this.tell(`Not everything is synced. ${why.join(' ')}`, { bad: true });
+    } finally {
+      this.set({ sync: { ...this.state.sync, busy: false } });
+    }
+  }
+
+  /**
+   * Why something isn't up to date. What is wrong with the master file has a message of its own above every screen, and a
+   * spare backup may well be late, because the place for it isn't always on.
+   */
+  notSynced = (): string[] => {
+    const { copy, app, trouble, noPrices } = this.state;
+    return [copy.why, app.why, ...trouble, noPrices].filter((why) => why !== null);
+  };
 
   /** Fetches the newest version of the tool, saves everything, and lets the installer take over. */
   async update() {

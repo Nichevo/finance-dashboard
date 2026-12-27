@@ -46,7 +46,7 @@ export class NewVersions {
       const known = await this.computer.versions();
       this.set({ known });
       void this.lookIfDue();
-      return known.before && this.now().getTime() - known.since < JUST_NOW ? `This is now version ${known.now}. Files and folders says what is new.` : null;
+      return known.before && this.now().getTime() - known.since < JUST_NOW ? `This is now version ${known.now}. Settings says what is new.` : null;
     } catch (e) {
       this.set({ why: messageOf(e) });
       return null;
