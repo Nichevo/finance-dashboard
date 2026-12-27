@@ -3,7 +3,7 @@
  * there is at the start of the year or at the end of it. The ledger's own Decembers tell which.
  */
 import type { Ledger } from '../data/ledger';
-import { readPlan, type Plan } from './future';
+import { readPlan, withFit, type Plan } from './future';
 
 /** What the investments were worth at the end of a month: every balance that isn't debt, or those in `track_balances`. */
 export function invested(ledger: Ledger, year: number, month: number): number | null {
@@ -37,5 +37,5 @@ export function isAtYearEnd(ledger: Ledger, plan: Plan): boolean {
 /** The plan in the ledger's own sheet. Null when it has none. */
 export function planOf(ledger: Ledger, today = new Date()): Plan | null {
   const plan = readPlan(ledger.data.datasets?.plan, ledger.data.config, today);
-  return plan && { ...plan, atYearEnd: isAtYearEnd(ledger, plan) };
+  return plan && withFit({ ...plan, atYearEnd: isAtYearEnd(ledger, plan) }, ledger.data.config);
 }

@@ -304,6 +304,14 @@ fn write_locked(app: AppHandle, request: Request<'_>) -> Answer<()> {
     for_app::write_locked(Path::new(&to.folder), bytes)
 }
 
+/// What was typed on phones. Only locked files are read, and only in the app's own folder.
+#[tauri::command(async)]
+fn phone_files(app: AppHandle) -> Answer<Vec<Vec<u8>>> {
+    chosen_settings(&app)?
+        .app
+        .map_or(Ok(vec![]), |to| for_app::from_phones(Path::new(&to.folder)))
+}
+
 /// Only three files in one folder of this PC can be used for this, and none of them has an amount in it.
 fn prices_folder(app: &AppHandle) -> Answer<PathBuf> {
     app.path()
@@ -462,6 +470,7 @@ fn main() {
             read_app_part,
             write_app_part,
             write_locked,
+            phone_files,
             read_prices,
             read_past_prices,
             want_prices,

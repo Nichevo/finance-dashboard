@@ -13,6 +13,8 @@ export interface SavedScenario {
   kind: ScenarioKind;
   values: Assumptions;
   savedAt: string;
+  /** Whether the return is after tax, as the plan has it. Before that, it was the one before tax. */
+  afterTax?: boolean;
 }
 
 export const MAX_SAVED = 20;
@@ -30,6 +32,11 @@ export function addScenario(list: SavedScenario[], s: Omit<SavedScenario, 'id'> 
 
 export function removeScenario(list: SavedScenario[], id: string): SavedScenario[] {
   return list.filter((x) => x.id !== id);
+}
+
+/** Scenarios from before the what-if started from the plan: what tax takes comes off their return, so that they stay what they were. */
+export function toAfterTax(list: SavedScenario[], drag: number): SavedScenario[] {
+  return list.map((s) => (s.afterTax || !Number.isFinite(s.values.ret) ? s : { ...s, afterTax: true, values: { ...s.values, ret: s.values.ret - drag } }));
 }
 
 /** Reads a stored list, dropping anything malformed. */

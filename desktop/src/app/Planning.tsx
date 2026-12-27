@@ -11,6 +11,7 @@ import { canEnter, entryAt, forYear, spread, type CellEntry } from '../model/pla
 import { hiddenColumns, withShown } from '../model/planHide';
 import { blocksOf, cellAt, colourOf, isGroup, KEPT, lastTwelve, MEASURES, nextTwelve, rowsFrom, sumAt, timeOf, TOTALS, TYPES, type TableColumn, type TableRow } from '../model/planTable';
 import { isForGoogle } from '../model/planToGoogle';
+import { canTry } from '../model/planTry';
 import { planWith, shape, type Change } from '../model/shape';
 import { catKey } from '../model/text';
 import { addUp, rowCount, total, unplanned } from '../model/totals';
@@ -28,6 +29,7 @@ import { Grid, type Cell, type GridHandle, type GridText, type Heading } from '.
 import { MeasuresDialog } from './MeasuresDialog';
 import { RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
+import { PlanTriesBand, usePlanTries } from './PlanTries';
 import { COLUMNS, keptIn, useFolds, useView, withColumn, type View } from './planView';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
@@ -48,9 +50,12 @@ interface Props {
 }
 
 export function Planning({ state, session, toGoogle, first, toBreakdowns }: Props) {
-  const { book } = state;
+  const tries = usePlanTries(session, state.book);
+  /** The plan, with what is being tried out. */
+  const { book } = tries;
+  const ownFigures = useMemo(() => figuresOf(state.book), [state.book]);
   const { plan } = book;
-  const figures = useMemo(() => figuresOf(book), [book]);
+  const figures = useMemo(() => (book === state.book ? ownFigures : figuresOf(book)), [book, state.book, ownFigures]);
   const bank = useMemo(() => addUp(book.rows), [book.rows]);
   const [view, setView] = useView(first && ((v) => withColumn(plan, showing(v, first.when, figures.over), first.key)));
   const graphs = useGraphs();
@@ -86,7 +91,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const twelve = useMemo(() => [lastTwelve(figures), nextTwelve(figures)], [figures]);
   const isMarked = useMemo(() => Object.entries(book.changed).some(([when, cells]) => Object.keys(cells).some((key) => !isHolding(key) && isForGoogle(book, when, key))), [book]);
 
-  const cell = useCallback((r: number, i: number): GridText => textOf(book, figures, rows[r], columns[i], byKey.get(columns[i].key)), [book, figures, rows, columns, byKey]);
+  const cell = useCallback((r: number, i: number): GridText => textOf(book, figures, rows[r], columns[i], byKey.get(columns[i].key), tries.cells), [book, figures, rows, columns, byKey, tries.cells]);
   const footCell = useCallback((r: number, i: number): GridText => (columns[i].words ? { text: '' } : tidy(sumAt(figures, twelve[r], columns[i]), columns[i], false)), [figures, columns, twelve]);
 
   const toggle = (key: string) => {
@@ -232,7 +237,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   // ---- typing, copying, filling ----
   const canType = (r: TableRow | undefined, c: TableColumn | undefined) => {
     const column = c && byKey.get(c.key);
-    return !!r && !!column && (r.is === 'month' || r.is === 'budget') && canEnter(column, r.when) ? column : null;
+    return !!r && !!column && (r.is === 'month' || r.is === 'budget') && canEnter(column, r.when) && (!tries.into || canTry(book, r.when, figures.over)) ? column : null;
   };
   /** A year that has months ahead takes a total to spread over them. */
   const canSpread = (r: TableRow, c: TableColumn) => r.is === 'year' && !c.total && !c.words && byKey.has(c.key) && figures.months.some((m) => m.startsWith(r.when) && m > figures.over);
@@ -241,7 +246,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const put = (cells: CellEntry[], did: Did | 'spreading'): string | null => {
     if (!cells.length) return null;
     const toast = did === 'spreading' ? `Spread it over ${plural(cells.length, 'month')}.` : cells.length > 1 ? `${DONE[did]} ${plural(cells.length, 'cell')}.` : undefined;
-    const problem = session.enter(cells, `${did} ${labelFor(cells)}`, toast);
+    const problem = tries.enter(cells, `${did} ${labelFor(cells)}`, toast);
     if (problem && did !== 'typing') session.tell(problem, { bad: true });
     return problem;
   };
@@ -338,7 +343,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
     const group = c?.holds === 'total' ? (heads.has(c.key) || isGroup(blocks[columns[chosen.at.col].block]) ? c.key : undefined) : c?.under;
     setShaping({ is: 'column', subject: { key: null, name: '', under: group, ...(c && c.holds !== 'total' ? { after: c.key } : {}), income: c?.income && !group } });
   };
-  const more = yearAfter({ book, figures, session, byYear, hint: 'Goes on like the year before it, with the same rules and figures', goTo: (row) => goTo({ row }, 'well') });
+  const more = yearAfter({ book: state.book, figures, session, byYear, hint: 'Goes on like the year before it, with the same rules and figures', goTo: (row) => goTo({ row }, 'well') });
   const adds = [
     { is: 'column', name: 'Category or group…', hint: 'A new column for bank rows and forecasts', add: addCategory },
     ...(spendingTotal(plan)
@@ -388,6 +393,13 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           hidden={away}
           hides="Columns with nothing in them for a year"
           adds={adds}
+          more={
+            !tries.isOpen && (
+              <button onClick={tries.open} title="See what a change does, without changing your plan">
+                Try things out{tries.all.length > 0 && ` (${tries.all.length})`}
+              </button>
+            )
+          }
         >
           <Choice label="Columns" all={COLUMNS} value={view.columns} onChoose={(columns) => changeView({ columns, folded: undefined })} />
         </TableTools>
@@ -450,10 +462,16 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           onHeading={heading}
         />
       </Beside>
+      {tries.isOpen && <PlanTriesBand tries={tries} plan={state.book} figures={ownFigures} />}
       <footer className="key small muted">
         <span className="swatch past" /> from your bank rows
         <span className="swatch ahead" /> forecast
         <span className="typed">123</span> typed in
+        {tries.cells.size > 0 && (
+          <>
+            <span className="swatch tried" /> being tried out
+          </>
+        )}
         {isMarked && (
           <>
             <span className="swatch changed" /> not in Google yet
@@ -461,7 +479,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         )}
         <SizeButtons size={view.size} onSize={(size) => setView({ size })} />
       </footer>
-      {open && <RowsDialog book={book} category={open.category} month={open.month} names={names} onChoose={(id, c) => session.choose(id, c)} onClose={() => setOpen(null)} />}
+      {open && <RowsDialog book={book} category={open.category} month={open.month} names={names} onChoose={(id, c) => session.choose(id, c)} onSplit={(id, parts) => session.split(id, parts)} onClose={() => setOpen(null)} />}
       {shaping?.is === 'column' && <PlanDialog book={book} figures={figures} hidden={hidden} subject={shaping.subject} onDo={change} onClose={closeShaping} />}
       {shaping?.is === 'types' && <TypesDialog book={book} figures={figures} hidden={hidden} isNew={shaping.isNew} onDo={(changes, label, toast) => session.shape(changes, label, toast)} onClose={closeShaping} />}
       {shaping?.is === 'measures' && <MeasuresDialog book={book} figures={figures} hidden={hidden} isNew={shaping.isNew} onDo={(how, label, toast) => session.plan(how, label, toast)} onClose={closeShaping} />}
@@ -478,16 +496,17 @@ function tidy(v: number | undefined, c: TableColumn, isTyped: boolean): GridText
   return { text: shown(v, c), className: c.total && v < -least ? 'minus' : undefined };
 }
 
-function textOf(book: Book, f: Figures, r: TableRow, c: TableColumn, column: PlanColumn | undefined): GridText {
-  const isChanged = (r.is === 'month' || r.is === 'budget') && isForGoogle(book, r.when, c.key);
+function textOf(book: Book, f: Figures, r: TableRow, c: TableColumn, column: PlanColumn | undefined, tried: ReadonlySet<string>): GridText {
+  const isTried = (r.is === 'month' || r.is === 'budget') && tried.has(`${r.when} ${c.key}`);
+  const isChanged = !isTried && (r.is === 'month' || r.is === 'budget') && isForGoogle(book, r.when, c.key);
   if (c.words) {
     const text = r.is === 'month' ? (book.words[r.when]?.[c.key] ?? '') : '';
-    return { text, title: text || undefined, className: isChanged ? 'changed' : undefined };
+    return { text, title: text || undefined, className: isTried ? 'tried' : isChanged ? 'changed' : undefined };
   }
   const v = cellAt(book, f, r, c);
   if (r.is === 'left') return { text: v === undefined ? '' : whole(v), className: v === undefined || Math.abs(v) < 0.5 ? undefined : v < 0 ? 'minus' : 'plus' };
   const e = column && r.is !== 'year' ? entryAt(book, column, r.when, f.over) : null;
   const isTyped = e !== null && !looksBack(e) && !(c.total && r.is === 'month');
   const t = tidy(v, c, isTyped);
-  return { ...t, className: [t.className, isTyped && 'typed', isChanged && 'changed'].filter(Boolean).join(' ') || undefined };
+  return { ...t, className: [t.className, isTyped && 'typed', isChanged && 'changed', isTried && 'tried'].filter(Boolean).join(' ') || undefined };
 }

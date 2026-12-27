@@ -36,6 +36,27 @@ The spreadsheet copy is the way out. It opens in LibreOffice, Excel and Google S
 how to carry on in it without the tool. If you change it yourself, the tool leaves it alone and makes its
 next copy under another name.
 
+## This month
+
+At the top of the menu. It has your two jobs of a month, step by step: the statements and the budget from the 1st, and what everything
+is worth from the 21st. A button at each step goes to its screen.
+
+- The tool ticks what it can see: every bank reaches the end of the month, every row has a category, the balances match, the bills that
+  were typed in the month before are there again, everything has a value, nothing is left to paste, and a fresh copy of the sheet has the same figures.
+- You tick the rest yourself, or a step that doesn't count this time. Your ticks are in the master file, so every PC has them.
+- The number in the menu is how many steps wait for you now. Without a Google sheet, the steps for Google aren't there.
+
+## Splitting a payment
+
+**Split** beside a row on **Statements** puts one payment in more than one category. Type what each part came to; the last one gets what is left.
+
+- Each part is a row of its own from then on, in every total, in the app and in Google. The bank's number of the payment gets
+  something behind it, such as `(1/2 of 120.00)`, so the tool still knows the payment when a statement has it again.
+- **Copy for Google** pastes a row for each part. A payment that is in Google already can't be split here: do that there, and load a fresh copy.
+- **Split** on a part changes it, or puts it back in one piece. Where only one of the two has a payment split, a fresh copy goes by Google's.
+- What you split isn't used to guess the next payment.
+- A master file with a split payment can't be opened by a version before 0.31.0, which would add the payment a second time.
+
 ## Settings and Synced
 
 Both are at the bottom of the menu, on every screen. **Synced** says when everything was last up to date. The tool does that by itself when
@@ -84,6 +105,18 @@ are over are orange and have what the bank rows come to. The ones after them are
   go on like those of the year before, without the costs that only come once.
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
   or group.
+
+### Trying out a change
+
+**Try things out** above the planning table shows what a change does, without changing the plan. Each idea has a name and is switched on and off
+by itself, so you can see one alone, or several together.
+
+- While one is on, what you type in the months ahead goes into it, and those cells are blue. Without one on, you type in the plan as usual.
+- Below the table is what is left over in each year instead of what the plan has. Months whose rules look back at a cell change along with it, and it says how many.
+- Ideas are kept in the master file, but not whether they are on: the tool always opens with the plan itself. The other screens, the app and Google
+  never see them.
+- **Put in my plan** types an idea into the plan, and then it goes to Google like other changes.
+- Categories and groups are always those of the plan. Changing them while something is on changes the plan.
 
 ## The breakdowns table
 
@@ -397,6 +430,17 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - The file is `FINLOCK1`, 4 bytes that tell which key, 12 random bytes, and the rest: JSON, gzipped, under AES-256-GCM.
   `src/data/locked.ts` and `src/data/toolCopy.ts`, in the app's own part of the repository, are what both of them use.
 
+### Typed on a phone
+
+An app that shows the figures of this tool has **Type something in** on Home: a planned cost, what something is worth, or a note.
+
+- It waits on **This month**, with what is there now beside it. **Put in** changes the figure, and Undo takes it back. **Leave out** drops it. Nothing
+  changes before you say so.
+- Each device has a file of its own next to the copy, `From a phone <number>.locked`, under the same key. The tool only reads those files.
+- The next copy tells the devices what was dealt with, and they drop it from their lists.
+- The app only offers what can be typed: no categories that a formula or the bank rows fill in, and no months that are past.
+- `src/data/entries.ts` and `src/sync/entries.ts` in the app, `src/model/fromPhone.ts` here.
+
 ## How it fits together
 
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:
@@ -425,6 +469,7 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
+  - the list of the month (`monthly.ts`)
   - earlier versions of the master file, and one that lost its rows (`backups.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)

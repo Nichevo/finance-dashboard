@@ -128,6 +128,10 @@ try {
   console.log('ok  the window for choosing a file opens');
 
   const screens = page.getByRole('navigation', { name: 'Screens' });
+  await screens.getByRole('button', { name: 'This month' }).click();
+  await page.getByLabel(/^Look over the forecasts and the budget/).check();
+  await until('a step that you tick is saved', () => Object.values(bookInFile().ticked ?? {}).flat().includes('plan'));
+  await picture(page, '2 this month');
   await screens.getByRole('button', { name: 'Planning' }).click();
   await (await cellOf(page, 'Jan 2027', 'Groceries')).click();
   await page.keyboard.type('last year*1.03');

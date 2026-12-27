@@ -3,6 +3,7 @@
  * screen works with either. The tool uses this file too, which keeps both ends of it the same.
  */
 import { parseConfig } from '../config/appConfig';
+import type { CanEnter } from './entries';
 import type { SheetData } from './load';
 
 /** The app's part of the workbooks, without the settings that it reads again itself. */
@@ -22,6 +23,8 @@ export interface ToolCopy {
   /** By workbook: '' is the finance sheet, and the others go by the setting that has their link. */
   from: Record<string, CopyOf>;
   sheet: SheetCopy;
+  /** What can be typed on a phone. Missing in a copy from before that was possible. */
+  can?: CanEnter;
 }
 
 /** What the locked file is called, in the app's own folder in Dropbox. */
@@ -36,4 +39,4 @@ export function readToolCopy(text: string): ToolCopy {
 }
 
 /** What the screens show, from such a copy. */
-export const sheetDataOf = (c: ToolCopy): SheetData => ({ loadedAt: c.made, config: parseConfig(c.sheet.configGrid), ...c.sheet });
+export const sheetDataOf = (c: ToolCopy): SheetData => ({ loadedAt: c.made, config: parseConfig(c.sheet.configGrid), ...c.sheet, ...(c.can ? { can: c.can } : {}) });

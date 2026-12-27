@@ -130,6 +130,8 @@ export interface Computer {
   writeAppPart(folder: string, text: string): Promise<void>;
   /** Puts the locked copy for the app in its folder. Anything that isn't locked is refused. */
   writeLocked(bytes: Uint8Array): Promise<void>;
+  /** What was typed on phones: a locked file from each of them, in the same folder. */
+  phoneFiles(): Promise<Uint8Array[]>;
   /** The file with prices that MarketMonitor keeps on this PC, or null when there is none. */
   prices(): Promise<string | null>;
   /** The file with the prices of earlier years, for the symbols that were asked for with a day. */

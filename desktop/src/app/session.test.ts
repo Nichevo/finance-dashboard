@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildLedger } from '../../../src/data/ledger';
-import { newKey, openKey, unlock } from '../../../src/data/locked';
+import { writeEntries, type PhoneEntry } from '../../../src/data/entries';
+import { lock, newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
 import { demoComputer, type DemoComputer } from '../files/demo';
 import { readBook, writeBook } from '../model/book';
 import { fromSerial } from '../model/dates';
 import { figuresOf } from '../model/figures';
+import { phoneWaiting, putIn } from '../model/fromPhone';
 import { readyForGoogle, waiting } from '../model/googleSync';
 import { makeXlsx } from '../model/makeXlsx';
 import { withShown } from '../model/planHide';
@@ -697,6 +699,46 @@ describe('the spare backup', () => {
     answer();
     await next;
     expect(s.get()).toMatchObject({ settings: { spare: 'E:\\Spare' }, spare: { busy: false, kept: { days: 1 }, why: null } });
+  });
+});
+
+describe('what was typed on a phone', () => {
+  const entry = (id: string): PhoneEntry => ({ id, at: '2026-12-24T09:00:00.000Z', is: 'plan', month: '2027-03', key: 'groceries', name: 'Groceries', amount: '50', how: 'more' });
+  const waits = (s: Session) => phoneWaiting(s.get().book, s.get().phone.entries).map((e) => e.id);
+
+  it('waits here, goes in once, and the next copy tells the phone', async () => {
+    const { pc, s } = await begun();
+    await s.chooseAppFolder();
+    const { folder, key } = s.get().settings!.app!;
+    const from = async (k: string, ...ids: string[]) => lock(writeEntries(ids.map(entry)), await openKey(k));
+    // One phone still has the key of before.
+    pc.phones = [await from(key, 'a', 'b'), await from(newKey(), 'old'), await from(key, 'c')];
+    await s.refresh();
+    expect([waits(s), s.get().phone.why]).toEqual([['a', 'b', 'c'], null]);
+    const was = figuresOf(s.get().book).at('2027-03', 'groceries')!;
+    s.plan((b) => putIn(b, s.get().phone.entries.slice(0, 2), s.today()), 'a test');
+    expect(figuresOf(s.get().book).at('2027-03', 'groceries')).toBeCloseTo(was + 100, 2);
+    await s.sync();
+    expect(waits(s)).toEqual(['c']);
+    const copy = readToolCopy(await unlock(new Uint8Array(pc.locked!), await openKey(key)));
+    expect(sheetDataOf(copy).can!.done).toEqual(['a', 'b']);
+    // Taking it back makes them wait again, also after opening the tool another time.
+    await s.undo();
+    await s.finish();
+    const other = new Session(pc);
+    await other.start();
+    expect(waits(other)).toEqual(['a', 'b', 'c']);
+    await other.useApp({ folder, key: newKey() });
+    expect(waits(other)).toEqual([]);
+  });
+
+  it('says so when a file can’t be read', async () => {
+    const { pc, s } = await begun();
+    await s.chooseAppFolder();
+    pc.phones = [(await lock('{"app":"Finance app","version":2,"entries":[]}', await openKey(s.get().settings!.app!.key)))];
+    await s.refresh();
+    expect(s.get().phone.why).toContain('newer finance app');
+    expect(s.notSynced().join()).toContain('one of your phones');
   });
 });
 

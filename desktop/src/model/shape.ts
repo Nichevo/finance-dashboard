@@ -300,6 +300,10 @@ function rekeyLists(book: Book, was: string, key: string | null, before = book):
   b = withFormulas(b, (e, when, own) => (key !== null ? withOtherKey(e, was, key) : looksAtKey(e, was) ? asItIs(e, when, own) : e));
   if (b.show?.[was] !== undefined) b.show = rekeyed({ show: b.show }, was, key).show;
   if (b.measures) b.measures = b.measures.flatMap((m) => (m.of !== was ? m : key === null ? [] : { ...m, of: key }));
+  if (b.tries) {
+    const inTry = (e: Entry | null, when: string, own: string) => (e === null ? e : key !== null ? withOtherKey(e, was, key) : looksAtKey(e, was) ? asItIs(e, when, own) : e);
+    b.tries = b.tries.map((t) => ({ ...t, cells: mapped(rekeyed(t.cells, was, key), inTry) }));
+  }
   // What was paid into a holding from a category that is gone stays paid.
   if (key !== null) b.holdings = withPlanKey(b.holdings, was, key);
   return b;

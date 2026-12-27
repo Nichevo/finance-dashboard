@@ -104,7 +104,7 @@ describe('the master file', () => {
   it('explains a file it can’t use', () => {
     expect(() => readBook('{"rows": [')).toThrow(/backups folder/);
     expect(() => readBook('{"hello": 1}')).toThrow(/isn’t the tool’s master file/);
-    expect(() => readBook('{"version": 7, "rows": []}')).toThrow(/newer version/);
+    expect(() => readBook('{"version": 8, "rows": []}')).toThrow(/newer version/);
   });
 });
 

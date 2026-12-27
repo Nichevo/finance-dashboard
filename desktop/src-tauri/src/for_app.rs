@@ -11,6 +11,10 @@ pub const PART: &str = "Finance app data.json";
 const LOCKED: &str = "Finance for the app.locked";
 /// Every locked copy starts with this. See `src/data/locked.ts` of the app.
 const MARK: &[u8] = b"FINLOCK1";
+/// What is typed on a phone comes in a file that starts with this name. See `src/data/entries.ts` of the app.
+const PHONE: &str = "From a phone ";
+/// Far more than anybody types.
+const PHONE_MOST: u64 = 1_000_000;
 /// What the app itself keeps in its folder.
 const APPS_OWN: &str = "sync.json";
 
@@ -55,6 +59,35 @@ pub fn write_locked(folder: &Path, bytes: &[u8]) -> Result<(), String> {
     }
     swap_in(folder, LOCKED, bytes, 5)
         .map_err(|e| format!("{LOCKED} couldn’t be saved: {}", reason(&e)))
+}
+
+/// The locked files from every phone.
+pub fn from_phones(folder: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let files = fs::read_dir(folder).map_err(|e| {
+        format!(
+            "What you typed on your phone couldn’t be read in {}: {}",
+            folder.display(),
+            reason(&e)
+        )
+    })?;
+    let mut found = vec![];
+    for file in files.flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let is_one = name.starts_with(PHONE) && name.ends_with(".locked");
+        if !is_one
+            || !file
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() <= PHONE_MOST)
+        {
+            continue;
+        }
+        let bytes = fs::read(file.path())
+            .map_err(|e| format!("{name} couldn’t be read: {}", reason(&e)))?;
+        if bytes.starts_with(MARK) {
+            found.push(bytes);
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -102,5 +135,22 @@ mod tests {
         );
         let why = write_locked(&dir.path().join("off"), b"FINLOCK1").unwrap_err();
         assert!(why.contains("isn’t there right now"));
+    }
+
+    #[test]
+    fn reads_only_the_locked_files_of_phones() {
+        let dir = tempdir().unwrap();
+        assert_eq!(from_phones(dir.path()), Ok(vec![]));
+        let put = |name: &str, bytes: &[u8]| fs::write(dir.path().join(name), bytes).unwrap();
+        put(LOCKED, b"FINLOCK1 of the tool");
+        put("From a phone abc.locked", b"FINLOCK1 typed");
+        put("From a phone abc.txt", b"FINLOCK1 other");
+        put("From a phone def.locked", b"open");
+        put("From a phone big.locked", &vec![b'x'; 1_000_001]);
+        assert_eq!(
+            from_phones(dir.path()),
+            Ok(vec![b"FINLOCK1 typed".to_vec()])
+        );
+        assert!(from_phones(&dir.path().join("off")).is_err());
     }
 }

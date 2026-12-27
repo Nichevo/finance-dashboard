@@ -10,7 +10,7 @@
 import type { AppConfig } from '../config/appConfig';
 import { toNumber } from '../data/types';
 import type { Outcome, Plan, PlanYear } from './future';
-import { project } from './future';
+import { growthDefs, project } from './future';
 import type { Ledger } from '../data/ledger';
 import { balanceAt } from './home';
 import type { AssumptionDef, Assumptions } from './scenario';
@@ -86,8 +86,7 @@ export function jobLossDefs(plan: Plan, cfg: AppConfig): AssumptionDef[] {
     { key: 'lossAge', label: 'Job lost at age', min: now + 1, max: lastLoss, step: 1, default: Math.min(lastLoss, Math.max(now + 1, n('jobloss_age', 50))), format: 'number' },
     { key: 'then', label: 'Then', min: 0, max: 3, step: 1, default: 3, format: 'choice', options: [...THEN] },
     ...(hasTiers(plan) ? [{ key: 'tier', label: 'Spending from then on', min: 0, max: 2, step: 1, default: 1, format: 'choice' as const, options: [...TIERS] }] : []),
-    { key: 'ret', label: 'Return before tax', min: 0.03, max: 0.12, step: 0.005, default: n('whatif_return', 0.08), format: 'percent' },
-    { key: 'inflation', label: 'Inflation', min: 0.01, max: 0.06, step: 0.001, default: n('whatif_inflation', 0.03), format: 'percent' },
+    ...growthDefs(plan),
     { key: 'inherit', label: 'Include inheritances', min: 0, max: 1, step: 1, default: 1, format: 'toggle' },
     ...(plan.years.some((y) => y.parts.partner_income > 0) ? [{ key: 'partner', label: "Include your partner's income", min: 0, max: 1, step: 1, default: 1, format: 'toggle' as const }] : []),
   ];
@@ -105,7 +104,7 @@ export interface JobContext {
 export function jobLoss(plan: Plan, a: Assumptions, cfg: AppConfig, ctx: JobContext): Outcome {
   const now = plan.years[plan.start].age;
   const L = a.lossAge, then = a.then as Then, tier = (a.tier ?? 0) as Tier;
-  const base = { ...a, partAge: plan.partAge, fullAge: plan.fullAge, partShare: plan.partShare, pensionAge: num(cfg, 'pension_planning_age', plan.pensionAge), spend: 0, costRise: 0, fall: 0 };
+  const base = { ...a, partAge: plan.partAge, fullAge: plan.fullAge, partShare: plan.partShare, pensionAge: plan.pensionAge, spend: 0, costRise: 0, fall: 0 };
   const lump = redundancy(ctx.inputs, ctx.grossAnnual, L - now).net;
   return project(plan, base, cfg, {
     income: (age, fullPay, usual) => {
@@ -120,8 +119,6 @@ export function jobLoss(plan: Plan, a: Assumptions, cfg: AppConfig, ctx: JobCont
     locked: { amount: ctx.locked, untilAge: ctx.lockedUntil },
   });
 }
-
-const num = (cfg: AppConfig, k: string, fb: number) => (Number.isFinite(toNumber(cfg.settings[k])) ? toNumber(cfg.settings[k]) : fb);
 
 export interface JobCell {
   age: number;
@@ -162,7 +159,8 @@ export function grossAnnualPay(ledger: Ledger): number {
     }
     if (vals.length) return (vals.reduce((a, b) => a + b, 0) / vals.length) * 12;
   }
-  return num(ledger.data.config, 'gross_annual_pay', 0);
+  const set = toNumber(ledger.data.config.settings.gross_annual_pay);
+  return Number.isFinite(set) ? set : 0;
 }
 
 /** Locked savings at the last actual month (balance rows in group "locked"). */

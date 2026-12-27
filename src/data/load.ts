@@ -10,6 +10,7 @@
  * columns found last time, and checks that the AppConfig tab and the header
  * rows are still the same. Only if they changed does it read again step by step.
  */
+import type { CanEnter } from './entries';
 import type { AppConfig, FieldDef } from '../config/appConfig';
 import { CONFIG_RANGE, headerRow, parseConfig } from '../config/appConfig';
 import { parseSpreadsheetId } from '../google/sheets';
@@ -37,6 +38,8 @@ export interface SheetData {
   headers?: Record<string, string[] | null>;
   /** Fingerprint of everything read, so an unchanged sheet doesn't redraw the screens. */
   signature?: string;
+  /** What can be typed here for the Finance Tool, when this is its copy. */
+  can?: CanEnter;
   /** How the last read went (shown in More). */
   stats?: LoadStats;
 }

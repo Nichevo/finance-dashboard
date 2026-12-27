@@ -3,7 +3,9 @@ import { buildLedger, type Ledger } from '../../../src/data/ledger';
 import { lock, newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
 import { onTrack } from '../../../src/model/onTrack';
+import { project, whatIfDefs } from '../../../src/model/future';
 import { planOf } from '../../../src/model/planOf';
+import { defaultsOf } from '../../../src/model/scenario';
 import { appSheet, fieldOf } from '../sample/app';
 import { investmentsCopy } from '../sample/investments';
 import { TODAY } from '../sample/loaded';
@@ -12,6 +14,8 @@ import { emptyBook, makeTxn, type Book } from './book';
 import { copyForApp, onTrackIn, planHeadersIn, readForApp, workbooksOf, type AppPart } from './forApp';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
+import { planIn, runsOut } from './graphs';
+import { pathOf } from './planRisks';
 import { sharesCopy } from '../sample/shares';
 import { enter } from './planEdit';
 import { addYear } from './planYears';
@@ -184,6 +188,29 @@ describe('the copy for the app', () => {
     expect(data.config.settings.years_marker).toBe('By year:');
     expect(() => readToolCopy('{"app":"Something else"}')).toThrow('isn’t a copy');
     expect(() => readToolCopy(text.replace('"version":1', '"version":2'))).toThrow('newer');
+  });
+});
+
+describe('the answer about retirement', () => {
+  const NOW = new Date(LOADED);
+  const both = (b: Book) => {
+    const ledger = ledgerOf(b, part);
+    const plan = planOf(ledger, NOW)!;
+    const [headers, name] = [planHeadersIn(part), 'Stop early'];
+    const place = planIn(b.tabs.find((t) => t.name === name)!, headers)!;
+    return { plan, app: project(plan, defaultsOf(whatIfDefs(plan)), ledger.data.config), here: pathOf(b, name, headers, place.worth[0].col, NOW)! };
+  };
+
+  it('is the same on the FIRE screen as on Future in the app', () => {
+    // The plan as it is, with a return of 9%, and one that spends all of it.
+    const returns = (v: number) => enterCells(book, 'Stop early', [{ row: 4, col: 2, to: { v } }]);
+    for (const b of [book, returns(0.09), enterCells(book, 'Stop early', [{ row: 8, col: 2, to: { v: 47 } }])]) {
+      const { app, here } = both(b);
+      expect(app.path.map((p) => p.age)).toEqual(here.ages);
+      app.path.forEach((p, i) => expect(Math.abs(p.balance - here.now[i])).toBeLessThan(1));
+      expect(app.runsOut).toBe(runsOut(here.ages, here.now));
+    }
+    expect([both(book).plan.ret, both(returns(0.09)).plan.ret]).toEqual([0.05, 0.09]);
   });
 });
 

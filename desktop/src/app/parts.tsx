@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Book, Txn } from '../model/book';
 import { dateLabel, dayLabel, monthLabel } from '../model/dates';
 import { besidesAt, figuresOf, soFar } from '../model/figures';
+import { isPart, wholeAmount, type Part } from '../model/split';
 import { TABLE_NAMES } from '../model/statements';
 import { matcherFor } from '../model/suggest';
 import { catKey } from '../model/text';
@@ -11,6 +12,7 @@ import { rowsOf } from '../model/work';
 import { categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
 import { foreign, money, plural, rowMoney } from './format';
+import { SplitDialog } from './SplitDialog';
 
 export function Amount({ row }: { row: Txn }) {
   const m = rowMoney(row);
@@ -19,6 +21,7 @@ export function Amount({ row }: { row: Txn }) {
     <span className={m.in ? 'amount in' : 'amount'}>
       {m.text}
       {other && <small>{other}</small>}
+      {isPart(row) && <small>part of {foreign(row) ? `${wholeAmount(row).toFixed(2)} ${row.currency}` : money(wholeAmount(row))}</small>}
     </span>
   );
 }
@@ -116,40 +119,52 @@ interface RowTableProps {
   lastFor: (row: Txn) => ReactNode;
   /** Rows from more than one year need the year in their date. */
   years?: boolean;
+  onSplit: (id: string, parts: Part[]) => void;
 }
 
-export function RowTable({ book, rows, names, onChoose, last, lastFor, years }: RowTableProps) {
+export function RowTable({ book, rows, names, onChoose, last, lastFor, years, onSplit }: RowTableProps) {
+  const [splitting, setSplitting] = useState<Txn | null>(null);
   return (
-    <table className="rows transactions">
-      <thead>
-        <tr>
-          <th className="date">Date</th>
-          <th>Paid to</th>
-          <th className="number">Amount</th>
-          <th className="category-cell">Category</th>
-          <th className="last">{last}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.id}>
-            <td className="date" title={dateLabel(r.date)}>
-              {years ? `${dayLabel(r.date)} ${r.date.slice(2, 4)}` : dayLabel(r.date)}
-            </td>
-            <td>
-              <Payee row={r} />
-            </td>
-            <td className="number">
-              <Amount row={r} />
-            </td>
-            <td>
-              <EditableCategory row={r} names={names} onChoose={onChoose} guesses={() => matcherFor(book).suggest(r).guesses.filter((g) => g !== r.category)} />
-            </td>
-            <td className="last">{lastFor(r)}</td>
+    <>
+      <table className="rows transactions">
+        <thead>
+          <tr>
+            <th className="date">Date</th>
+            <th>Paid to</th>
+            <th className="number">Amount</th>
+            <th className="category-cell">Category</th>
+            <th className="last">{last}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className="date" title={dateLabel(r.date)}>
+                {years ? `${dayLabel(r.date)} ${r.date.slice(2, 4)}` : dayLabel(r.date)}
+              </td>
+              <td>
+                <Payee row={r} />
+              </td>
+              <td className="number">
+                <Amount row={r} />
+              </td>
+              <td>
+                <span className="with-split">
+                  <EditableCategory row={r} names={names} onChoose={onChoose} guesses={() => matcherFor(book).suggest(r).guesses.filter((g) => g !== r.category)} />
+                  {!r.sheetRow && (
+                    <button className="link small" onClick={() => setSplitting(r)} title="Split it over more than one category" aria-label={`Split ${r.who}, ${dayLabel(r.date)}`}>
+                      Split
+                    </button>
+                  )}
+                </span>
+              </td>
+              <td className="last">{lastFor(r)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {splitting && <SplitDialog book={book} row={splitting} names={names} onSplit={onSplit} onClose={() => setSplitting(null)} />}
+    </>
   );
 }
 
@@ -184,7 +199,7 @@ function FromPlanning({ book, category, month, rows }: { book: Book; category: s
 }
 
 /** The rows behind one figure. */
-export function RowsDialog({ book, category, month, names, onChoose, onClose }: { book: Book; category: string; month: string; names: CategoryName[]; onChoose: (id: string, category: string) => void; onClose: () => void }) {
+export function RowsDialog({ book, category, month, names, onChoose, onSplit, onClose }: { book: Book; category: string; month: string; names: CategoryName[]; onChoose: (id: string, category: string) => void; onSplit: (id: string, parts: Part[]) => void; onClose: () => void }) {
   const rows = rowsOf(book, category, month);
   const sum = rows.reduce((n, r) => n + (r.kind === 'card' ? r.amount : r.kind === 'account' ? -r.amount : -(r.nzd ?? 0)), 0);
   return (
@@ -193,7 +208,7 @@ export function RowsDialog({ book, category, month, names, onChoose, onClose }: 
       <FromPlanning book={book} category={category} month={month} rows={rows} />
       {rows.length > 0 && (
         <div className="scroll">
-          <RowTable book={book} rows={rows} names={names} onChoose={onChoose} last="Where" lastFor={placeOf} />
+          <RowTable book={book} rows={rows} names={names} onChoose={onChoose} onSplit={onSplit} last="Where" lastFor={placeOf} />
         </div>
       )}
     </Dialog>

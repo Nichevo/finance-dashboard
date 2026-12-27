@@ -32,6 +32,8 @@ export interface DemoComputer extends Computer {
   /** What is kept of what the app reads, and the locked copy that the app gets. */
   appPart: string | null;
   locked: Uint8Array | null;
+  /** The locked files that phones put next to it. */
+  phones: Uint8Array[];
   /** What is published, newest first, which key opens it, and whether something was installed. */
   published: NewVersion[];
   versionKey: string;
@@ -76,6 +78,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
     spreadsheets: new Map(),
     appPart: null,
     locked: null,
+    phones: [],
     wanted: { symbols: [], since: {} },
     published: ['A made-up graph of widgets', 'Widgets sort by size', 'Widgets in two colours'].map((what, i) => ({ version: `1.${i ? 4 : 5}.${i === 1 ? 1 : 0}`, what, at: new Date(started - (i * 3 + 1) * 24 * 60 * MINUTE).toISOString(), bytes: 5_000_000 })),
     versionKey: 'github_pat_EXAMPLE',
@@ -145,6 +148,7 @@ export function demoComputer(options: Options = {}): DemoComputer {
     writeLocked: async (bytes) => {
       me.locked = bytes;
     },
+    phoneFiles: async () => me.phones,
     prices: async () => (options.hasPrices && me.wanted.symbols.length ? fakePrices(me.wanted.symbols, new Date()) : null),
     pastPrices: async () => (options.hasPrices && Object.keys(me.wanted.since).length ? fakePast(me.wanted.since, new Date()) : null),
     wantPrices: async (wanted) => {

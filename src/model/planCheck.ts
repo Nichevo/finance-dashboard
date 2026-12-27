@@ -1,7 +1,7 @@
 /**
- * Plan check: the yearly plan re-run on its own terms (its own return, no
- * inflation adjustment, its own pension age), then with one assumption
- * changed at a time, to show which ones the plan leans on.
+ * Plan check: the yearly plan as it is, then with one assumption changed at a
+ * time, to show which ones the plan leans on. The last one is what your usual
+ * return and inflation would make of it.
  *
  * Pure function of the plan, settings, the reference figures and the recent
  * gap between what you spend and the plan's spending model.
@@ -9,9 +9,9 @@
 import type { AppConfig } from '../config/appConfig';
 import { toNumber } from '../data/types';
 import type { Outcome, Plan } from './future';
-import { hasPartnerIncome, project } from './future';
+import { project, taxDrag, whatIfDefs } from './future';
 import type { Reference } from './reference';
-import type { Assumptions } from './scenario';
+import { defaultsOf, type Assumptions } from './scenario';
 
 export interface CheckCase {
   key: string;
@@ -42,22 +42,17 @@ export interface CheckInputs {
 export function planCheck(plan: Plan, cfg: AppConfig, ref: Reference, inp: CheckInputs): PlanCheck {
   const s = (k: string) => toNumber(cfg.settings[k]);
   const pick = (...xs: number[]) => xs.find((x) => Number.isFinite(x)) as number;
-  const drag = pick(s('fif_drag'), 0.014);
-  const planReturn = pick(ref.num('plan_return'), s('plan_return'), 0.06);
-  const yourReturn = pick(s('whatif_return'), 0.08);
+  const drag = taxDrag(cfg);
+  const yourReturn = pick(s('whatif_return'), 0.08), inflation = pick(s('whatif_inflation'), 0.03);
   const planningPension = pick(ref.num('pension_age_plan'), s('pension_planning_age'), plan.pensionAge);
   const stress = pick(ref.num('cost_stress'), 0.015);
   const fall = Math.abs(pick(ref.num('severe_fall'), -0.4));
   const lockedAge = pick(s('locked_until_age'), ref.num('ks_age'), 65);
 
-  // The plan's own terms: its own return as it is, nothing taken off for tax drag or inflation.
-  const own: AppConfig = { ...cfg, settings: { ...cfg.settings, fif_drag: '0' } };
-  const base: Assumptions = {
-    ret: planReturn, inflation: 0, partAge: plan.partAge, fullAge: plan.fullAge, partShare: plan.partShare,
-    pensionAge: plan.pensionAge, spend: 0, costRise: 0, fall: 0, inherit: 1, ...(hasPartnerIncome(plan) ? { partner: 1 } : {}),
-  };
+  const planReturn = plan.ret;
+  const base = defaultsOf(whatIfDefs(plan));
   const pct = (x: number) => `${+(x * 100).toFixed(1)}%`;
-  const run = (over: Partial<Assumptions>, opts = {}) => project(plan, { ...base, ...over } as Assumptions, own, opts);
+  const run = (over: Partial<Assumptions>, opts = {}) => project(plan, { ...base, ...over } as Assumptions, cfg, opts);
   const cases: CheckCase[] = [
     { key: 'asis', label: 'As the plan has it', detail: `${pct(planReturn)} return, pension from ${plan.pensionAge}`, outcome: run({}) },
     { key: 'noinherit', label: 'No inheritances', detail: 'Leave out every inheritance', outcome: run({ inherit: 0 }) },
@@ -81,6 +76,11 @@ export function planCheck(plan: Plan, cfg: AppConfig, ref: Reference, inp: Check
   if (yourReturn - drag > planReturn) {
     cases.push({ key: 'return', label: `Your usual ${pct(yourReturn)} return`, detail: `Less ${pct(drag)} tax drag, instead of the plan's ${pct(planReturn)}`, outcome: run({ ret: yourReturn - drag }) });
   }
+  cases.push({
+    key: 'inflation', label: `${pct(yourReturn)} return and ${pct(inflation)} inflation`,
+    detail: `Less ${pct(drag)} tax drag, with costs, pay and pension rising along. In today's dollars`,
+    outcome: run({ ret: yourReturn - drag, inflation }),
+  });
 
   const ahead = plan.years.slice(plan.start).filter((y) => y.expenses > 0 && y.year >= inp.modelFrom);
   const spendGrowth = ahead.length > 1 ? (ahead[ahead.length - 1].expenses / ahead[0].expenses) ** (1 / (ahead.length - 1)) - 1 : NaN;

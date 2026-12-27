@@ -10,12 +10,14 @@ import { withOverallTotals } from './planColumns';
 import type { Priced } from './priced';
 import type { Shape } from './shape';
 import type { Share } from './shares';
+import { inOnePiece, isPart, wholeId } from './split';
 import { COLUMNS, KINDS, facts, type Balance, type Facts, type Kind, type Statement } from './statements';
 import { readTabs, writeTabs } from './tabFile';
 import { withOwnLooks } from './tabLooks';
 import type { PlanReset } from './resets';
 import type { Tab } from './tabs';
 import { catKey, cents, squash } from './text';
+import type { PlanTry } from './planTry';
 import type { OwnWay } from './variables';
 import { emptyRates, nextNzd, type WiseRates } from './wise';
 import type { OtherWorkbook } from './workbooks';
@@ -146,6 +148,8 @@ export type ByMonth<T = number> = Record<string, Record<string, T>>;
  * lines that the tool put in a table with prices, and version 6 the looks that cells were given here.
  */
 const VERSION = 6;
+/** A file with a payment that is split. A tool that doesn't know about that would add the payment a second time. */
+const WITH_PARTS = 7;
 
 export interface Book {
   version: typeof VERSION;
@@ -204,6 +208,12 @@ export interface Book {
   variables: Record<string, Record<string, OwnWay>>;
   /** The plan by age as it was each time that it was reset, oldest first. The last one is what counts. */
   resets: PlanReset[];
+  /** By month, the steps of its list that you ticked yourself (see `monthly.ts`). */
+  ticked?: Record<string, string[]>;
+  /** The entries from a phone that were dealt with, oldest first (see `fromPhone.ts`). */
+  fromPhone?: string[];
+  /** What is tried out in the plan (see `planTry.ts`). Missing when nothing is. */
+  tries?: PlanTry[];
   /**
    * Cells of the planning tab that were changed here and aren't in Google yet, with what was entered there. `added`
    * means that adding a year filled the cell, and nobody typed in it since. "growth" stands for the row with how much
@@ -237,7 +247,7 @@ export interface Added {
 
 /** Adds a statement's new rows. Rows the book already has are skipped, however often a file repeats them. */
 export function addStatement(book: Book, s: Statement, now: string): Added {
-  const have = new Set(book.rows.filter((r) => r.kind === s.kind).map((r) => r.id));
+  const have = new Set(book.rows.filter((r) => r.kind === s.kind).map(wholeId));
   const rows: Txn[] = [];
   let sum = 0;
   let rates = book.rates;
@@ -321,7 +331,7 @@ export function checkWise(book: Book): BalanceCheck[] {
   const at = COLUMNS.wise.indexOf('Running Balance');
   const after = (r: Txn) => cents(Number(r.raw[at]));
   const byCurrency = new Map<string, Txn[]>();
-  for (const r of book.rows) {
+  for (const r of inOnePiece(book.rows)) {
     if (r.kind !== 'wise' || r.raw[at].trim() === '') continue;
     const had = byCurrency.get(r.currency);
     if (had) had.push(r);
@@ -354,7 +364,7 @@ export function writeBook(book: Book): string {
   const { rows, forecast, extra, typed, entered, words, worth, expect, changed, tabs, workbooks, behind, resets, ...rest } = book;
   const lines = rows.map((r) => JSON.stringify([r.kind, r.raw, r.category ?? null, r.by ?? null, r.month ?? null, r.nzd ?? null, r.file ?? null, r.sheetRow ?? null]));
   const about = {
-    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have rows and columns that Google doesn’t have yet or still has (steps), widths of your own (wide), how many rows and columns stay in view here (stays), by cell the number of the look that Google has where it got another one here (dressed), whether they were made here (made) or have another name in Google (was), and then what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. Tabs that were removed here and Google still has are in a list (gone). What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). So are the tabs of the other workbooks that the app reads (workbooks), each with the setting of the app that has its link. Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it.',
+    about: 'Bank rows with their categories. Each row: table, the bank file’s own columns, category ("" = not counted, null = to decide), who set it, month if moved, NZ dollars (Wise), statement file, row in the Google sheet. A payment that is split has a row for each part, and the bank’s number of it says which part it is and what the payment was, such as (1/2 of 120.00). By month: forecasts, what the planning formulas add to the rows (extra), figures that count instead of them (typed), what is entered for the months ahead, for a year’s budget, and in every month for the columns that say more about another one (entered), notes (words), what each holding was worth (worth) or is expected to be worth (expect), and what Google has where something was changed here (changed). A formula has the key of a column in [brackets]. The other tabs of the workbook (tabs) have rows and columns that Google doesn’t have yet or still has (steps), widths of your own (wide), how many rows and columns stay in view here (stays), by cell the number of the look that Google has where it got another one here (dressed), whether they were made here (made) or have another name in Google (was), and then what is in their cells, row by row, and the numbers of their looks: ^ is the formula of the cell above, moved down, and < the one of the cell before it, moved to the right. Tabs that were removed here and Google still has are in a list (gone). What their formulas look at in the planning and bank tabs, and the tool has no figures for, is there the same way (behind). So are the tabs of the other workbooks that the app reads (workbooks), each with the setting of the app that has its link. Each time that the plan by age was reset, what it had then is kept (resets): the investments that it starts from, each year with what they are worth at its end and what goes in, by age what the plan says, and what was typed into it. The steps of a month’s list that you ticked yourself are there by month (ticked). The entries from a phone that were dealt with are there by their numbers (fromPhone). What was tried out in the plan has a name and what is typed for it by month (tries); none of it is in the plan.',
     columns: COLUMNS,
   };
   const byMonth = Object.entries({ forecast, extra, typed, entered, words, worth, expect, changed }).map(([name, months]) => {
@@ -364,7 +374,7 @@ export function writeBook(book: Book): string {
   const sheets = Object.entries({ tabs, behind }).map(([name, some]) => ` "${name}": ${writeTabs(some)},\n`);
   sheets.push(` "workbooks": [${workbooks.map(({ tabs: its, ...w }) => `\n ${JSON.stringify(w).slice(0, -1)},"tabs":${writeTabs(its)}}`).join(',')}\n ],\n`);
   sheets.push(` "resets": [${resets.map((r) => `\n  ${JSON.stringify(r)}`).join(',')}\n ],\n`);
-  return `${JSON.stringify({ ...about, ...rest }, null, 1).slice(0, -2)},\n${byMonth.join('')}${sheets.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
+  return `${JSON.stringify({ ...about, ...rest, version: rows.some(isPart) ? WITH_PARTS : VERSION }, null, 1).slice(0, -2)},\n${byMonth.join('')}${sheets.join('')} "rows": [\n${lines.join(',\n')}\n ]\n}\n`;
 }
 
 export function readBook(text: string): Book {
@@ -375,7 +385,7 @@ export function readBook(text: string): Book {
     throw new Error('The master file can’t be read. It may be half-saved or edited by hand. Use the newest file in its backups folder.');
   }
   if (typeof j.version !== 'number' || !Array.isArray(j.rows)) throw new Error('This isn’t the tool’s master file.');
-  if (j.version > VERSION) throw new Error('This master file was saved by a newer version of the tool. Update the tool first.');
+  if (j.version > WITH_PARTS) throw new Error('This master file was saved by a newer version of the tool. Update the tool first.');
   const rows = (j.rows as unknown[][]).map((a) => {
     const [kind, raw, category, by, month, nzd, file, sheetRow] = a as [Kind, string[], string | null, Txn['by'] | null, string | null, number | null, string | null, number | null];
     if (!KINDS.includes(kind) || !Array.isArray(raw)) throw new Error('The master file has a row the tool can’t read.');

@@ -803,3 +803,8 @@ button.st-row:hover { background: var(--accent-soft); }
 .st-mix .weight-track { display: block; }
 @media (max-width: 759px) { .st-sorts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .st-sorts button { flex: none; } }
 @media (min-width: 760px) { .extra-card .reacts-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.enter select { font: inherit; font-size: 16px; padding: 8px 10px; min-height: 44px; width: 100%; border-radius: 10px; border: 1px solid var(--field); background: var(--bg); color: var(--text); }
+.enter-list { list-style: none; padding: 0; margin: 8px 0; }
+.enter-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; border-top: 1px solid var(--grid); }
+.enter-list li span span { display: block; }
+.enter-card { width: 100%; margin: 12px 0 4px; }

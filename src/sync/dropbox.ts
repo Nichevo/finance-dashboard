@@ -12,7 +12,8 @@
  *   revokes it. Only the stores in SYNCED_KEYS are written to Dropbox: never
  *   sheet data, the sheet ID or the Google token.
  * - The Finance Tool can leave its locked copy in the same folder. The app
- *   only reads that file.
+ *   only reads that file. What you type for the tool goes into a locked file
+ *   of this device, next to it.
  */
 import type { Store } from './merge';
 import { mergeStores, SYNCED_KEYS } from './merge';
@@ -129,17 +130,24 @@ export async function readFile(name: string): Promise<Uint8Array<ArrayBuffer> | 
   return r && new Uint8Array(await r.arrayBuffer());
 }
 
-async function upload(token: string, stores: Store): Promise<void> {
+async function put(token: string, path: string, body: BodyInit): Promise<void> {
   const r = await fetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/octet-stream',
-      'Dropbox-API-Arg': JSON.stringify({ path: FILE, mode: 'overwrite', mute: true }),
+      'Dropbox-API-Arg': JSON.stringify({ path, mode: 'overwrite', mute: true }),
     },
-    body: JSON.stringify({ version: 1, savedAt: new Date().toISOString(), stores }),
+    body,
   });
   if (!r.ok) throw new Error(`Couldn't write to Dropbox (${r.status}).`);
+}
+
+const upload = (token: string, stores: Store) => put(token, FILE, JSON.stringify({ version: 1, savedAt: new Date().toISOString(), stores }));
+
+/** Only for what is locked: see `sync/entries.ts`. */
+export async function writeFile(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<void> {
+  await put(await accessToken(), `/${name}`, bytes);
 }
 
 function localStores(): Store {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SavedScenario, ScenarioKind } from '../model/saved';
-import { addScenario, differences, parseSaved, removeScenario } from '../model/saved';
+import { addScenario, differences, parseSaved, removeScenario, toAfterTax } from '../model/saved';
 import type { AssumptionDef, Assumptions } from '../model/scenario';
 import { sanitise } from '../model/scenario';
 import { formatValue } from './AssumptionControls';
@@ -9,9 +9,9 @@ import { LineChart } from './LineChart';
 
 const KEY = 'dashboard.scenarios.v1';
 
-function load(): SavedScenario[] {
+function load(drag: number): SavedScenario[] {
   try {
-    return parseSaved(localStorage.getItem(KEY));
+    return toAfterTax(parseSaved(localStorage.getItem(KEY)), drag);
   } catch {
     return [];
   }
@@ -25,7 +25,7 @@ export interface Summary {
 }
 
 /** Save the current settings under a name, and compare any two side by side. */
-export function SavedScenarios({ kind, defs, values, onUse, summarise, ages, fmtY }: {
+export function SavedScenarios({ kind, defs, values, onUse, summarise, ages, fmtY, drag }: {
   kind: ScenarioKind;
   defs: AssumptionDef[];
   values: Assumptions;
@@ -33,8 +33,10 @@ export function SavedScenarios({ kind, defs, values, onUse, summarise, ages, fmt
   summarise: (v: Assumptions) => Summary;
   ages: string[];
   fmtY: (n: number) => string;
+  /** What tax takes off a return, for scenarios that were saved with the one before tax. */
+  drag: number;
 }) {
-  const [all, setAll] = useState<SavedScenario[]>(load);
+  const [all, setAll] = useState<SavedScenario[]>(() => load(drag));
   const [name, setName] = useState('');
   const mine = all.filter((s) => s.kind === kind);
   const [left, setLeft] = useState('current');
@@ -54,7 +56,7 @@ export function SavedScenarios({ kind, defs, values, onUse, summarise, ages, fmt
   const a = pick(left), b = pick(right);
   const save = () => {
     if (!name.trim()) return;
-    const next = addScenario(all, { name, kind, values, savedAt: new Date().toISOString() });
+    const next = addScenario(all, { name, kind, values, afterTax: true, savedAt: new Date().toISOString() });
     setAll(next);
     const saved = next.find((x) => x.kind === kind && x.name.toLowerCase() === name.trim().toLowerCase());
     if (saved && (!right || right === 'current')) setRight(saved.id);
