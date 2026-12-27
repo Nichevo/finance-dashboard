@@ -46,6 +46,17 @@ is worth from the 21st. A button at each step goes to its screen.
 - You tick the rest yourself, or a step that doesn't count this time. Your ticks are in the master file, so every PC has them.
 - The number in the menu is how many steps wait for you now. Without a Google sheet, the steps for Google aren't there.
 
+## Splitting a payment
+
+**Split** beside a row on **Statements** puts one payment in more than one category. Type what each part came to; the last one gets what is left.
+
+- Each part is a row of its own from then on, in every total, in the app and in Google. The bank's number of the payment gets
+  something behind it, such as `(1/2 of 120.00)`, so the tool still knows the payment when a statement has it again.
+- **Copy for Google** pastes a row for each part. A payment that is in Google already can't be split here: do that there, and load a fresh copy.
+- **Split** on a part changes it, or puts it back in one piece. Where only one of the two has a payment split, a fresh copy goes by Google's.
+- What you split isn't used to guess the next payment.
+- A master file with a split payment can't be opened by a version before 0.31.0, which would add the payment a second time.
+
 ## Settings and Synced
 
 Both are at the bottom of the menu, on every screen. **Synced** says when everything was last up to date. The tool does that by itself when
@@ -94,6 +105,18 @@ are over are orange and have what the bank rows come to. The ones after them are
   go on like those of the year before, without the costs that only come once.
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
   or group.
+
+### Trying out a change
+
+**Try things out** above the planning table shows what a change does, without changing the plan. Each idea has a name and is switched on and off
+by itself, so you can see one alone, or several together.
+
+- While one is on, what you type in the months ahead goes into it, and those cells are blue. Without one on, you type in the plan as usual.
+- Below the table is what is left over in each year instead of what the plan has. Months whose rules look back at a cell change along with it, and it says how many.
+- Ideas are kept in the master file, but not whether they are on: the tool always opens with the plan itself. The other screens, the app and Google
+  never see them.
+- **Put in my plan** types an idea into the plan, and then it goes to Google like other changes.
+- Categories and groups are always those of the plan. Changing them while something is on changes the plan.
 
 ## The breakdowns table
 

@@ -7,6 +7,7 @@
  * leaves the choice to you. Each choice counts from the next row on.
  */
 import { memoOf, type Book, type Txn } from './book';
+import { isPart } from './split';
 import { catKey, squash } from './text';
 
 export interface Suggestion {
@@ -93,7 +94,8 @@ export class Matcher {
   /** Counts a row whose category is known. */
   learn(t: Txn) {
     // A blank category only means "not counted" on Wise. Elsewhere it was just never filled in.
-    if (t.category === undefined || (t.category === '' && t.kind !== 'wise')) return;
+    // And one part of a payment says nothing about the next payment.
+    if (isPart(t) || t.category === undefined || (t.category === '' && t.kind !== 'wise')) return;
     const c = catKey(t.category);
     if (!this.names.has(c)) this.names.set(c, squash(t.category));
     const text = `${t.kind}|${t.match.toLowerCase()}`;

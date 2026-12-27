@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkAccount, checkWise, rowMonth, spent, type Book, type Gap, type Txn } from '../model/book';
 import { addMonths, dayLabel, monthLabel } from '../model/dates';
 import { readyForGoogle, waiting } from '../model/googleSync';
+import type { Part } from '../model/split';
 import { KINDS, TABLE_NAMES, type Kind } from '../model/statements';
 import { matcherFor, type Matcher } from '../model/suggest';
 import { catKey } from '../model/text';
@@ -12,6 +13,7 @@ import { dayRange, money, plural } from './format';
 import { MonthPanel } from './MonthPanel';
 import { Amount, Dialog, Mark, Payee, placeOf, RowsDialog, RowTable } from './parts';
 import type { Session, State } from './session';
+import { SplitDialog } from './SplitDialog';
 
 const byDate = (a: Txn, b: Txn) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
@@ -104,7 +106,8 @@ function TableCard({ book, kind, news }: { book: Book; kind: Kind; news?: TableN
 }
 
 /** The rows that need you: up to three guesses each, and a box to find another. */
-function ToSettle({ rows, matcher, names, onChoose }: { rows: Txn[]; matcher: Matcher; names: CategoryName[]; onChoose: (id: string, category: string) => void }) {
+function ToSettle({ book, rows, matcher, names, onChoose, onSplit }: { book: Book; rows: Txn[]; matcher: Matcher; names: CategoryName[]; onChoose: (id: string, category: string) => void; onSplit: (id: string, parts: Part[]) => void }) {
+  const [splitting, setSplitting] = useState<Txn | null>(null);
   const boxes = useRef(new Map<string, HTMLInputElement>());
   const upNext = useRef<string[]>([]);
   const suggestions = useMemo(() => new Map(rows.map((r) => [r.id, matcher.suggest(r)])), [rows, matcher]);
@@ -146,10 +149,14 @@ function ToSettle({ rows, matcher, names, onChoose }: { rows: Txn[]; matcher: Ma
                 placeholder={s.guesses.length ? 'Something else' : 'Type a category'}
                 onPick={(c) => pick(i, c)}
               />
+              <button className="link small" tabIndex={-1} onClick={() => setSplitting(r)}>
+                Split
+              </button>
             </span>
           </li>
         );
       })}
+      {splitting && <SplitDialog book={book} row={splitting} names={names} onSplit={onSplit} onClose={() => setSplitting(null)} />}
     </ol>
   );
 }
@@ -205,6 +212,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
   }, [book.rows, find, month]);
 
   const choose = (id: string, category: string) => session.choose(id, category);
+  const splitUp = (id: string, parts: Part[]) => session.split(id, parts);
   const waitingHere = todo.filter((r) => rowMonth(r) === month).length;
   const tabs: [Tab, string, number][] = [
     ['todo', 'Needs a category', todo.length],
@@ -278,7 +286,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
                 <p className="hint">
                   <kbd>↵</kbd> takes the first guess. Or type a few letters to find another category.
                 </p>
-                <ToSettle rows={todo} matcher={matcher} names={names} onChoose={choose} />
+                <ToSettle book={book} rows={todo} matcher={matcher} names={names} onChoose={choose} onSplit={splitUp} />
               </>
             ) : (
               <div className="done">
@@ -299,7 +307,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
 
           {tab === 'filled' &&
             (filled.length ? (
-              <RowTable book={book} rows={filled} names={names} onChoose={choose} last="Why" lastFor={(r) => <small>{matcher.suggest(r).why}</small>} />
+              <RowTable book={book} rows={filled} names={names} onChoose={choose} onSplit={splitUp} last="Why" lastFor={(r) => <small>{matcher.suggest(r).why}</small>} />
             ) : (
               <p className="done">Nothing to look over. New rows that were filled in for you show up here until they’re in Google.</p>
             ))}
@@ -307,7 +315,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
           {tab === 'all' &&
             (all.length ? (
               <>
-                <RowTable book={book} rows={all.slice(0, MOST_ROWS)} names={names} onChoose={choose} last="Where" lastFor={(r) => <small>{placeOf(r)}</small>} years={!!find} />
+                <RowTable book={book} rows={all.slice(0, MOST_ROWS)} names={names} onChoose={choose} onSplit={splitUp} last="Where" lastFor={(r) => <small>{placeOf(r)}</small>} years={!!find} />
                 {all.length > MOST_ROWS && <p className="hint">The newest {MOST_ROWS} of {all.length.toLocaleString('en-NZ')} rows. Type more to narrow it down.</p>}
               </>
             ) : (
@@ -319,7 +327,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
       </div>
 
       {pasting && <PasteDialog onAdd={(t) => session.addText(t)} onClose={() => setPasting(false)} />}
-      {open && <RowsDialog book={book} category={open} month={month} names={names} onChoose={choose} onClose={() => setOpen(null)} />}
+      {open && <RowsDialog book={book} category={open} month={month} names={names} onChoose={choose} onSplit={splitUp} onClose={() => setOpen(null)} />}
     </div>
   );
 }

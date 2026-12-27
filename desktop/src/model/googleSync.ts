@@ -10,10 +10,11 @@ import type { GoogleCopy } from './googleCopy';
 import { keepHoldings } from './holdingEdit';
 import { keepChanges, type Clash } from './planEdit';
 import { googleNames, reshape, withOurNames } from './shape';
+import { isPart, wholeId } from './split';
 import type { Kind } from './statements';
 import type { TabClash } from './tabEdit';
 import { bringOver, looksHere } from './tabList';
-import { catKey } from './text';
+import { catKey, cents } from './text';
 import { nextNzd, rateKey, type WiseRates } from './wise';
 import { colLetters } from './xlsx';
 
@@ -66,6 +67,18 @@ export function mergeGoogle(book: Book, theirs: GoogleCopy, file: string, now: s
     if (g.month) kept.month = g.month;
     return kept;
   });
+  // A payment that is split on one side only would count twice.
+  const inSheet = new Map<string, number>();
+  for (const g of copy.rows) inSheet.set(wholeId(g), (inSheet.get(wholeId(g)) ?? 0) + cents(g.amount));
+  const pieces = new Map<string, Txn[]>();
+  for (const m of mine.values()) if (isPart(m) || inSheet.has(wholeId(m))) pieces.set(wholeId(m), [...(pieces.get(wholeId(m)) ?? []), m]);
+  for (const [id, parts] of pieces) {
+    const theirs = copy.rows.find((g) => wholeId(g) === id);
+    if (!theirs || inSheet.get(id) !== parts.reduce((n, p) => n + cents(p.amount), 0)) continue;
+    for (const p of parts) mine.delete(p.id);
+    const was = parts.flatMap((p) => p.category || []);
+    if (was.length) changed.push({ row: theirs, was: [...new Set(was)].join(' + ') });
+  }
   let gone = 0;
   let rates = copy.rates;
   const own = [...mine.values()].map((r) => {

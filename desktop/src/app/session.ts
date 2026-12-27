@@ -25,6 +25,7 @@ import { findShares, type FoundShare } from '../model/sharesTab';
 import { awayIn } from '../model/resets';
 import { madeFrom, spreadsheetOf, workbookCopy } from '../model/spreadsheet';
 import { readFile, readStatement, type Kind, type Statement } from '../model/statements';
+import { split, type Part } from '../model/split';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
 import { calcOf, compareTabs, sheetTime, type TabComparison } from '../model/tabCalc';
 import { openWorkbook, type Workbook } from '../model/xlsx';
@@ -387,6 +388,12 @@ export class Session {
     if (!row) return;
     const { book, also } = choose(this.state.book, id, category);
     this.change(book, `${row.who}: ${category || 'not counted'}`, also.length ? `Filled in ${count(also.length, 'more row')} like it.` : undefined);
+  }
+
+  /** Splits a payment over these categories. One part puts it back in one piece. */
+  split(id: string, parts: Part[]) {
+    const row = this.state.book.rows.find((r) => r.id === id);
+    if (row) this.plan((b) => split(b, id, parts), parts.length > 1 ? `${row.who} in ${count(parts.length, 'part')}` : `${row.who} in one piece`);
   }
 
   // ---- the planning table ----
