@@ -5,7 +5,7 @@ import { investmentsCopy } from '../sample/investments';
 import type { Wanted } from '../model/prices';
 import { fakePast, fakePrices, sharesCopy } from '../sample/shares';
 import { fakeRows } from '../sample/world';
-import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type NewVersion, type SavedBook, type Settings, type Versions } from './computer';
+import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type NewVersion, type SavedBook, type Settings, type Unsaved, type Versions } from './computer';
 
 const ROOT = 'C:\\Dropbox\\Money';
 const STATEMENTS = `${ROOT}\\Statements`;
@@ -19,6 +19,12 @@ export interface DemoComputer extends Computer {
   saved: SavedBook | null;
   /** Versions that were given up. */
   aside: string[];
+  /** The backups next to the master file, by name. */
+  backupFiles: Map<string, string>;
+  /** What couldn't be saved when the window closed, newest last. */
+  notSaved: Unsaved[];
+  /** Closes the window. */
+  close: () => Promise<void>;
   /** The spare backups, by day. Null while the place for them is off. */
   spare: Map<string, string> | null;
   /** The spreadsheet copies, by name. */
@@ -63,6 +69,9 @@ export function demoComputer(options: Options = {}): DemoComputer {
     copied: [],
     saved: null,
     aside: [],
+    backupFiles: new Map(),
+    notSaved: [],
+    close: async () => {},
     spare: new Map(),
     spreadsheets: new Map(),
     appPart: null,
@@ -90,11 +99,34 @@ export function demoComputer(options: Options = {}): DemoComputer {
     stamp: async () => me.saved?.stamp ?? null,
     writeBook: async (_folder, text, was) => {
       if (was !== null && (me.saved?.stamp ?? '') !== was) throw new ChangedElsewhere();
+      if (me.saved) {
+        const day = was === null ? `${today()} 12.00.00 replaced` : today();
+        if (was === null || !me.backupFiles.has(`Finance master ${day}.json`)) me.backupFiles.set(`Finance master ${day}.json`, me.saved.text);
+      }
       me.saved = { text, stamp: String(Number(me.saved?.stamp ?? 0) + 1) };
       return me.saved.stamp;
     },
     setAside: async (_folder, text) => {
       me.aside.push(text);
+    },
+    backups: async (spare) => {
+      if (!spare) return [...me.backupFiles].map(([name, text]) => ({ name, bytes: text.length }));
+      if (!me.spare) throw new Error(`The folder ${SPARE} isn’t there right now.`);
+      return [...me.spare].map(([day, text]) => ({ name: `Finance master ${day}.json`, bytes: text.length }));
+    },
+    readBackup: async (name, spare) => {
+      const text = spare ? me.spare?.get(name.slice(15, 25)) : me.backupFiles.get(name);
+      if (text === undefined) throw new Error(`${name} isn’t there any more.`);
+      return text;
+    },
+    keepUnsaved: async (_folder, text) => {
+      const name = `Unsaved ${me.notSaved.length + 1}.json`;
+      me.notSaved.push({ name, at: Date.now(), text });
+      return name;
+    },
+    unsaved: async () => me.notSaved[me.notSaved.length - 1] ?? null,
+    dropUnsaved: async (name) => {
+      me.notSaved = me.notSaved.filter((u) => u.name !== name);
     },
     keepSpare: async (): Promise<Kept> => {
       if (!me.spare) throw new Error(`The folder ${SPARE} isn’t there right now.`);
@@ -135,7 +167,9 @@ export function demoComputer(options: Options = {}): DemoComputer {
       me.copied.push(text);
       await options.copyToClipboard?.(text);
     },
-    beforeClose: () => {},
+    beforeClose: (finish) => {
+      me.close = finish;
+    },
   };
   return me;
 }

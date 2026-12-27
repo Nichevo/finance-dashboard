@@ -96,11 +96,11 @@ pub fn write(
         return Ok(stamp);
     }
     if let Some(bytes) = there {
-        if was.is_none() {
-            back_up(folder, &format!("{STEM} {} replaced.json", at(now)), &bytes)?;
-        }
         let daily = daily(now.date());
-        if !folder.join(BACKUPS).join(&daily).exists() {
+        if was.is_none() {
+            // It may well be damaged, so it doesn't become the backup of the day.
+            back_up(folder, &format!("{STEM} {} replaced.json", at(now)), &bytes)?;
+        } else if !folder.join(BACKUPS).join(&daily).exists() {
             back_up(folder, &daily, &bytes)?;
             prune(&folder.join(BACKUPS));
         }
@@ -172,6 +172,51 @@ pub fn prune(backups: &Path) {
             let _ = fs::remove_file(path);
         }
     }
+}
+
+/// An earlier version of the master file.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Backup {
+    pub name: String,
+    pub bytes: u64,
+}
+
+/// The folder next to the master file that has its backups.
+pub fn backups_of(folder: &Path) -> PathBuf {
+    folder.join(BACKUPS)
+}
+
+/// The earlier versions in a folder with backups, by name.
+pub fn backups(place: &Path) -> Result<Vec<Backup>, String> {
+    let entries = match fs::read_dir(place) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        other => other.map_err(|e| format!("The backups couldn’t be read: {}", reason(&e)))?,
+    };
+    let mut found: Vec<_> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let is_one = name
+                .strip_prefix(STEM)
+                .is_some_and(|rest| rest.starts_with(' ') && rest.ends_with(".json"));
+            let about = e.metadata().ok()?;
+            (is_one && about.is_file()).then_some(Backup {
+                name,
+                bytes: about.len(),
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(found)
+}
+
+/// One of the versions that `backups` lists, and nothing else.
+pub fn read_backup(place: &Path, name: &str) -> Result<String, String> {
+    if !backups(place)?.iter().any(|b| b.name == name) {
+        return Err(format!("{name} isn’t there any more."));
+    }
+    fs::read_to_string(place.join(name))
+        .map_err(|e| format!("{name} couldn’t be read: {}", reason(&e)))
 }
 
 #[cfg(test)]
@@ -335,5 +380,55 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::write(dir.path().join(FILE), [0xff, 0xfe, 0x00]).unwrap();
         assert!(read(dir.path()).unwrap_err().contains("backups folder"));
+    }
+
+    #[test]
+    fn a_damaged_file_that_is_replaced_never_becomes_the_backup_of_the_day() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join(FILE), "{\"rows\": [").unwrap();
+        write(dir.path(), "good", None, time("2026-12-01T09:00:00")).unwrap();
+        assert_eq!(
+            names(&dir.path().join(BACKUPS)),
+            ["Finance master 2026-12-01 09.00.00 replaced.json"]
+        );
+    }
+
+    #[test]
+    fn lists_and_reads_earlier_versions_and_nothing_else() {
+        let dir = tempdir().unwrap();
+        let place = backups_of(dir.path());
+        assert_eq!(backups(&place), Ok(vec![]));
+        fs::create_dir(&place).unwrap();
+        for name in [
+            "Finance master 2026-12-02.json",
+            "Finance master 2026-12-01.json",
+            "notes.json",
+        ] {
+            fs::write(place.join(name), "abc").unwrap();
+        }
+        fs::write(dir.path().join(FILE), "now").unwrap();
+        let found: Vec<_> = backups(&place)
+            .unwrap()
+            .into_iter()
+            .map(|b| (b.name, b.bytes))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Finance master 2026-12-01.json".into(), 3),
+                ("Finance master 2026-12-02.json".into(), 3)
+            ]
+        );
+        assert_eq!(
+            read_backup(&place, "Finance master 2026-12-01.json"),
+            Ok("abc".into())
+        );
+        for other in [
+            "notes.json",
+            "../Finance master.json",
+            "Finance master 2026-12-03.json",
+        ] {
+            assert!(read_backup(&place, other).is_err());
+        }
     }
 }

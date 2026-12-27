@@ -653,6 +653,38 @@ try {
   const second = spawn(exe, { env });
   await until('a second start goes away again', () => second.exitCode !== null);
   if (app.exitCode !== null) throw new Error('The second start took the first one with it.');
+
+  // The folder of the master file is away just when the window closes, such as one on a NAS.
+  const menu = () => page.getByRole('navigation', { name: 'Screens' });
+  const planned = () => bookInFile().entered['2027-01']?.groceries;
+  await menu().getByRole('button', { name: 'Planning' }).click();
+  // It still has the years and groups that were chosen above.
+  await page.getByRole('group', { name: 'Rows' }).getByRole('button', { name: 'Months' }).click();
+  await page.getByRole('group', { name: 'Columns' }).getByRole('button', { name: 'Categories' }).click();
+  await page.locator('[role=rowheader]', { hasText: 'Jan 2027' }).waitFor();
+  await page.locator('[role=columnheader][title="Groceries"]').waitFor();
+  await (await cellOf(page, 'Jan 2027', 'Groceries')).click();
+  renameSync(money, `${money} is off`);
+  await page.keyboard.type('777');
+  await page.keyboard.press('Enter');
+  await close(app);
+  renameSync(`${money} is off`, money);
+  if (planned() === 777) throw new Error('The master file was saved in a folder that wasn’t there.');
+  ({ app, page } = await open());
+  await page.getByText('Your last changes weren’t saved').waitFor();
+  await picture(page, '21 not saved');
+  await page.getByRole('button', { name: 'Use my last changes' }).click();
+  await until('what couldn’t be saved is saved after all', () => planned() === 777);
+
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await page.getByRole('button', { name: 'Go back to an earlier version' }).click();
+  await page.getByRole('button', { name: /^Start of/ }).click();
+  await page.getByText(`${had} bank rows`).waitFor();
+  await picture(page, '22 earlier versions');
+  await page.getByRole('button', { name: 'Go back to this version' }).click();
+  await until('the version from the start of the day is back', () => rowsInFile().length === had);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await until('Undo brings the present one back', () => planned() === 777);
   await close(app);
 } catch (e) {
   await picture(page, 'failed').catch(() => {});

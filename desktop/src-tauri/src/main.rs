@@ -11,6 +11,7 @@ mod master;
 mod prices;
 mod settings;
 mod spare;
+mod unsaved;
 mod updates;
 
 use std::{
@@ -26,7 +27,7 @@ use std::{
 
 use chrono::Local;
 use files::{FileInfo, FoundFolder};
-use master::SavedBook;
+use master::{Backup, SavedBook};
 use settings::{Settings, SettingsFile};
 use spare::Kept;
 use tauri::{
@@ -34,6 +35,7 @@ use tauri::{
     ipc::{Channel, InvokeBody, Request, Response},
 };
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+use unsaved::Unsaved;
 use updates::{Site, Updates};
 
 /// Looking through a big Dropbox folder stops after this long, with what it has by then.
@@ -186,6 +188,65 @@ fn chosen_settings(app: &AppHandle) -> Answer<Settings> {
     settings_file(app)?
         .settings()
         .ok_or_else(|| "No folder was chosen yet.".into())
+}
+
+/// Where the earlier versions are: next to the master file, or among the spare backups.
+fn backups_place(app: &AppHandle, spare: bool) -> Answer<PathBuf> {
+    let s = chosen_settings(app)?;
+    if !spare {
+        return Ok(master::backups_of(Path::new(&s.folder)));
+    }
+    let place = PathBuf::from(
+        s.spare
+            .ok_or("No folder was chosen for spare backups yet.")?,
+    );
+    if place.is_dir() {
+        Ok(place)
+    } else {
+        Err(format!(
+            "The folder {} isn’t there right now.",
+            place.display()
+        ))
+    }
+}
+
+#[tauri::command(async)]
+fn backups(app: AppHandle, spare: bool) -> Answer<Vec<Backup>> {
+    master::backups(&backups_place(&app, spare)?)
+}
+
+#[tauri::command(async)]
+fn read_backup(app: AppHandle, name: &str, spare: bool) -> Answer<String> {
+    master::read_backup(&backups_place(&app, spare)?, name)
+}
+
+fn unsaved_place(app: &AppHandle) -> Answer<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .map(|dir| dir.join("unsaved"))
+        .map_err(|e| e.to_string())
+}
+
+/// Keeps what couldn't be saved on this PC, and says under which name.
+#[tauri::command(async)]
+fn keep_unsaved(app: AppHandle, folder: String, text: String) -> Answer<String> {
+    let what = Unsaved {
+        name: String::new(),
+        folder,
+        at: now(),
+        text,
+    };
+    unsaved::keep(&unsaved_place(&app)?, &what, Local::now().naive_local())
+}
+
+#[tauri::command(async)]
+fn unsaved_left(app: AppHandle, folder: &str) -> Answer<Option<Unsaved>> {
+    Ok(unsaved::newest(&unsaved_place(&app)?, folder))
+}
+
+#[tauri::command(async)]
+fn drop_unsaved(app: AppHandle, name: &str) -> Answer<()> {
+    unsaved::remove(&unsaved_place(&app)?, name)
 }
 
 /// Can take a while when the other place is off or far away.
@@ -389,6 +450,11 @@ fn main() {
             book_stamp,
             write_book,
             set_aside,
+            backups,
+            read_backup,
+            keep_unsaved,
+            unsaved_left,
+            drop_unsaved,
             keep_spare,
             read_spreadsheet,
             write_spreadsheet,

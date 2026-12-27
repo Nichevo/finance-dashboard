@@ -1,4 +1,5 @@
 /** What the tool needs from the computer it runs on. The Windows app and the browser demo each have their own version. */
+import type { BackupFile } from '../model/backups';
 import type { Wanted } from '../model/prices';
 
 export interface FileInfo {
@@ -18,6 +19,16 @@ export interface Settings {
   spared?: number | null;
   /** Where the copy for the app goes, and the key that locks it. The key is never in that folder. */
   app?: { folder: string; key: string } | null;
+  /** How many bank rows the master file had when this PC last saved it, to notice one that lost them. */
+  rows?: number | null;
+}
+
+/** A version of the master file that couldn't be saved when the tool closed. */
+export interface Unsaved {
+  name: string;
+  /** When it was kept, in milliseconds. */
+  at: number;
+  text: string;
 }
 
 /** The spare backups there are. */
@@ -99,6 +110,14 @@ export interface Computer {
   writeBook(folder: string, text: string, was: string | null): Promise<string>;
   /** Keeps a version that was given up, in the backups folder. */
   setAside(folder: string, text: string): Promise<void>;
+  /** The earlier versions of the master file: next to it, or among the spare backups. */
+  backups(spare: boolean): Promise<BackupFile[]>;
+  readBackup(name: string, spare: boolean): Promise<string>;
+  /** Keeps what can't be saved in that folder on this PC itself, and says under which name. */
+  keepUnsaved(folder: string, text: string): Promise<string>;
+  /** The newest version of that folder's master file that was kept like that. */
+  unsaved(folder: string): Promise<Unsaved | null>;
+  dropUnsaved(name: string): Promise<void>;
   /** Puts the master file and the spreadsheet copy in the folder for spare backups. It can take long to say that it isn't there. */
   keepSpare(): Promise<Kept>;
   /** A spreadsheet copy that is next to the master file, or null when there is none with this name. */

@@ -6,6 +6,7 @@
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { newKey } from '../../../src/data/locked';
 import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type Settings } from '../files/computer';
+import { backupLabel, backupsIn, hasShrunk, inShort, type Backup, type InShort } from '../model/backups';
 import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
 import { compareWithGoogle, type Comparison } from '../model/compare';
 import { monthLabel } from '../model/dates';
@@ -87,6 +88,10 @@ export interface State {
   save: SaveState;
   /** The spreadsheet copy: its name, when it was last found to be up to date, and why it isn't when that failed. `more` are those of the other workbooks. */
   copy: { name: string; more: string[]; at: number | null; why: string | null };
+  /** What couldn't be saved when the tool closed the last time, until you say what to do with it. */
+  unsaved: { name: string; at: number; text: string; has: InShort } | null;
+  /** The number of bank rows before and now, when the master file lost many of them. */
+  shrunk: { was: number; now: number } | null;
   /** The spare backups: what is there, or why the last one wasn't made. */
   spare: { busy: boolean; kept: Kept | null; why: string | null };
   /** The locked copy for the app. */
@@ -139,7 +144,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, versions: noNewVersions(), toast: null,
+    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, versions: noNewVersions(), toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -161,7 +166,7 @@ export class Session {
   constructor(readonly computer: Computer, private readonly now: () => Date = () => new Date()) {
     this.appCopy = new AppCopy(computer, now, (app) => this.set({ app }));
     this.newVersions = new NewVersions(computer, now, (versions) => this.set({ versions }));
-    computer.beforeClose(() => this.finish());
+    computer.beforeClose(() => this.close());
   }
 
   readonly get = () => this.state;
@@ -212,12 +217,36 @@ export class Session {
     const book = readBook(saved.text);
     this.stamp = saved.stamp;
     this.set({ phase: 'ready', why: null, settings: first ?? this.state.settings, book, past: [], news: null, save: { is: 'saved', at: null } });
+    this.countRows(book.rows.length);
+    await this.findUnsaved(folder, saved.text);
     await this.appCopy.open(folder);
     await this.look();
     await this.price();
     // What the last one missed, if the place for it was off then.
     void this.keepSpare();
     return true;
+  }
+
+  /** Looks whether the master file lost many of its rows since this PC last saved it. */
+  private countRows(now: number) {
+    const was = this.state.settings?.rows ?? 0;
+    this.set({ shrunk: hasShrunk(was, now) ? { was, now } : null });
+  }
+
+  /** What is there after all is no question any more. */
+  private async findUnsaved(folder: string, saved: string) {
+    for (;;) {
+      const left = await this.computer.unsaved(folder).catch(() => null);
+      let has: InShort | null = null;
+      try {
+        has = left && left.text !== saved ? inShort(readBook(left.text)) : null;
+      } catch {
+        // A version that can't be read is of no use to anybody.
+      }
+      if (!left || has) return this.set({ unsaved: left && has && { ...left, has } });
+      const isGone = await this.computer.dropUnsaved(left.name).then(() => true, () => false);
+      if (!isGone) return this.set({ unsaved: null });
+    }
   }
 
   /** First use: opens the master file in this folder, or makes one from a copy of the Google sheet. */
@@ -589,10 +618,29 @@ export class Session {
     return this.queue;
   }
 
+  /**
+   * Before the window closes. What isn't saved is kept on this PC first, because the window doesn't wait for a folder that
+   * is off, and nobody is there any more to choose between two versions.
+   */
+  private async close() {
+    const { phase, save, settings, book } = this.state;
+    if (phase !== 'ready' || save.is === 'saved') return this.finish();
+    const text = writeBook(book);
+    const kept = await this.computer.keepUnsaved(settings!.folder, text).catch(() => null);
+    await this.finish();
+    if (this.state.save.is !== 'saved') {
+      if (!kept) await this.computer.setAside(settings!.folder, text).catch(() => undefined);
+    } else if (kept) await this.computer.dropUnsaved(kept).catch(() => undefined);
+  }
+
   /** Saves what isn't saved yet, and brings the spreadsheet copy and the spare backup up to date. */
   async finish() {
     await this.queue;
     if (this.state.save.is === 'waiting' || this.state.save.is === 'failed') await this.save();
+    const { phase, save, settings, book, shrunk } = this.state;
+    // A master file that lost its rows mustn't take the place of what is still good in the copies.
+    if (shrunk) return;
+    if (phase === 'ready' && save.is === 'saved' && settings!.rows !== book.rows.length) await this.keepSettings((is) => ({ ...is, rows: book.rows.length })).catch(() => undefined);
     if (this.copied !== this.stamp) await this.makeCopy();
     await this.makeAppCopy();
     await Promise.race([this.keepSpare(), new Promise((done) => setTimeout(done, SPARE_WAIT))]);
@@ -624,8 +672,8 @@ export class Session {
    * spare backup may well be late, because the place for it isn't always on.
    */
   notSynced = (): string[] => {
-    const { copy, app, trouble, noPrices } = this.state;
-    return [copy.why, app.why, ...trouble, noPrices].filter((why) => why !== null);
+    const { copy, app, trouble, noPrices, shrunk } = this.state;
+    return [shrunk && 'Your master file has far fewer rows than before, so the copies of it wait for you.', copy.why, app.why, ...trouble, noPrices].filter((why) => why !== null);
   };
 
   /** Fetches the newest version of the tool, saves everything, and lets the installer take over. */
@@ -635,6 +683,87 @@ export class Session {
       const { phase, save } = this.state;
       if (phase === 'ready' && save.is !== 'saved') throw new Error('Your last change isn’t saved, so nothing was installed.');
     });
+  }
+
+  // ---- earlier versions ----
+
+  /** Every earlier version that there is, newest first, and why some of them can't be seen. */
+  async backups(): Promise<{ all: Backup[]; why: string | null }> {
+    let why: string | null = null;
+    const list = (spare: boolean) =>
+      this.computer.backups(spare).catch((e: unknown) => {
+        why = messageOf(e);
+        return [];
+      });
+    const [beside, spare] = await Promise.all([list(false), this.state.settings?.spare ? list(true) : []]);
+    return { all: backupsIn(beside, spare), why };
+  }
+
+  readBackup = async (b: Backup): Promise<Book> => readBook(await this.computer.readBackup(b.name, b.isSpare));
+
+  /** Goes back to an earlier version. The one that is there now goes into the backups folder, whatever state it is in. */
+  async goBack(b: Backup): Promise<boolean> {
+    const { phase, settings } = this.state;
+    const label = `going back to ${backupLabel(b).replace(/^[SE]/, (c) => c.toLowerCase())}`;
+    try {
+      const book = await this.readBackup(b);
+      if (phase !== 'ready') {
+        await this.computer.writeBook(settings!.folder, writeBook(book), null);
+        await this.open(settings!.folder);
+        this.tell(`Opened the version of ${backupLabel(b).replace(/^(Start|End) of /, '')}.`);
+        return true;
+      }
+      return await this.swap(book, label, 'You have the earlier version again.');
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+      return false;
+    }
+  }
+
+  /** Puts another version in the place of this one, which Undo takes back. The one before is kept as a backup too. */
+  private async swap(book: Book, label: string, toast: string): Promise<boolean> {
+    await this.queue;
+    if (this.state.save.is !== 'saved') await this.computer.setAside(this.state.settings!.folder, writeBook(this.state.book));
+    this.change(book, label, toast);
+    this.set({ news: null, shrunk: null });
+    await this.save(true);
+    await this.look();
+    return this.state.save.is === 'saved';
+  }
+
+  /** The master file is right as it is, with fewer rows. */
+  async acceptRows() {
+    this.set({ shrunk: null });
+    await this.keepSettings((is) => ({ ...is, rows: this.state.book.rows.length }));
+    await this.finish();
+  }
+
+  /** Goes on with what couldn't be saved when the tool closed. */
+  async useUnsaved() {
+    const { unsaved } = this.state;
+    if (!unsaved) return;
+    try {
+      if (await this.swap(readBook(unsaved.text), 'opening your unsaved changes', 'Your last changes are back, and saved.')) await this.dropUnsaved(unsaved.name);
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  /** Goes on without it. It stays in the backups folder. */
+  async leaveUnsaved() {
+    const { unsaved, settings } = this.state;
+    if (!unsaved) return;
+    try {
+      await this.computer.setAside(settings!.folder, unsaved.text);
+      await this.dropUnsaved(unsaved.name);
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  private async dropUnsaved(name: string) {
+    await this.computer.dropUnsaved(name);
+    await this.findUnsaved(this.state.settings!.folder, writeBook(this.state.book));
   }
 
   // ---- the spare backup ----
@@ -662,7 +791,8 @@ export class Session {
   }
 
   private async makeSpare(anyway: boolean) {
-    const { phase, settings, save } = this.state;
+    const { phase, settings, save, shrunk } = this.state;
+    if (shrunk && !anyway) return;
     const from = `${this.stamp} ${this.copied}`;
     if (phase !== 'ready' || !settings?.spare || save.is !== 'saved' || (from === this.sparedFrom && !anyway)) return;
     this.set({ spare: { ...this.state.spare, busy: true } });

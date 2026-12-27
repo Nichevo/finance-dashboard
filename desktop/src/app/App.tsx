@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { CONFIG_TAB } from '../../../src/config/appConfig';
+import { inShort } from '../model/backups';
 import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
 import { titlesOf } from '../model/workbooks';
+import { BackupsButton, inWords } from './Backups';
 import { Breakdowns } from './Breakdowns';
 import type { Place } from './chosen';
-import { clock, clockOrDay } from './format';
+import { clock, clockOrDay, when } from './format';
 import { Google } from './Google';
+import { Guard } from './Guard';
 import { Holdings } from './Holdings';
 import { Planning } from './Planning';
 import { Settings } from './Settings';
@@ -94,6 +97,45 @@ function SaveProblem({ state, session }: { state: State; session: Session }) {
   return null;
 }
 
+/** What was left over when the tool closed, and a master file that lost many of its rows. */
+function FoundOnOpening({ state, session }: { state: State; session: Session }) {
+  const { unsaved, shrunk, book } = state;
+  const [mine, theirs] = [unsaved && inWords(unsaved.has), unsaved && inWords(inShort(book))];
+  return (
+    <>
+      {unsaved && (
+        <div className="notice warn" role="alert">
+          <span>
+            <strong>Your last changes weren’t saved when the tool closed, {when(unsaved.at)}.</strong> They are still on this PC. Which version do you want?
+            {mine !== theirs && (
+              <>
+                <small>With your last changes: {mine}.</small>
+                <small>Open now: {theirs}.</small>
+              </>
+            )}
+            <small>The other one goes into the backups folder.</small>
+          </span>
+          <button onClick={() => void session.leaveUnsaved()}>Stay with the one that is open</button>
+          <button className="primary" onClick={() => void session.useUnsaved()}>
+            Use my last changes
+          </button>
+        </div>
+      )}
+      {shrunk && (
+        <div className="notice warn" role="alert">
+          <span>
+            <strong>Your master file has far fewer bank rows than before.</strong> It had {shrunk.was.toLocaleString('en-NZ')} when this PC last saved it, and {shrunk.now.toLocaleString('en-NZ')} now.
+          </span>
+          <button onClick={() => void session.acceptRows()}>That is right</button>
+          <BackupsButton session={session} className="primary">
+            See the earlier versions
+          </BackupsButton>
+        </div>
+      )}
+    </>
+  );
+}
+
 function ToastView({ toast, session }: { toast: Toast; session: Session }) {
   useEffect(() => {
     const t = setTimeout(() => session.dismiss(toast.id), toast.bad ? 12_000 : 6_000);
@@ -153,9 +195,13 @@ export function App({ session }: { session: Session }) {
         <p>
           It is in <span className="path">{state.settings?.folder}</span>. Nothing was changed.
         </p>
-        <button className="primary" onClick={() => void session.start()}>
-          Try again
-        </button>
+        <div className="actions">
+          <button className="primary" onClick={() => void session.start()}>
+            Try again
+          </button>
+          {state.settings && <BackupsButton session={session} />}
+        </div>
+        {state.toast && <ToastView key={state.toast.id} toast={state.toast} session={session} />}
       </main>
     );
   }
@@ -220,17 +266,20 @@ export function App({ session }: { session: Session }) {
       </nav>
       <main>
         <SaveProblem state={state} session={session} />
-        {screen === 'statements' && (
-          <Statements state={state} session={session} month={month ?? workingMonth(state.book)} setMonth={setMonth} toGoogle={() => go('google')} />
-        )}
-        {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
-        {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
-        {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} toWorkbook={(key) => go(`workbook ${key}`)} />}
-        {workbook && <WorkbookScreen key={workbook.key} state={state} session={session} id={workbook.key} title={titles.get(workbook.key)!} />}
-        {own && <OwnTab key={own.tab} state={state} session={session} own={own} onOpen={(tab) => go(tab ? screenOf(tab) : 'tabs')} />}
-        {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
-        {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
-        {screen === 'settings' && <Settings state={state} session={session} toAppSettings={() => go(screenOf(CONFIG_TAB))} />}
+        <FoundOnOpening state={state} session={session} />
+        <Guard key={screen} session={session} what="This screen">
+          {screen === 'statements' && (
+            <Statements state={state} session={session} month={month ?? (workingMonth(state.book) || session.today().slice(0, 7))} setMonth={setMonth} toGoogle={() => go('google')} />
+          )}
+          {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
+          {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
+          {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} toWorkbook={(key) => go(`workbook ${key}`)} />}
+          {workbook && <WorkbookScreen key={workbook.key} state={state} session={session} id={workbook.key} title={titles.get(workbook.key)!} />}
+          {own && <OwnTab key={own.tab} state={state} session={session} own={own} onOpen={(tab) => go(tab ? screenOf(tab) : 'tabs')} />}
+          {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
+          {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
+          {screen === 'settings' && <Settings state={state} session={session} toAppSettings={() => go(screenOf(CONFIG_TAB))} />}
+        </Guard>
       </main>
       {state.toast && <ToastView key={state.toast.id} toast={state.toast} session={session} />}
     </div>

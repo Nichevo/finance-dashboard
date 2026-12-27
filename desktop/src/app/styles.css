@@ -3391,3 +3391,44 @@ dialog::backdrop {
     }
   }
 }
+
+/* Earlier versions of the master file */
+.versions-before {
+  display: flex;
+  flex-direction: column;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--grid);
+  border-radius: 10px;
+}
+.versions-before li + li {
+  border-top: 1px solid var(--grid);
+}
+.versions-before button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+.versions-before button:hover:not(:disabled),
+.versions-before button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.versions-before button:focus-visible {
+  outline-offset: -2px;
+}
+.version-has {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.broken {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

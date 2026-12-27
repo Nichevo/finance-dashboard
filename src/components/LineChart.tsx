@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { niceTicks } from '../charts/ticks';
 
 export interface Line {
   key: string;
@@ -71,7 +72,7 @@ export function LineChart({ dates, lines, fmtY, height = 240, zero, label, xForm
   lo -= span * 0.05; hi += span * 0.05;
   const x = (i: number) => padL + ((W - padL - padR) * i) / Math.max(1, dates.length - 1);
   const y = (v: number) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
-  const ticks = [lo + (hi - lo) * 0.1, (lo + hi) / 2, hi - (hi - lo) * 0.1];
+  const ticks = niceTicks(lo, hi, fmtY);
   const years = (xEvery
     ? dates.map((d, i) => [xTick ? xTick(d) : d, i] as const).filter(([, i]) => i % xEvery === 0)
     : dates.map((d, i) => [d.slice(0, 4), i] as const).filter(([yr], i, a) => i === 0 || a[i - 1][0] !== yr))

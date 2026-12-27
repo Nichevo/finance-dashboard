@@ -3,7 +3,7 @@ import { buildLedger } from '../../../src/data/ledger';
 import { newKey, openKey, unlock } from '../../../src/data/locked';
 import { readToolCopy, sheetDataOf } from '../../../src/data/toolCopy';
 import { demoComputer, type DemoComputer } from '../files/demo';
-import { readBook } from '../model/book';
+import { readBook, writeBook } from '../model/book';
 import { fromSerial } from '../model/dates';
 import { figuresOf } from '../model/figures';
 import { readyForGoogle, waiting } from '../model/googleSync';
@@ -896,5 +896,145 @@ describe('saving', () => {
     pc.writeBook = write;
     await s.save();
     expect(s.get().save.is).toBe('saved');
+  });
+});
+
+describe('closing with something that isn’t saved', () => {
+  const cell = (s: Session) => s.get().book.entered['2027-01']?.groceries;
+  const typing = (s: Session, entry: number) => void s.enter([{ when: '2027-01', key: 'groceries', entry }], 'typing');
+  const opened = async (pc: DemoComputer) => {
+    const s = new Session(pc);
+    await s.start();
+    return s;
+  };
+
+  it('saves it, and leaves nothing to ask about', async () => {
+    const { pc, s } = await begun();
+    typing(s, 650);
+    await pc.close();
+    expect(pc.notSaved).toEqual([]);
+    const next = await opened(pc);
+    expect([cell(next), next.get().unsaved]).toEqual([650, null]);
+  });
+
+  it('keeps it on this PC when it can’t be saved, and offers it the next time', async () => {
+    const { pc, s } = await begun();
+    const { writeBook } = pc;
+    pc.writeBook = async () => Promise.reject(new Error('The folder isn’t there right now.'));
+    typing(s, 650);
+    await pc.close();
+    pc.writeBook = writeBook;
+    const next = await opened(pc);
+    expect(cell(next)).not.toBe(650);
+    expect(next.get().unsaved!.has.rows).toBe(s.get().book.rows.length);
+    await next.useUnsaved();
+    expect(next.get()).toMatchObject({ unsaved: null, save: { is: 'saved' } });
+    expect(cell(next)).toBe(650);
+    expect(readBook(pc.saved!.text).entered['2027-01'].groceries).toBe(650);
+    expect(pc.notSaved).toEqual([]);
+    await next.undo();
+    expect(cell(next)).not.toBe(650);
+  });
+
+  it('keeps both versions when another PC changed the file', async () => {
+    const { pc, s } = await begun();
+    typing(s, 650);
+    const theirs = { text: pc.saved!.text, stamp: 'theirs' };
+    pc.saved = theirs;
+    await pc.close();
+    expect(pc.saved).toBe(theirs);
+    const next = await opened(pc);
+    const mine = next.get().unsaved!.text;
+    await next.leaveUnsaved();
+    expect(next.get().unsaved).toBeNull();
+    expect([pc.saved, pc.aside, pc.notSaved]).toEqual([theirs, [mine], []]);
+  });
+
+  it('puts it in the backups folder when this PC can’t keep it', async () => {
+    const { pc, s } = await begun();
+    typing(s, 650);
+    pc.saved = { text: pc.saved!.text, stamp: 'theirs' };
+    pc.keepUnsaved = async () => Promise.reject(new Error('The disk is full.'));
+    await pc.close();
+    expect(pc.aside).toHaveLength(1);
+  });
+
+  it('stays on offer when it still can’t be saved', async () => {
+    const { pc, s } = await begun();
+    const { writeBook } = pc;
+    typing(s, 650);
+    pc.writeBook = async () => Promise.reject(new Error('The disk is full.'));
+    await pc.close();
+    const next = await opened(pc);
+    await next.useUnsaved();
+    expect(next.get()).toMatchObject({ save: { is: 'failed' }, unsaved: expect.anything() });
+    expect(pc.notSaved).toHaveLength(1);
+    pc.writeBook = writeBook;
+    await next.save();
+    expect(readBook(pc.saved!.text).entered['2027-01'].groceries).toBe(650);
+  });
+});
+
+describe('earlier versions', () => {
+  it('can be opened again, and Undo goes back to the present one', async () => {
+    const { pc, s } = await begun();
+    const start = s.get().book.rows.length;
+    s.add();
+    await s.finish();
+    const { all, why } = await s.backups();
+    expect([all.length > 0, why]).toEqual([true, null]);
+    expect((await s.readBackup(all[0])).rows).toHaveLength(start);
+    expect(await s.goBack(all[0])).toBe(true);
+    expect(readBook(pc.saved!.text).rows).toHaveLength(start);
+    // The statements are looked at again, so the rows that are gone are on offer.
+    expect(s.get()).toMatchObject({ shrunk: null, news: { fresh: december } });
+    await s.undo();
+    await s.finish();
+    expect(readBook(pc.saved!.text).rows).toHaveLength(start + december);
+  });
+
+  it('get a damaged master file going again', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    await s.finish();
+    pc.saved = { text: '{"rows": [', stamp: '9' };
+    const next = new Session(pc);
+    await next.start();
+    expect(next.get().phase).toBe('stuck');
+    expect(await next.goBack((await next.backups()).all[0])).toBe(true);
+    expect(next.get()).toMatchObject({ phase: 'ready', why: null, save: { is: 'saved' } });
+  });
+
+  it('say why when one can’t be read, and change nothing', async () => {
+    const { pc, s } = await begun();
+    s.add();
+    await s.finish();
+    const [first] = (await s.backups()).all;
+    pc.backupFiles.set(first.name, '{');
+    const { book } = s.get();
+    expect(await s.goBack(first)).toBe(false);
+    expect(s.get()).toMatchObject({ book, toast: { bad: true } });
+  });
+
+  it('are pointed to when the master file lost many of its rows', async () => {
+    const { pc, s } = await begun();
+    await s.chooseSpare();
+    await s.finish();
+    const { rows } = s.get().book;
+    const spares = () => [...pc.spare!.values()].map((text) => readBook(text).rows.length);
+    expect(s.get().settings!.rows).toBe(rows.length);
+    pc.saved = { text: writeBook({ ...s.get().book, rows: [] }), stamp: '9' };
+    const next = new Session(pc);
+    await next.start();
+    expect(next.get().shrunk).toEqual({ was: rows.length, now: 0 });
+    // Leaving the window doesn't make it the normal number.
+    await next.finish();
+    expect(next.get().settings!.rows).toBe(rows.length);
+    // The good copies stay as they are until it is clear which version is right.
+    expect(spares()).toEqual([rows.length]);
+    expect(next.notSynced()).toHaveLength(1);
+    await next.acceptRows();
+    expect(next.get()).toMatchObject({ shrunk: null, settings: { rows: 0 } });
+    expect(spares()).toEqual([0]);
   });
 });
