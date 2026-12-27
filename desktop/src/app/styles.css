@@ -3432,3 +3432,61 @@ dialog::backdrop {
   flex-direction: column;
   gap: 14px;
 }
+
+/* ---- the list of the month ---- */
+.monthly-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.monthly {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.monthly > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.monthly ol {
+  width: 100%;
+}
+.monthly li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-top: 1px solid var(--grid);
+}
+.monthly label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.monthly input {
+  flex: none;
+  margin-top: 4px;
+}
+.monthly small {
+  display: block;
+  color: var(--muted);
+}
+.monthly .over {
+  color: var(--muted);
+}
+.monthly .next label > span {
+  font-weight: 600;
+}
+.monthly .next small {
+  font-weight: 400;
+}
+.monthly.ahead li {
+  opacity: 0.75;
+}

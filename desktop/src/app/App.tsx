@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { inShort } from '../model/backups';
+import { monthOf } from '../model/dates';
+import { sessionsIn, stepsWaiting } from '../model/monthly';
 import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
 import { KINDS } from '../model/statements';
@@ -12,6 +14,7 @@ import { clock, clockOrDay, when } from './format';
 import { Google } from './Google';
 import { Guard } from './Guard';
 import { Holdings } from './Holdings';
+import { differing, Monthly } from './Monthly';
 import { Planning } from './Planning';
 import { Settings } from './Settings';
 import type { Session, State, Toast } from './session';
@@ -21,7 +24,7 @@ import { isUndo } from './undoKey';
 import { Welcome } from './Welcome';
 import { WorkbookScreen } from './Workbook';
 
-type Screen = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings' | `tab ${string}` | `workbook ${string}`;
+type Screen = 'month' | 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'tabs' | 'google' | 'settings' | `tab ${string}` | `workbook ${string}`;
 /** The screen of a tab with a button of its own. */
 const screenOf = (tab: string): Screen => `tab ${tab}`;
 
@@ -161,6 +164,9 @@ export function App({ session }: { session: Session }) {
   const { book } = state;
   const { part } = state.app;
   const bar = useMemo(() => inBar(book, part), [book, part]);
+  const today = session.today();
+  const differ = differing(state);
+  const steps = useMemo(() => stepsWaiting(sessionsIn(book, monthOf(today), differ), today), [book, today, differ]);
 
   useEffect(() => {
     const onFocus = () => void session.refresh();
@@ -214,11 +220,12 @@ export function App({ session }: { session: Session }) {
   const left = waiting(state.book).length;
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(state.book, k).length, 0);
   const own = bar.find((b) => screenOf(b.tab) === screen);
-  const titles = titlesOf(book.workbooks, ['Statements', 'Planning', 'Breakdowns', 'Holdings', 'Other tabs', 'Google', 'Settings', ...bar.map((b) => b.label)]);
+  const titles = titlesOf(book.workbooks, ['This month', 'Statements', 'Planning', 'Breakdowns', 'Holdings', 'Other tabs', 'Google', 'Settings', ...bar.map((b) => b.label)]);
   const workbook = book.workbooks.find((w) => screen === `workbook ${w.key}`);
   /** A tab whose button is gone, such as by an undo, is among the others. */
   const isOther = screen === 'tabs' || (screen.startsWith('tab ') && !own);
   const menu: [Screen, string, number, boolean][] = [
+    ['month', 'This month', steps, false],
     ['statements', 'Statements', state.news?.fresh ?? left, true],
     ['planning', 'Planning', 0, false],
     ['breakdowns', 'Breakdowns', 0, false],
@@ -268,6 +275,7 @@ export function App({ session }: { session: Session }) {
         <SaveProblem state={state} session={session} />
         <FoundOnOpening state={state} session={session} />
         <Guard key={screen} session={session} what="This screen">
+          {screen === 'month' && <Monthly state={state} session={session} go={go} />}
           {screen === 'statements' && (
             <Statements state={state} session={session} month={month ?? (workingMonth(state.book) || session.today().slice(0, 7))} setMonth={setMonth} toGoogle={() => go('google')} />
           )}

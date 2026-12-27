@@ -36,6 +36,16 @@ The spreadsheet copy is the way out. It opens in LibreOffice, Excel and Google S
 how to carry on in it without the tool. If you change it yourself, the tool leaves it alone and makes its
 next copy under another name.
 
+## This month
+
+At the top of the menu. It has your two jobs of a month, step by step: the statements and the budget from the 1st, and what everything
+is worth from the 21st. A button at each step goes to its screen.
+
+- The tool ticks what it can see: every bank reaches the end of the month, every row has a category, the balances match, the bills that
+  were typed in the month before are there again, everything has a value, nothing is left to paste, and a fresh copy of the sheet has the same figures.
+- You tick the rest yourself, or a step that doesn't count this time. Your ticks are in the master file, so every PC has them.
+- The number in the menu is how many steps wait for you now. Without a Google sheet, the steps for Google aren't there.
+
 ## Settings and Synced
 
 Both are at the bottom of the menu, on every screen. **Synced** says when everything was last up to date. The tool does that by itself when
@@ -425,6 +435,7 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
+  - the list of the month (`monthly.ts`)
   - earlier versions of the master file, and one that lost its rows (`backups.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
