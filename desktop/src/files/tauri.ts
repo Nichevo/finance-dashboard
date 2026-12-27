@@ -42,6 +42,11 @@ export function tauriComputer(): Computer {
     stamp: (folder) => call('book_stamp', { folder }),
     writeBook: (folder, text, was) => call('write_book', { folder, text, was }),
     setAside: (folder, text) => call('set_aside', { folder, text }),
+    backups: (spare) => call('backups', { spare }),
+    readBackup: (name, spare) => call('read_backup', { name, spare }),
+    keepUnsaved: (folder, text) => call('keep_unsaved', { folder, text }),
+    unsaved: (folder) => call('unsaved_left', { folder }),
+    dropUnsaved: (name) => call('drop_unsaved', { name }),
     keepSpare: () => call('keep_spare'),
     readSpreadsheet: async (name) => {
       const bytes = new Uint8Array(await call<ArrayBuffer>('read_spreadsheet', { name }));

@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { Guard } from './app/Guard';
 import { Session } from './app/session';
 import type { Computer } from './files/computer';
 import './app/styles.css';
@@ -11,6 +12,10 @@ async function computer(): Promise<Computer> {
 }
 
 const session = new Session(await computer());
-createRoot(document.getElementById('root')!).render(<App session={session} />);
+createRoot(document.getElementById('root')!).render(
+  <Guard session={session} what="The tool">
+    <App session={session} />
+  </Guard>,
+);
 // Then the menu can say from the start when everything was synced.
 void session.start().then(() => session.finish());

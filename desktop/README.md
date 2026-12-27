@@ -22,12 +22,15 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
 | App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
+| What couldn't be saved when the tool closed | `%LOCALAPPDATA%\app.financetool.desktop\unsaved`, on that PC, until you choose what to do with it. |
 | Which folders to use, and the key of the copy for the app | `%APPDATA%\app.financetool.desktop\settings.json`, on each PC. |
 | Prices | `%LOCALAPPDATA%\MarketMonitor prices`, on each PC. See below. |
 
 The tool goes online for one thing: new versions of itself, from GitHub (see below). A folder on a NAS is one that Windows opens for it, like any other.
 
-To go back to a backup, close the tool, and put the backup in the place of `Finance master.json`.
+To go back to a backup, choose **Settings → Go back to an earlier version**. It has every one of them, also the spare ones, and says
+what is in it before anything changes. The version that you had is kept, and Undo brings it back. When the master file can't be
+opened, the same list is there. By hand works too: close the tool, and put the backup in the place of `Finance master.json`.
 
 The spreadsheet copy is the way out. It opens in LibreOffice, Excel and Google Sheets, and its last tab says
 how to carry on in it without the tool. If you change it yourself, the tool leaves it alone and makes its
@@ -383,8 +386,8 @@ every screen, and the tick for **Graphs** at the top brings them back. In a wind
 
 ## The copy for the app
 
-The finance app in this repository can show the figures of this tool instead of the Google sheet's. Under **Files and
-folders → The copy for your app**, the tool puts a locked file in the folder that the app has in Dropbox. Each device opens
+The finance app in this repository can show the figures of this tool instead of the Google sheet's. Under **Settings →
+The copy for your app**, the tool puts a locked file in the folder that the app has in Dropbox. Each device opens
 it with the key that the tool shows there. Dropbox only ever has the locked file.
 
 - What the app shows is in the tab `AppConfig`, so the tool goes by that too, with everything that was changed in it here. See *The
@@ -422,6 +425,7 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
+  - earlier versions of the master file, and one that lost its rows (`backups.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
   - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
   - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`), what there is by room and the list
@@ -434,13 +438,13 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
   - the spreadsheet copy (`spreadsheet.ts`, `detailsCopy.ts`, `holdingsCopy.ts`, `sharesCopy.ts`, `tabsCopy.ts`,
     `resetsCopy.ts`, `copyParts.ts`, `makeXlsx.ts`)
 - `src/app/session.ts` holds the open file, saves it a second after each change and can undo. The
-  screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Grid.tsx` is the table that works like a sheet, and knows
+  screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Backups.tsx` is the list of earlier versions, and `Guard.tsx` what is there instead of a screen that can't be drawn. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx`, `LookMenu.tsx` and
   `TabMenu.tsx` are its menus.
   `Things.tsx`, `ThingsPanel.tsx` and `ThingDialogs.tsx` have what goes with the list of what you bought, and `AppSettings.tsx` what goes with the app's settings. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
-- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, the copy for the app, prices, dialogs.
+- `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, what couldn't be saved, the copy for the app, prices, dialogs.
 - `src/sample/` makes the made-up data that tests and pictures use.
 
 ## Rules it keeps
@@ -503,6 +507,11 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - A category that the tool filled in doesn't count as evidence for later rows until it is in the sheet.
 - A save never replaces a version of the master file that this PC hasn't seen. You choose which one to
   keep, and the other one goes into the backups folder.
+- When the tool closes before you chose, or while the folder of the master file is away, your version is kept on that PC. The
+  tool asks which one you want when it opens again.
+- When the master file has over a tenth fewer bank rows than when this PC last saved it, the tool says so. The spreadsheet copy, the
+  copy for the app and the spare backup stay as they are until you say that it is right, or go back to an earlier version.
+- A mistake in drawing a screen only takes that screen away. The menu stays, and so does Undo.
 - A spare backup has the date of the day that the master file changed, also when the NAS was off then and it is made
   later. It is read back after it is made, and a damaged master file never takes its place.
 - The copy for the app is only written when it is locked, and its key is never next to it. It is made again when you leave or

@@ -1,4 +1,5 @@
 import { AppCopyCard } from './AppCopyCard';
+import { BackupsButton } from './Backups';
 import { dayLabel } from '../model/dates';
 import { plural, when } from './format';
 import { Mark } from './parts';
@@ -23,6 +24,9 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
         <h2>Your master file</h2>
         <p className="path">{settings.folder}\Finance master.json</p>
         <p className="muted">It is saved a second after every change. The version from the start of each day is kept in the backups folder next to it.</p>
+        <div className="actions">
+          <BackupsButton session={session} />
+        </div>
       </section>
       <section className="card">
         <h2>Your spreadsheet copy</h2>
@@ -51,8 +55,8 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
         <h2>Your spare backup</h2>
         {settings.spare && <p className="path">{settings.spare}</p>}
         <p className="muted">
-          A copy in another place, such as a NAS, for when something happens to this PC or to the folder above. It gets your master file as it was at the end of each day, and the newest spreadsheet copy. The last 30 days are kept, and the first one of every month. To go back to one, close the tool and put it in the
-          place of Finance master.json.
+          A copy in another place, such as a NAS, for when something happens to this PC or to the folder above. It gets your master file as it was at the end of each day, and the newest spreadsheet copy. The last 30 days are kept, and the first one of every month. They are in the list of
+          earlier versions too.
         </p>
         <div className="actions">
           {settings.spare ? (

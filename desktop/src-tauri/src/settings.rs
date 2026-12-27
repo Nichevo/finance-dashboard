@@ -23,6 +23,8 @@ pub struct Settings {
     pub spare: Option<String>,
     pub spared: Option<i64>,
     pub app: Option<AppFolder>,
+    /// How many bank rows the master file had when this PC last saved it.
+    pub rows: Option<u64>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -33,6 +35,7 @@ struct Stored {
     spare: Option<String>,
     spared: Option<i64>,
     app: Option<AppFolder>,
+    rows: Option<u64>,
     /// Where a copy of the sheet was last chosen.
     sheets: Option<PathBuf>,
 }
@@ -68,6 +71,7 @@ impl SettingsFile {
             spare: s.spare,
             spared: s.spared,
             app: s.app,
+            rows: s.rows,
         })
     }
 
@@ -78,6 +82,7 @@ impl SettingsFile {
             spare: s.spare,
             spared: s.spared,
             app: s.app,
+            rows: s.rows,
             ..self.stored()
         })
     }
@@ -116,6 +121,7 @@ mod tests {
                 folder: "/dropbox/apps/money".into(),
                 key: "0000-ZZZZ".into(),
             }),
+            rows: Some(8412),
         };
         file.save(mine.clone()).unwrap();
         assert_eq!(file.settings(), Some(mine));
