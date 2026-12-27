@@ -151,6 +151,18 @@ colours are those of the planning table: orange is what it was worth, green is a
   wealth, and which columns of the plan pay into it.
 - **+ Add** makes another one. One without anything in it for a year hides by itself, like a column of the plan.
 
+## Bills
+
+What goes out of the main bank account and into it, day by day, and how low that takes it.
+
+- The tool finds bills by itself: the same payee, at least three times after about the same time (twice when it is once a year). The day and
+  the amount go by the last ones. Click one to change it, or to say that it isn't a bill. **+ Add a bill** makes one of your own, also for something once.
+- The balance goes on from the bank's own figure in the last statement, or from what you type in with **Type in today's**, until there is a newer statement.
+- **Everything else**, such as paying off the card, counts as an even amount: the middle one of the last six months. One large payment doesn't move that.
+- What is on the card is in the list when it costs about the same each time, but only paying off the card takes money from the account.
+- Something that should have been in the last statement and wasn't is expected the day after it, for ten days at most.
+- Nothing of this changes the plan, and none of it goes to Google or the app. Calculations: `src/model/bills.ts`.
+
 ## Shares and prices
 
 What an investment is made of goes in the window behind **Shares…**: the symbol of each share, as Yahoo has it, and how
