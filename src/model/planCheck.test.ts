@@ -27,6 +27,7 @@ describe('plan check', () => {
     expect(at('costs').atEnd).toBeLessThan(base);
     expect(at('fall').atEnd).toBeLessThan(base);
     expect(at('return').atEnd).toBeGreaterThan(base);
+    expect(at('inflation').atEnd).toBeLessThan(at('return').atEnd);
     // The pension age matches the plan here, so there is no pension case.
     expect(check.cases.some((c) => c.key === 'pension')).toBe(false);
   });

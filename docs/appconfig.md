@@ -51,10 +51,10 @@ Key and Value.
 | `scenario_amount`, `scenario_years`, `scenario_growth` | The hedged vs unhedged example | 10000, 10, 0.07 |
 | `hedge_tiles` | `hedgeinputs` keys shown as tiles, e.g. `hedged_share:%, house_value:$` | none |
 | `plan_columns` | Future: the yearly plan's headers, `age=…; year=…; income=…; pension=…; investments=…; added=…; inheritance=…; expenses=…; leftover=…` | none |
-| `whatif_return`, `whatif_inflation` | Future: return (before tax) and inflation the what-if opens at | 0.08, 0.03 |
-| `pension_planning_age` | Future: pension age the what-if opens at | the plan's |
+| `whatif_return`, `whatif_inflation` | Future → Plan check: your usual return (before tax) and inflation, to hold against the plan's own | 0.08, 0.03 |
+| `pension_planning_age` | Future → Plan check: a later pension age to try the plan with | the plan's |
 | `part_time_age`, `full_retirement_age`, `pension_amount`, `pension_age` | Future: override what is worked out from the plan's columns | from the plan |
-| `fif_drag` | Future: tax drag taken off the return | 0.014 |
+| `fif_drag` | Future → Plan check: tax drag taken off your usual return | 0.014 |
 | `reserve_years`, `reserve_rate` | Future: years of spending held at a lower rate from two years before full retirement, and that rate | 2, 0.03 |
 | `locked_until_age` | Job loss: savings in `locked` balance rows open at this age | 65 |
 | `jobloss_age`, `jobloss_last_age` | Job loss: age the screen opens at, and the last age shown | 50, 58 |

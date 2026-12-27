@@ -72,7 +72,7 @@ describe('partner income switch', () => {
     const grid = retirementPlan().map((r, i) => [...r, i === 0 ? 'Partner income' : '5000']);
     const c = parseConfig([...sampleSheet().AppConfig, ['setting', 'plan_columns', '', '', '', '', '', '', '', `${cfg.settings.plan_columns}; partner_income=Partner income`]]);
     const p = readPlan(grid, c, new Date('2026-06-01T00:00:00Z'))!;
-    const defs = whatIfDefs(p, c);
+    const defs = whatIfDefs(p);
     expect(defs.some((d) => d.key === 'partner')).toBe(true);
     const a = defaultsOf(defs);
     expect(project(p, { ...a, partner: 0 }, c).atEnd).toBeLessThan(project(p, a, c).atEnd);

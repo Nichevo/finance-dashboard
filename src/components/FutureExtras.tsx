@@ -54,7 +54,7 @@ export function AffordCard({ plan, values, cfg, fmt }: { plan: Plan; values: Ass
   return (
     <section className="card">
       <h2>Can I afford it?</h2>
-      <p className="muted small">A purchase or a new regular cost, run through the settings above. In today's dollars, paid from investments.</p>
+      <p className="muted small">A purchase or a new regular cost, run through the settings above. Paid from investments.</p>
       <div className="controls afford">
         <label className="control">
           <span className="control-label">One-off cost</span>
@@ -123,7 +123,7 @@ export function RangeCard({ plan, values, cfg, fmt }: { plan: Plan; values: Assu
       />
       <p className="muted small">
         Each run draws a different return for every year, averaging the return above with a spread of {fmt.pct(r.volatility)} (setting <code>whatif_volatility</code>).
-        A bad run of years early in retirement does the most harm, which a steady return can't show, and ups and downs cost growth, so the typical run ends below the steady one. In today's dollars.
+        A bad run of years early in retirement does the most harm, which a steady return can't show, and ups and downs cost growth, so the typical run ends below the steady one.
       </p>
     </section>
   );

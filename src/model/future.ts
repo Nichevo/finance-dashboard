@@ -19,14 +19,20 @@
  * years before full retirement, `reserve_years` of
  * spending are held at `reserve_rate` instead.
  *
- * The what-if works in today's dollars: the plan's income, pension and
- * spending are taken as today's prices (their own growth is real growth);
- * return after tax = return − FIF drag, then inflation is taken off; fixed
- * dollar amounts (inheritances, loan and other flows) shrink with inflation.
+ * The what-if starts from the plan: with nothing changed it has the plan's own
+ * balances, so there is one answer about retirement, the same as in the Finance
+ * Tool. `ownReturn` finds the return the plan goes by, and `withFit` what else
+ * its formulas do that isn't in the columns above, which is then the same money
+ * in or out under every what-if. Amounts are in the plan's own dollars.
+ *
+ * Inflation is what comes on top of the plan. With some, the results are in
+ * today's dollars: the plan's income, pension and spending keep up with it, and
+ * the balance and fixed amounts (inheritances, loan and other flows) don't.
  */
 import type { AppConfig } from '../config/appConfig';
 import { toNumber } from '../data/types';
-import type { AssumptionDef, Assumptions } from './scenario';
+import { quantile } from './range';
+import { defaultsOf, type AssumptionDef, type Assumptions } from './scenario';
 
 type Grid = string[][];
 
@@ -60,6 +66,10 @@ export interface Plan {
   incomeGrowth: number;
   pension: number;
   pensionAge: number;
+  /** The return a year that the plan goes by. */
+  ret: number;
+  /** For each year from `start`, what the plan has the year after and `project` would miss. */
+  fit: number[];
 }
 
 const z = (n: number) => (Number.isFinite(n) ? n : 0);
@@ -131,20 +141,68 @@ export function readPlan(grid: Grid | undefined, cfg: AppConfig, today = new Dat
   const firstPension = years.find((y) => y.pension > 0);
   const pension = Number.isFinite(toNumber(s.pension_amount)) ? toNumber(s.pension_amount) : firstPension?.pension ?? 0;
   const pensionAge = Number.isFinite(toNumber(s.pension_age)) ? toNumber(s.pension_age) : firstPension?.age ?? 67;
-  return { years, atYearEnd: false, start, partAge, fullAge, partShare, incomeGrowth, pension, pensionAge };
+  return withFit({ years, atYearEnd: false, start, partAge, fullAge, partShare, incomeGrowth, pension, pensionAge, ret: 0, fit: [] }, cfg);
 }
 
-export function whatIfDefs(plan: Plan, cfg: AppConfig): AssumptionDef[] {
-  const n = (k: string, fb: number) => (Number.isFinite(toNumber(cfg.settings[k])) ? toNumber(cfg.settings[k]) : fb);
+/** What was added in a year is in the balance at the end of it, so that needs what the next year adds. */
+const addedLater = (plan: Plan, i: number) => (plan.atYearEnd && i + 1 < plan.years.length ? plan.years[i + 1].added - plan.years[i].added : 0);
+
+/** The return that takes the plan from one balance to the next, in the middle one of its years. */
+export function ownReturn(plan: Plan, cfg: AppConfig): number {
+  // What comes in during a year can have no return in that year, half of it, or all of it.
+  const each = plan.years.slice(plan.start, -1).flatMap((y, k) => {
+    const next = plan.years[plan.start + k + 1].balance;
+    const flow = y.income + y.pension + y.inheritance + y.other - y.expenses + addedLater(plan, plan.start + k);
+    const r = [0, 0.5, 1].map((part) => (next - y.balance - flow) / (y.balance + part * flow));
+    return y.balance > 0 && y.balance + flow > 0 && Number.isFinite(next) ? [{ age: y.age, r }] : [];
+  });
+  // Later on, a part of the money can be held at a lower rate.
+  const working = each.filter((e) => e.age + 2 < plan.fullAge);
+  const found = [0, 1, 2].map((way) => {
+    const all = (working.length ? working : each).map((e) => e.r[way]).sort((a, b) => a - b);
+    return { mid: quantile(all, 0.5), spread: quantile(all, 0.75) - quantile(all, 0.25) };
+  });
+  // The way in which the years are most alike is the plan's.
+  const mid = Math.round(found.reduce((a, b) => (b.spread < a.spread ? b : a)).mid * 1000) / 1000;
+  if (mid >= 0 && mid <= 0.12) return mid;
+  const set = toNumber(cfg.settings.plan_return);
+  return Number.isFinite(set) ? set : 0.06;
+}
+
+/** The plan with its own return, and with what makes `project` come to its own balances when nothing is changed. */
+export function withFit(plan: Plan, cfg: AppConfig): Plan {
+  const own = { ...plan, ret: ownReturn(plan, cfg), fit: [] as number[] };
+  const fit: number[] = [];
+  walk(own, defaultsOf(whatIfDefs(own)), cfg, {}, (i, next) => {
+    const has = plan.years[i + 1]?.balance;
+    if (!Number.isFinite(has)) return next;
+    fit[i - plan.start] = has - next;
+    return has;
+  });
+  return { ...own, fit };
+}
+
+/** What tax takes off a return in a year: `fif_drag`. */
+export function taxDrag(cfg: AppConfig): number {
+  const set = toNumber(cfg.settings.fif_drag);
+  return Number.isFinite(set) ? set : 0.014;
+}
+
+/** What the money does, for every what-if. Both open at what the plan goes by. */
+export const growthDefs = (plan: Plan): AssumptionDef[] => [
+  { key: 'ret', label: 'Return a year, after tax', min: 0, max: 0.12, step: 0.005, default: plan.ret, format: 'percent' },
+  { key: 'inflation', label: 'Inflation on top of the plan', min: 0, max: 0.06, step: 0.005, default: 0, format: 'percent' },
+];
+
+export function whatIfDefs(plan: Plan): AssumptionDef[] {
   const now = plan.years[plan.start].age;
   const last = plan.years[plan.years.length - 1].age;
   return [
-    { key: 'ret', label: 'Return before tax', min: 0.03, max: 0.12, step: 0.005, default: n('whatif_return', 0.08), format: 'percent' },
-    { key: 'inflation', label: 'Inflation', min: 0.01, max: 0.06, step: 0.001, default: n('whatif_inflation', 0.03), format: 'percent' },
+    ...growthDefs(plan),
     { key: 'partAge', label: 'Part-time from age', min: now + 1, max: Math.min(70, last), step: 1, default: plan.partAge, format: 'number' },
     { key: 'fullAge', label: 'Fully retire at', min: now + 1, max: Math.min(72, last), step: 1, default: plan.fullAge, format: 'number' },
-    { key: 'partShare', label: 'Part-time pay (share of full)', min: 0, max: 1, step: 0.05, default: Math.round(plan.partShare * 20) / 20, format: 'percent' },
-    { key: 'pensionAge', label: 'Pension from age', min: 60, max: Math.max(80, last), step: 1, default: n('pension_planning_age', plan.pensionAge), format: 'number' },
+    { key: 'partShare', label: 'Part-time pay (share of full)', min: 0, max: 1, step: 0.05, default: plan.partShare, format: 'percent' },
+    { key: 'pensionAge', label: 'Pension from age', min: 60, max: Math.max(80, last), step: 1, default: plan.pensionAge, format: 'number' },
     { key: 'spend', label: 'Spending, more (+) or less (−)', min: -0.3, max: 0.3, step: 0.05, default: 0, format: 'percent' },
     { key: 'costRise', label: 'Costs rise faster than planned, a year', min: 0, max: 0.03, step: 0.005, default: 0, format: 'percent' },
     { key: 'fall', label: 'Market fall in the part-time year', min: 0, max: 0.5, step: 0.05, default: 0, format: 'percent' },
@@ -188,11 +246,16 @@ export interface SimOptions {
   returns?: (t: number) => number;
 }
 
-/** Projects the balance in today's dollars from the current year to the last row of the plan. */
+/** Projects the balance from the current year to the last row of the plan. With nothing changed, it is the plan's own. */
 export function project(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOptions = {}): Outcome {
+  return walk(plan, a, cfg, opts, (_i, next) => next);
+}
+
+/** Goes through the plan year by year. `then` has the last word on the balance that the year `i` leads to. */
+function walk(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOptions, then: (i: number, next: number) => number): Outcome {
   const n = (k: string, fb: number) => (Number.isFinite(toNumber(cfg.settings[k])) ? toNumber(cfg.settings[k]) : fb);
-  const drag = n('fif_drag', 0.014), reserveYears = n('reserve_years', 2), reserveRate = n('reserve_rate', 0.03);
-  const real = (r: number) => (1 + r - drag) / (1 + a.inflation) - 1;
+  const reserveYears = n('reserve_years', 2), reserveRate = n('reserve_rate', 0.03);
+  const real = (r: number) => (1 + r) / (1 + a.inflation) - 1;
   const r = real(a.ret), rr = real(reserveRate);
   const full = Math.max(a.fullAge, a.partAge), part = a.partAge;
   const { years, start } = plan;
@@ -212,9 +275,7 @@ export function project(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOpt
     const partnerOff = a.partner === 0 ? y.parts.partner_income : 0;
     const spending = (y.expenses + partnerOff + (opts.extraSpend?.(y, t) ?? 0)) * (1 + (a.spend ?? 0)) * (1 + (a.costRise ?? 0)) ** t;
     const deflate = (1 + a.inflation) ** t;
-    // What was added in a year is in the balance at the end of it, so that needs what the next year adds.
-    const later = plan.atYearEnd && i + 1 < years.length ? years[i + 1].added - y.added : 0;
-    const flow = income + pension - spending + (a.inherit ? y.inheritance : 0) / deflate + y.other / deflate + later + (opts.lump?.(y.age) ?? 0);
+    const flow = income + pension - spending + (a.inherit ? y.inheritance : 0) / deflate + y.other / deflate + addedLater(plan, i) + (plan.fit[t] ?? 0) / deflate + (opts.lump?.(y.age) ?? 0);
     if (locked > 0 && y.age >= until) locked = 0;
     path.push({ age: y.age, balance, outside: balance - locked, income: income + pension, spending });
     if (runsOut == null && balance < 0) runsOut = y.age;
@@ -227,7 +288,7 @@ export function project(plan: Plan, a: Assumptions, cfg: AppConfig, opts: SimOpt
     const held = y.age + 2 >= full ? Math.min(Math.max(0, balance - locked), reserveYears * spending) : 0;
     const ry = opts.returns ? real(opts.returns(t)) : r;
     const grownLocked = locked * (1 + ry);
-    balance = (balance - held) * (1 + ry) + held * (1 + rr) + flow;
+    balance = then(i, (balance - held) * (1 + ry) + held * (1 + rr) + flow);
     locked = grownLocked;
   }
   const last = path[path.length - 1];
@@ -240,9 +301,4 @@ export function outcomeGrid(plan: Plan, a: Assumptions, cfg: AppConfig, rowKey: 
     const o = project(plan, { ...a, [rowKey]: rv, [colKey]: cv }, cfg);
     return { row: rv, col: cv, atEnd: o.atEnd, runsOut: o.runsOut, skip: rowKey === 'partAge' && colKey === 'fullAge' && cv < rv };
   }));
-}
-
-/** The plan as the sheet works it out (its own balance column), for comparison. */
-export function sheetPath(plan: Plan): { age: number; balance: number }[] {
-  return plan.years.slice(plan.start).map((y) => ({ age: y.age, balance: y.balance }));
 }

@@ -23,7 +23,7 @@ const setup = async () => {
   const data = await loadSheet(gridSource(sampleSheet()), () => today, () => gridSource(sampleHoldings()));
   const ledger = buildLedger(data);
   const plan = planOf(ledger, today)!;
-  return { data, ledger, plan, cfg: data.config, a: defaultsOf(whatIfDefs(plan, data.config)) };
+  return { data, ledger, plan, cfg: data.config, a: defaultsOf(whatIfDefs(plan)) };
 };
 
 describe('on track against the plan', () => {
@@ -276,7 +276,8 @@ describe('NZ Super', () => {
   it('reads the rates, compares with the plan and re-runs other ages and amounts', async () => {
     const { readReference } = await import('./reference');
     const { pensionView } = await import('./pension');
-    const { data, plan, cfg, a } = await setup();
+    const { data, plan, cfg, a: own } = await setup();
+    const a = { ...own, pensionAge: 65 };
     const v = pensionView(plan, a, cfg, readReference(data.datasets.reference));
     expect(v.rates.map((r) => r.key)).toEqual(['nzs_single_alone', 'nzs_single_sharing', 'nzs_couple', 'nzs_couple_each']);
     expect(v.rates[0].fortnightly).toBeCloseTo(28000 / 26, 6);

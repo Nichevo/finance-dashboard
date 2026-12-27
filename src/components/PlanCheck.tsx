@@ -27,7 +27,7 @@ export function PlanCheckCard({ plan, ledger, fmt }: { plan: Plan; ledger: Ledge
     <section className="card" id="fut-check">
       <h2>Plan check</h2>
       <p className="lead">
-        On its own terms the plan {base.runsOut != null ? <>runs out at <strong className="bad">{base.runsOut}</strong></> : <>leaves <strong>{fmt.short(base.atEnd)}</strong> at {base.endAge}</>}.
+        As it is, the plan {base.runsOut != null ? <>runs out at <strong className="bad">{base.runsOut}</strong></> : <>leaves <strong>{fmt.short(base.atEnd)}</strong> at {base.endAge}</>}.
         {' '}{failing.length
           ? <>Changing one thing at a time, the money runs out under {failing.map((c, i) => <span key={c.key}>{i ? (i === failing.length - 1 ? ' and ' : ', ') : ''}<strong>{c.label.toLowerCase()}</strong> ({c.outcome.runsOut})</span>)}.</>
           : <>It lasts under every single change below.</>}
@@ -52,8 +52,8 @@ export function PlanCheckCard({ plan, ledger, fmt }: { plan: Plan; ledger: Ledge
         label="Investments by age under each change"
       />
       <ul className="notes small">
-        <li>Worked out the way the plan does it: a {pct(check.planReturn)} return with nothing taken off for tax drag or inflation, so amounts are in future dollars.</li>
-        {Number.isFinite(check.spendGrowth) && <li>The plan's own spending model grows about {pct(check.spendGrowth)} a year. The what-if above handles inflation separately, in today's dollars.</li>}
+        <li>The first line is the plan as it is in your sheet, with a {pct(check.planReturn)} return and nothing taken off for inflation. Amounts are in the plan's own dollars, but the last line is in today's dollars.</li>
+        {Number.isFinite(check.spendGrowth) && <li>The plan's own spending model grows about {pct(check.spendGrowth)} a year.</li>}
         {check.bridgeYears > 0 && <li>From part-time at {plan.partAge} to {check.lockedAge}, {check.bridgeYears} year{check.bridgeYears === 1 ? '' : 's'} have to come from savings you can reach; the job-loss section below keeps locked savings apart.</li>}
       </ul>
     </section>

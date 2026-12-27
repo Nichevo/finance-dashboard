@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SavedScenario } from './saved';
-import { MAX_SAVED, addScenario, differences, parseSaved, removeScenario } from './saved';
+import { MAX_SAVED, addScenario, differences, parseSaved, removeScenario, toAfterTax } from './saved';
 import type { AssumptionDef } from './scenario';
 
 const defs: AssumptionDef[] = [
@@ -35,6 +35,14 @@ describe('saved scenarios', () => {
     expect(parseSaved('not json')).toEqual([]);
     expect(parseSaved('{"a":1}')).toEqual([]);
     expect(parseSaved(JSON.stringify([{ id: 'x', name: 'A', kind: 'whatif', values: {} }, { id: 1 }]))).toHaveLength(1);
+  });
+
+  it('keeps scenarios from before the return was after tax as they were', () => {
+    const old: SavedScenario = { id: 'x', name: 'A', kind: 'whatif', values: { ret: 0.08, inflation: 0.03 }, savedAt: at };
+    const [now] = toAfterTax([old], 0.014);
+    expect(now.values.ret).toBeCloseTo(0.066, 9);
+    expect(now.values.inflation).toBe(0.03);
+    expect(toAfterTax([now], 0.014)).toEqual([now]);
   });
 
   it('lists the settings that differ', () => {

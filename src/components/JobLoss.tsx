@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ledger } from '../data/ledger';
 import type { Fmt } from '../format';
-import type { Plan } from '../model/future';
+import { taxDrag, type Plan } from '../model/future';
 import type { JobContext, Then } from '../model/jobloss';
 import {
   grossAnnualPay, jobLoss, jobLossDefs, jobLossGrid, lockedNow, readInputs, redundancy, safePoint, THEN, TIERS, tierCut,
@@ -14,7 +14,7 @@ import { SavedScenarios } from './SavedScenarios';
 import { LineChart } from './LineChart';
 import { Tile } from './investUi';
 
-const KEY = 'dashboard.jobloss.v1';
+const KEY = 'dashboard.jobloss.v2';
 
 export function JobLoss({ plan, ledger, fmt }: { plan: Plan; ledger: Ledger; fmt: Fmt }) {
   const cfg = ledger.data.config;
@@ -82,7 +82,7 @@ export function JobLoss({ plan, ledger, fmt }: { plan: Plan; ledger: Ledger; fmt
       <AssumptionControls defs={defs} values={values} onChange={set} />
       <SavedScenarios
         kind="jobloss" defs={defs} values={values} onUse={(v) => setValues(sanitise(defs, v))}
-        ages={o.path.map((p) => String(p.age))} fmtY={fmt.short}
+        ages={o.path.map((p) => String(p.age))} fmtY={fmt.short} drag={taxDrag(cfg)}
         summarise={(v) => {
           const r = jobLoss(plan, v, cfg, ctx);
           return {
@@ -97,7 +97,7 @@ export function JobLoss({ plan, ledger, fmt }: { plan: Plan; ledger: Ledger; fmt
       />
 
       <h3>Every age</h3>
-      <p className="muted small">Amount at {o.endAge} in today's dollars. Red runs out; amber runs short before locked savings open at {ctx.lockedUntil}. Tap one to use it.</p>
+      <p className="muted small">Amount at {o.endAge}{values.inflation > 0 ? ", in today's dollars" : ''}. Red runs out; amber runs short before locked savings open at {ctx.lockedUntil}. Tap one to use it.</p>
       <div className="hscroll">
         <table className="grid-table">
           <thead><tr><th className="muted small">Job lost at</th>{THEN.map((t) => <th key={t}>{t}</th>)}</tr></thead>
