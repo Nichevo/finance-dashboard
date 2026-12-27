@@ -1,6 +1,7 @@
 /** What comes out of the main bank account and into it, day by day, and how low that takes it. */
 import { useMemo, useState } from 'react';
 import { billsOf, choicesOf, comingUp, dropBill, findBills, keepBill, takeBack, typeBalance, type Ahead, type Bill, type BillNow, type Coming, type Every } from '../model/bills';
+import { balanceIn } from '../model/akahu';
 import type { Book } from '../model/book';
 import { addDays, dateLabel, dayLabel, monthLabel } from '../model/dates';
 import { TABLE_NAMES } from '../model/statements';
@@ -105,7 +106,7 @@ function BalanceDialog({ start, today, onKeep, onClose }: { start: Ahead['start'
           <input className="number" inputMode="decimal" value={text} placeholder={start ? start.amount.toFixed(2) : '0.00'} onChange={(e) => setText(e.target.value)} />
         </label>
         <footer>
-          {start?.isTyped && (
+          {start?.from === 'you' && (
             <button type="button" onClick={() => (onKeep(null), onClose())}>
               Go by the statement again
             </button>
@@ -166,7 +167,8 @@ export function Bills({ state, session }: { state: State; session: Session }) {
   const [withOthers, setWithOthers] = useState(true);
   const [open, setOpen] = useState<BillNow | 'new' | 'balance' | null>(null);
   const until = addDays(today, far);
-  const ahead = useMemo(() => comingUp(book, until, withOthers), [book, until, withOthers]);
+  const { is: akahu } = state.akahu;
+  const ahead = useMemo(() => comingUp(book, until, withOthers, akahu && balanceIn(akahu)), [book, until, withOthers, akahu]);
   const all = useMemo(() => billsOf(book), [book]);
   const not = useMemo(() => findBills(book).filter((f) => choicesOf(book).not.includes(f.bill.match!)), [book]);
   const plan = (how: (b: Book) => Book, label: string, toast?: string) => session.plan(how, label, toast);
@@ -206,7 +208,7 @@ export function Bills({ state, session }: { state: State; session: Session }) {
               at={lowest - from}
             >
               <p className="small">
-                Goes on from {money(ahead.start.amount)} on {dayLabel(ahead.start.date)}, {ahead.start.isTyped ? 'which you typed in' : 'from your statement'}.{' '}
+                Goes on from {money(ahead.start.amount)} on {dayLabel(ahead.start.date)}, {{ you: 'which you typed in', akahu: 'from Akahu', statement: 'from your statement' }[ahead.start.from]}.{' '}
                 <button className="link small" onClick={() => setOpen('balance')}>
                   Type in today’s
                 </button>

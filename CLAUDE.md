@@ -13,9 +13,10 @@
 - `desktop/` is a separate app, the Finance Tool for Windows (see `desktop/README.md`). Its calculations go in
   `desktop/src/model/`. Anything that touches files goes behind `desktop/src/files/computer.ts` and in
   `desktop/src-tauri/`, which must never go online. The one exception is `desktop/src-tauri/src/updates.rs`, which asks GitHub
-  for new versions of the tool and fetches them, and nothing else.
+  for new versions of the tool and fetches them, and nothing else. Bank rows from Akahu come by a separate program,
+  `desktop/bank-rows`, which only reads, and only from `api.akahu.io`. Its rows never go into the master file.
 - A merge into `main` publishes the Finance Tool under the version in `desktop/package.json`, with the pull request's title as
   what is new. Give every change to the tool a version of its own, or nobody gets it.
 - Before pushing: `npm test`, `npm run build`, `sh scripts/check-private.sh --all`. For changes in `desktop/`, also
   `npm test` and `npm run build` there, and `cargo fmt --check`, `cargo test` and
-  `cargo clippy --all-targets -- -D warnings` in `desktop/src-tauri`.
+  `cargo clippy --all-targets -- -D warnings` in `desktop/src-tauri` and `desktop/bank-rows`.

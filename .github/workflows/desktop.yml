@@ -43,13 +43,21 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop/src-tauri
+          workspaces: |
+            desktop/src-tauri
+            desktop/bank-rows
       - name: Formatting
-        run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
+        run: |
+          cargo fmt --check --manifest-path src-tauri/Cargo.toml
+          cargo fmt --check --manifest-path bank-rows/Cargo.toml
       - name: Rust tests
-        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path bank-rows/Cargo.toml
       - name: Clippy
-        run: cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+        run: |
+          cargo clippy --locked --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+          cargo clippy --locked --all-targets --manifest-path bank-rows/Cargo.toml -- -D warnings
 
   windows:
     name: Windows installer
@@ -65,11 +73,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop/src-tauri
+          workspaces: |
+            desktop/src-tauri
+            desktop/bank-rows
           # Building takes most of the time, and it is done by the time the app is tried.
           cache-on-failure: true
       - name: Build the installer
         run: npx tauri build --bundles nsis
+      # Only Windows can lock the tokens for Akahu.
+      - name: Tests of the program for bank rows
+        run: cargo test --locked --manifest-path bank-rows/Cargo.toml
       - name: Try it on made-up files
         run: npm run try-window -- src-tauri/target/release/finance-tool.exe
       - name: Updating itself

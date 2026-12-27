@@ -67,7 +67,7 @@ describe('how low the balance gets', () => {
     const a = comingUp(book, '2027-01-10')!;
     expect(a.coming.map((c) => [c.date, c.bill.name, c.balance])).toEqual([['2026-12-05', 'Rent', -1500], ['2026-12-20', 'Pay', 1500], ['2027-01-05', 'Rent', -1000]]);
     expect(a.lowest).toEqual({ date: '2026-12-05', amount: -1500 });
-    expect([a.start, a.others, a.days.length, a.balance.at(-1)]).toEqual([{ date: '2026-11-30', amount: 1000, isTyped: false }, 0, 42, -1000]);
+    expect([a.start, a.others, a.days.length, a.balance.at(-1)]).toEqual([{ date: '2026-11-30', amount: 1000, from: 'statement' }, 0, 42, -1000]);
   });
 
   it('counts everything else as in a usual month, and not a single big one', () => {
@@ -88,8 +88,8 @@ describe('how low the balance gets', () => {
   it('goes by a balance that you typed in, until there is a newer statement', () => {
     const typed = typeBalance(book, { date: '2026-12-06', amount: 50 });
     const a = comingUp(typed, '2026-12-31')!;
-    expect([a.start, a.coming.map((c) => c.balance)]).toEqual([{ date: '2026-12-06', amount: 50, isTyped: true }, [3050]]);
-    expect(comingUp(typeBalance(book, { date: '2026-11-01', amount: 50 }), '2026-12-31')!.start.isTyped).toBe(false);
+    expect([a.start, a.coming.map((c) => c.balance)]).toEqual([{ date: '2026-12-06', amount: 50, from: 'you' }, [3050]]);
+    expect(comingUp(typeBalance(book, { date: '2026-11-01', amount: 50 }), '2026-12-31')!.start.from).toBe('statement');
     expect(typeBalance(typed, null)).toEqual(book);
     expect(comingUp(emptyBook(), '2026-12-31')).toBeNull();
   });

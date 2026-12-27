@@ -34,6 +34,7 @@ import { askedIn } from '../model/googlePrices';
 import { growIn } from '../model/priceTables';
 import { followShares } from '../model/linkedShares';
 import { changeInside, inside, takeWorkbook, titlesOf, type WorkbookCheck } from '../model/workbooks';
+import { AkahuRows, akahuUnknown, type AkahuState } from './akahu';
 import { noNewVersions, NewVersions, type VersionState } from './newVersions';
 import { AppCopy, noAppCopy, withSettings, type AppCopyState, type AppState } from './appCopy';
 
@@ -108,6 +109,8 @@ export interface State {
   noPrices: string | null;
   /** `at` is when everything was last up to date: the master file, the spreadsheet copy and the copy for the app. */
   sync: { busy: boolean; at: number | null };
+  /** What Akahu has, when you use that. It isn't part of the master file. */
+  akahu: AkahuState;
   /** This version of the tool, and newer ones. */
   versions: VersionState;
   toast: Toast | null;
@@ -148,7 +151,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, phone: { entries: [], why: null }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, versions: noNewVersions(), toast: null,
+    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, phone: { entries: [], why: null }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, akahu: akahuUnknown(), versions: noNewVersions(), toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -166,10 +169,12 @@ export class Session {
   private toasts = 0;
   private readonly appCopy: AppCopy;
   readonly newVersions: NewVersions;
+  readonly akahu: AkahuRows;
 
   constructor(readonly computer: Computer, private readonly now: () => Date = () => new Date()) {
     this.appCopy = new AppCopy(computer, now, (app) => this.set({ app }));
     this.newVersions = new NewVersions(computer, now, (versions) => this.set({ versions }));
+    this.akahu = new AkahuRows(computer, now, (akahu) => this.set({ akahu }));
     computer.beforeClose(() => this.close());
   }
 
@@ -204,6 +209,7 @@ export class Session {
   async start() {
     this.set({ phase: 'starting', why: null });
     void this.newVersions.start().then((text) => text && this.tell(text));
+    void this.akahu.start();
     try {
       const settings = await this.computer.settings();
       if (!settings) return this.set({ phase: 'first-use' });
@@ -968,6 +974,7 @@ export class Session {
   async refresh() {
     const { phase, settings, save } = this.state;
     void this.newVersions.lookIfDue();
+    void this.akahu.getIfDue();
     if (phase !== 'ready' || !settings) return;
     if (save.is === 'saved') {
       const stamp = await this.computer.stamp(settings.folder).catch(() => null);

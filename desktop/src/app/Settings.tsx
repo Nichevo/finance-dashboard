@@ -1,3 +1,4 @@
+import { AkahuCard } from './AkahuCard';
 import { AppCopyCard } from './AppCopyCard';
 import { BackupsButton } from './Backups';
 import { dayLabel } from '../model/dates';
@@ -106,6 +107,7 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
           <button onClick={() => void add()}>Add a folder</button>
         </div>
       </section>
+      <AkahuCard state={state} session={session} />
     </div>
   );
 }

@@ -29,6 +29,7 @@ anyone. **It holds code and made-up sample data only.**
 | Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows and tabs in it. |
 | Finance Tool's folders and key | `%APPDATA%\app.financetool.desktop\settings.json` on each PC. |
 | Key for the Finance Tool's updates | `%APPDATA%\app.financetool.desktop\updates.json` on each PC. It is a fine-grained GitHub token that can only read this repository. It never goes to the screens, and only to `api.github.com`. |
+| Bank rows from Akahu (optional) | On each PC where you set it up: the two tokens, under Windows' own encryption for your sign-in (DPAPI), in `%APPDATA%\app.financetool.desktop\akahu.json`, and the last three months of the chosen accounts in `%LOCALAPPDATA%\app.financetool.desktop\akahu rows.json`, not encrypted. Never in Dropbox. Akahu itself also has your accounts and rows, and for a bank outside open banking what you sign in with. |
 | Which prices the Finance Tool needs | `%LOCALAPPDATA%\MarketMonitor prices` on each PC: only symbols of shares and exchange rates, for MarketMonitor, which looks them up. Never how many there are or what they are worth. |
 | Personal blocklist | `~/.config/finance-dashboard/blocklist.txt` on your own computer. |
 
@@ -68,6 +69,9 @@ Run `npm run check:private` at any time to scan every tracked file and the commi
   `desktop/src-tauri/tauri.conf.json`). The Rust side goes online in one place, `desktop/src-tauri/src/updates.rs`, for new versions
   of the tool: it asks GitHub for the list of releases of this repository, and fetches the installer of the newest one when you
   say so. It sends the key for that and nothing else. An installer that hasn't the SHA-256 that GitHub gives for it is deleted.
+- Bank rows from Akahu come by a program of its own, `desktop/bank-rows`, which the tool only starts once you set that up. It goes to
+  `api.akahu.io` and nowhere else, follows no redirects, and can only ask for accounts and their rows: nothing in it can pay or change
+  something. The tokens go to it once and never come back to the screens. The rows never go into the master file.
 - The screens can only read files that the app listed for them (statement folders and Downloads) or that you
   chose yourself. Only the master file, its backups, the spreadsheet copy, the app data, the spare backup of these, the copy for
   the app, this PC's settings and the list of symbols that need a price are ever written. That list can only hold symbols:

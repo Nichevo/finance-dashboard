@@ -6,6 +6,8 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -15,6 +17,7 @@ import { openKey, unlock } from '../../src/data/locked';
 import { LOCKED_NAME, readToolCopy, sheetDataOf } from '../../src/data/toolCopy';
 import { readBook } from '../src/model/book';
 import { spreadsheetOf } from '../src/model/spreadsheet';
+import { akahuSays, fakeAkahu, TOKENS } from '../src/sample/akahu';
 import { appSheet } from '../src/sample/app';
 import { statementFolder } from '../src/sample/files';
 import { investmentsCopy, LIST } from '../src/sample/investments';
@@ -35,7 +38,18 @@ const investments = join(money, 'Finance spreadsheet (Investments).xlsx');
 const appFolder = join(root, 'Dropbox', 'Apps', 'Finance app');
 /** Where MarketMonitor and the tool leave each other files. */
 const prices = join(process.env.LOCALAPPDATA!, 'MarketMonitor prices');
-const env = { ...process.env, APPDATA: join(root, 'appdata') };
+const env: NodeJS.ProcessEnv = { ...process.env, APPDATA: join(root, 'appdata') };
+
+/** Stands in for Akahu, and writes down what it is asked. */
+const askedAkahu: string[] = [];
+const akahu = createServer((ask, answer) => {
+  askedAkahu.push(`${ask.method} ${ask.url!.split('?')[0]}`);
+  const known = ask.headers['x-akahu-id'] === TOKENS.app && ask.headers.authorization === `Bearer ${TOKENS.user}`;
+  answer.writeHead(known ? 200 : 401, { 'Content-Type': 'application/json' });
+  answer.end(JSON.stringify(known ? akahuSays(fakeAkahu(fakeRows()), ask.url!.split('?')[0]) : { success: false }));
+}).listen(0, '127.0.0.1');
+await once(akahu, 'listening');
+env.FINANCE_TOOL_AKAHU = `http://127.0.0.1:${(akahu.address() as AddressInfo).port}`;
 
 const bookInFile = () => readBook(readFileSync(master, 'utf8'));
 const rowsInFile = () => bookInFile().rows;
@@ -681,10 +695,36 @@ try {
   await until('what couldn’t be saved is saved after all', () => planned() === 777);
 
   await page.getByRole('button', { name: /^Settings/ }).click();
+  // Rows from Akahu, only of the account that is chosen, and nowhere but on the screen.
+  const fromAkahu = page.locator('.akahu');
+  await fromAkahu.getByRole('button', { name: 'Set it up' }).click();
+  await fromAkahu.getByLabel('App ID Token').fill(TOKENS.app);
+  await fromAkahu.getByLabel('User Access Token').fill('user_token_x');
+  await fromAkahu.getByRole('button', { name: 'Use these tokens' }).click();
+  await fromAkahu.getByText('Akahu doesn’t take these two tokens').waitFor();
+  await fromAkahu.getByLabel('User Access Token').fill(TOKENS.user);
+  await fromAkahu.getByRole('button', { name: 'Use these tokens' }).click();
+  await fromAkahu.getByLabel(/Rewards card/).selectOption('card');
+  await fromAkahu.getByText('Got just now').waitFor();
+  await fromAkahu.scrollIntoViewIfNeeded();
+  await picture(page, '22 rows from Akahu');
+  if (askedAkahu.some((a) => a !== 'GET /v1/accounts' && a !== 'GET /v1/accounts/acc_card/transactions')) throw new Error(`Akahu was asked for more than it should: ${askedAkahu.join(', ')}`);
+  const lockedTokens = readFileSync(join(settings, '..', 'akahu.json'), 'utf8');
+  if (lockedTokens.includes(TOKENS.app) || lockedTokens.includes(TOKENS.user)) throw new Error('The tokens for Akahu aren’t locked.');
+  await menu().getByRole('button', { name: /^Statements/ }).click();
+  await page.getByRole('tab', { name: /^Not final/ }).click();
+  await page.getByText('SQ *LS4471').waitFor();
+  await picture(page, '23 not final');
+  if (readFileSync(master, 'utf8').includes('trans_new')) throw new Error('A row from Akahu is in the master file.');
+  console.log('ok  rows from Akahu are only there to look at');
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await fromAkahu.getByRole('button', { name: 'Stop using it' }).click();
+  await until('nothing of Akahu is left', () => !existsSync(join(settings, '..', 'akahu.json')));
+
   await page.getByRole('button', { name: 'Go back to an earlier version' }).click();
   await page.getByRole('button', { name: /^Start of/ }).click();
   await page.getByText(`${had} bank rows`).waitFor();
-  await picture(page, '22 earlier versions');
+  await picture(page, '24 earlier versions');
   await page.getByRole('button', { name: 'Go back to this version' }).click();
   await until('the version from the start of the day is back', () => rowsInFile().length === had);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -695,5 +735,6 @@ try {
   throw e;
 } finally {
   app.kill();
+  akahu.close();
 }
 process.exit(0);

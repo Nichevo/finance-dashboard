@@ -15,11 +15,11 @@ function Bar({ line }: { line: MonthLine }) {
   );
 }
 
-function Lines({ lines, onOpen, ahead }: { lines: MonthLine[]; onOpen: (category: string) => void; ahead: boolean }) {
+function Lines({ lines, onOpen, ahead }: { lines: MonthLine[]; onOpen?: (category: string) => void; ahead: boolean }) {
   return lines.map((l) => (
     <tr key={l.name} className={l.rows || l.actual ? undefined : 'quiet'}>
       <th scope="row">
-        <button className="link" onClick={() => onOpen(l.name)} disabled={!l.rows && !l.actual} title={l.rows ? `Show ${plural(l.rows, 'row')}` : l.actual ? 'Show where this is from' : 'No rows yet'}>
+        <button className="link" onClick={() => onOpen?.(l.name)} disabled={!onOpen || (!l.rows && !l.actual)} title={l.rows ? `Show ${plural(l.rows, 'row')}` : l.actual ? 'Show where this is from' : 'No rows yet'}>
           {l.name}
         </button>
         <Bar line={l} />
@@ -30,8 +30,8 @@ function Lines({ lines, onOpen, ahead }: { lines: MonthLine[]; onOpen: (category
   ));
 }
 
-/** The month so far: every category's actual figure next to its forecast. */
-export function MonthPanel({ book, month, waiting, onOpen }: { book: Book; month: string; waiting: number; onOpen: (category: string) => void }) {
+/** The month so far: every category's actual figure next to its forecast. `note` says what else is in it. */
+export function MonthPanel({ book, month, waiting, note, onOpen }: { book: Book; month: string; waiting: number; note?: string; onOpen?: (category: string) => void }) {
   const s = useMemo(() => monthSummary(book, month), [book, month]);
   const ahead = s.spending.forecast !== null;
   const spending = s.lines.filter((l) => !l.income);
@@ -40,6 +40,7 @@ export function MonthPanel({ book, month, waiting, onOpen }: { book: Book; month
     <aside className="card month-panel" aria-label={`Totals for ${monthLabel(month)}`}>
       <header>
         <h2>{monthLabel(month)}</h2>
+        {note && <small className="muted">{note}</small>}
         {waiting > 0 && <small className="muted">Without the {plural(waiting, 'row')} that still {waiting === 1 ? 'needs' : 'need'} a category</small>}
       </header>
       {!s.lines.length && !s.others.length ? (
@@ -77,7 +78,7 @@ export function MonthPanel({ book, month, waiting, onOpen }: { book: Book; month
               {s.others.map((o) => (
                 <tr key={o.name}>
                   <th scope="row">
-                    <button className="link" onClick={() => onOpen(o.name)}>
+                    <button className="link" onClick={() => onOpen?.(o.name)} disabled={!onOpen}>
                       {o.name}
                     </button>
                   </th>
