@@ -407,6 +407,17 @@ it with the key that the tool shows there. Dropbox only ever has the locked file
 - The file is `FINLOCK1`, 4 bytes that tell which key, 12 random bytes, and the rest: JSON, gzipped, under AES-256-GCM.
   `src/data/locked.ts` and `src/data/toolCopy.ts`, in the app's own part of the repository, are what both of them use.
 
+### Typed on a phone
+
+An app that shows the figures of this tool has **Type something in** on Home: a planned cost, what something is worth, or a note.
+
+- It waits on **This month**, with what is there now beside it. **Put in** changes the figure, and Undo takes it back. **Leave out** drops it. Nothing
+  changes before you say so.
+- Each device has a file of its own next to the copy, `From a phone <number>.locked`, under the same key. The tool only reads those files.
+- The next copy tells the devices what was dealt with, and they drop it from their lists.
+- The app only offers what can be typed: no categories that a formula or the bank rows fill in, and no months that are past.
+- `src/data/entries.ts` and `src/sync/entries.ts` in the app, `src/model/fromPhone.ts` here.
+
 ## How it fits together
 
 - `src/model/` has everything about rows, months and categories, as pure functions with tests:

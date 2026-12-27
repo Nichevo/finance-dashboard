@@ -4,7 +4,8 @@
  * back a step. The screens only draw what is in `State`.
  */
 import { CONFIG_TAB } from '../../../src/config/appConfig';
-import { newKey } from '../../../src/data/locked';
+import { readEntries, type PhoneEntry } from '../../../src/data/entries';
+import { newKey, openKey, unlock, WrongKey } from '../../../src/data/locked';
 import { ChangedElsewhere, type Computer, type FileInfo, type Kept, type Settings } from '../files/computer';
 import { backupLabel, backupsIn, hasShrunk, inShort, type Backup, type InShort } from '../model/backups';
 import { emptyBook, readBook, writeBook, type Book, type Double } from '../model/book';
@@ -96,6 +97,8 @@ export interface State {
   spare: { busy: boolean; kept: Kept | null; why: string | null };
   /** The locked copy for the app. */
   app: AppState;
+  /** Everything in the files from your phones, also what the tool has dealt with, and why some of it can't be read. */
+  phone: { entries: PhoneEntry[]; why: string | null };
   check: SheetCheck | null;
   /** The same for the other workbooks, by their key. */
   checks: Record<string, WorkbookCheck>;
@@ -144,7 +147,7 @@ export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, versions: noNewVersions(), toast: null,
+    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, phone: { entries: [], why: null }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, versions: noNewVersions(), toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -221,6 +224,7 @@ export class Session {
     await this.findUnsaved(folder, saved.text);
     await this.appCopy.open(folder);
     await this.look();
+    await this.readPhones();
     await this.price();
     // What the last one missed, if the place for it was off then.
     void this.keepSpare();
@@ -672,8 +676,8 @@ export class Session {
    * spare backup may well be late, because the place for it isn't always on.
    */
   notSynced = (): string[] => {
-    const { copy, app, trouble, noPrices, shrunk } = this.state;
-    return [shrunk && 'Your master file has far fewer rows than before, so the copies of it wait for you.', copy.why, app.why, ...trouble, noPrices].filter((why) => why !== null);
+    const { copy, app, phone, trouble, noPrices, shrunk } = this.state;
+    return [shrunk && 'Your master file has far fewer rows than before, so the copies of it wait for you.', copy.why, app.why, phone.why, ...trouble, noPrices].filter((why) => why !== null);
   };
 
   /** Fetches the newest version of the tool, saves everything, and lets the installer take over. */
@@ -835,6 +839,7 @@ export class Session {
     await this.keepSettings((is) => ({ ...is, app }));
     this.appCopy.forget();
     await this.makeAppCopy();
+    await this.readPhones();
   }
 
   /** Makes it again, whatever is there. */
@@ -855,6 +860,30 @@ export class Session {
       this.tell(`${file.name} is in the tool now, with all of its tabs.`);
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  // ---- what you typed on a phone ----
+
+  /** Reads the files that your phones put next to the copy for the app. What is in them waits for you, on This month. */
+  private async readPhones() {
+    const app = this.state.settings?.app;
+    if (!app) return this.set({ phone: { entries: [], why: null } });
+    try {
+      const [files, key] = await Promise.all([this.computer.phoneFiles(), openKey(app.key)]);
+      let why: string | null = null;
+      const entries: PhoneEntry[] = [];
+      for (const bytes of files) {
+        try {
+          entries.push(...readEntries(await unlock(new Uint8Array(bytes), key)));
+        } catch (e) {
+          // One from before you took another key is of no use any more.
+          if (!(e instanceof WrongKey)) why = `What you typed on one of your phones can’t be read: ${messageOf(e)}`;
+        }
+      }
+      this.set({ phone: { entries, why } });
+    } catch (e) {
+      this.set({ phone: { ...this.state.phone, why: messageOf(e) } });
     }
   }
 
@@ -942,6 +971,7 @@ export class Session {
       }
     }
     if (!this.state.news) await this.look();
+    await this.readPhones();
     await this.price();
     if (this.state.spare.why) void this.keepSpare();
   }

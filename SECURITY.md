@@ -19,10 +19,11 @@ anyone. **It holds code and made-up sample data only.**
 | Spreadsheet ID | Cloudflare Pages environment variable `VITE_DEFAULT_SHEET` (optional, so every device opens it), or typed into More on a device and stored in that browser only. |
 | Google OAuth client ID | Cloudflare Pages environment variable `VITE_GOOGLE_CLIENT_ID` (and `.env.local` for local dev, which is git-ignored). |
 | Custom domain, Access policy | Cloudflare dashboard. |
-| Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). The app only sends those stores to Dropbox, never sheet data, the sheet ID or the Google token. |
+| Saved scenarios, ticks, what-if settings | localStorage on each device; optionally synced through a Dropbox **App folder** (More → Sync between devices). Besides what you type for the Finance Tool, which is locked, the app only sends those stores to Dropbox, never sheet data, the sheet ID or the Google token. |
 | Dropbox app key | Cloudflare Pages environment variable `VITE_DROPBOX_APP_KEY` (optional). No app secret is used (PKCE). |
 | Finance Tool's master file | `Finance master.json` and its `backups` folder, in a folder you choose (normally Dropbox). It has every bank row in it, and the other tabs of the sheet. `Finance app data.json` next to it has what the app reads in the sheet and the other workbooks. The tool doesn't put it online: Dropbox does the syncing. |
 | Finance Tool's copy for the app | `Finance for the app.locked`, in the app's own Dropbox folder: figures and bank rows under AES-256-GCM, so Dropbox can't read them. Optional. |
+| What you type in the app for the Finance Tool | localStorage on that device until the tool has dealt with it, and `From a phone <number>.locked` in the app's own Dropbox folder, under the same key as the copy. Only when the app shows the tool's figures. Forget everything on this device clears it there. |
 | Key of that copy | `settings.json` of the Finance Tool on the PC, and each device that was given it, in IndexedDB as a key that the browser can use but not show. Never in Dropbox and never in this repo. Best also in your password manager. |
 | Finance Tool's spare backup | Copies of the master file, the spreadsheet and the app data, in another folder you choose, such as one on a NAS at home. They aren't encrypted, so keep that folder to yourself. |
 | Finance Tool's spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file, with the same rows and tabs in it. |

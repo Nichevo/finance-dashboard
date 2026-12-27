@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { inShort } from '../model/backups';
 import { monthOf } from '../model/dates';
+import { phoneWaiting } from '../model/fromPhone';
 import { sessionsIn, stepsWaiting } from '../model/monthly';
 import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
@@ -168,6 +169,8 @@ export function App({ session }: { session: Session }) {
   const differ = differing(state);
   const steps = useMemo(() => stepsWaiting(sessionsIn(book, monthOf(today), differ), today), [book, today, differ]);
 
+  const phone = useMemo(() => phoneWaiting(book, state.phone.entries), [book, state.phone.entries]);
+
   useEffect(() => {
     const onFocus = () => void session.refresh();
     const onBlur = () => void session.finish();
@@ -225,7 +228,7 @@ export function App({ session }: { session: Session }) {
   /** A tab whose button is gone, such as by an undo, is among the others. */
   const isOther = screen === 'tabs' || (screen.startsWith('tab ') && !own);
   const menu: [Screen, string, number, boolean][] = [
-    ['month', 'This month', steps, false],
+    ['month', 'This month', steps + phone.length, phone.length > 0],
     ['statements', 'Statements', state.news?.fresh ?? left, true],
     ['planning', 'Planning', 0, false],
     ['breakdowns', 'Breakdowns', 0, false],
@@ -275,7 +278,7 @@ export function App({ session }: { session: Session }) {
         <SaveProblem state={state} session={session} />
         <FoundOnOpening state={state} session={session} />
         <Guard key={screen} session={session} what="This screen">
-          {screen === 'month' && <Monthly state={state} session={session} go={go} />}
+          {screen === 'month' && <Monthly state={state} session={session} go={go} phone={phone} />}
           {screen === 'statements' && (
             <Statements state={state} session={session} month={month ?? (workingMonth(state.book) || session.today().slice(0, 7))} setMonth={setMonth} toGoogle={() => go('google')} />
           )}

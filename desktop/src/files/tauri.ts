@@ -57,6 +57,7 @@ export function tauriComputer(): Computer {
     readAppPart: (folder) => call('read_app_part', { folder }),
     writeAppPart: (folder, text) => call('write_app_part', { folder, text }),
     writeLocked: (bytes) => call('write_locked', bytes),
+    phoneFiles: async () => (await call<number[][]>('phone_files')).map((bytes) => new Uint8Array(bytes)),
     prices: () => call('read_prices'),
     pastPrices: () => call('read_past_prices'),
     wantPrices: (wanted) => call('want_prices', { wanted }),

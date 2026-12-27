@@ -4,6 +4,7 @@ import { Home } from './components/Home';
 import { Future } from './components/Future';
 import { Investments } from './components/Investments';
 import { Spending } from './components/Spending';
+import { Enter, EnterCard, useTyped } from './components/Enter';
 import { Status } from './components/Status';
 import { More } from './components/More';
 import { Nav, type Tab } from './components/Nav';
@@ -16,6 +17,7 @@ import { LOCKED_NAME } from './data/toolCopy';
 import { makeFmt } from './format';
 import { usePrivacyMask } from './privacy';
 import { disconnect, isConnected, readFile, syncNow } from './sync/dropbox';
+import { clearTyped } from './sync/entries';
 import { forgetKey, readKey } from './sync/toolKey';
 import { dropToken, getAccessToken, hasValidToken, isPopupDismissed, signOut } from './google/auth';
 import { applyUpdate, useUpdateReady } from './appUpdate';
@@ -95,7 +97,7 @@ export default function App() {
       // Nothing changed in the sheet: keep what's on screen (same charts, same
       // scroll and choices) and only note the time it was checked.
       const unchanged = !!previous?.signature && previous.signature === fresh.signature;
-      const shown = unchanged ? { ...previous, loadedAt: fresh.loadedAt, stats: fresh.stats } : fresh;
+      const shown = unchanged ? { ...previous, loadedAt: fresh.loadedAt, stats: fresh.stats, can: fresh.can } : fresh;
       setData(shown);
       setStatus({ kind: 'idle' });
       olderCopy.current = false;
@@ -193,11 +195,15 @@ export default function App() {
   const fmt = useMemo(() => (data ? makeFmt(data.config, { hidden }) : null), [data, hidden]);
   usePrivacyMask('main', hidden);
 
+  // What you type here for the Finance Tool goes out as soon as there is a connection, whatever is on the screen.
+  const typing = useTyped(usingTool ? data?.can : undefined);
+
   const forget = async () => {
     signOut();
     await disconnect();
     clearSettings();
     await forgetKey();
+    clearTyped();
     await clearCache();
     setSettings(loadSettings());
     setTab('home');
@@ -264,6 +270,8 @@ export default function App() {
         )}
         {tab !== 'more' && !ledger && status.kind !== 'error' && status.kind !== 'signin' && status.kind !== 'offline' && status.kind !== 'setup' && <p className="muted pad">Loading…</p>}
         {tab !== 'more' && !ledger && (status.kind === 'error' || status.kind === 'signin' || status.kind === 'offline' || status.kind === 'setup') && <p className="muted pad">{usingTool ? 'Nothing from your Finance Tool on this device yet.' : 'Nothing saved on this device yet. Sign in with Google to read your sheet, or switch to sample data in More.'}</p>}
+        {ledger && fmt && data && tab === 'home' && usingTool && data.can && <EnterCard typed={typing.typed} onOpen={() => { setTab('enter'); window.scrollTo(0, 0); }} />}
+        {fmt && data?.can && usingTool && tab === 'enter' && <Enter can={data.can} fmt={fmt} {...typing} />}
         {ledger && fmt && data && tab === 'home' && <Home key={syncGen} ledger={ledger} fmt={fmt} loadedAt={data.loadedAt} onOpen={(t) => { setTab(t); window.scrollTo(0, 0); }} />}
         {ledger && fmt && tab === 'spending' && <Spending key={contentKey + sheetId + syncGen} ledger={ledger} fmt={fmt} />}
         {ledger && tab === 'status' && <Status key={syncGen} ledger={ledger} />}

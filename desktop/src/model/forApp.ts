@@ -18,12 +18,13 @@ import { asShown } from './asShown';
 import { rowMonth, type Book, type Role, type Txn } from './book';
 import { MONTH_NAMES } from './dates';
 import { figuresOf } from './figures';
+import { canEnterIn } from './fromPhone';
 import { worthsOf } from './holdings';
 import { planCells, planPlaces } from './ownCells';
 import { googleNames } from './shape';
 import { KINDS } from './statements';
 import { pricesFor } from './googlePrices';
-import type { Prices } from './prices';
+import { localDay, type Prices } from './prices';
 import type { Calc } from './sheetCalc';
 import { calcOf, sheetTime, textIn } from './tabCalc';
 import type { Tab } from './tabs';
@@ -329,6 +330,7 @@ export function copyForApp(book: Book, { from, sheet }: AppPart, made: string, p
   const used = ['', ...others(config)];
   return {
     app: 'Finance Tool', version: 1, made, from: Object.fromEntries(Object.entries(from).filter(([key]) => used.includes(key))),
+    can: canEnterIn(book, localDay(made)),
     sheet: kept ? sealed({ ...its, datasets: { ...its.datasets, [KEPT_PLAN]: writeKept(kept) } }) : its,
   };
 }

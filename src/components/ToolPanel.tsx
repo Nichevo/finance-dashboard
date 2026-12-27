@@ -42,7 +42,7 @@ export function ToolPanel({ settings, onChange, connected, onRead }: Props) {
     <section className="card">
       <h2>Finance Tool on your PC</h2>
       <p className="muted">
-        The Finance Tool can put a locked copy of your figures in this app's own Dropbox folder. With its key, this device shows those instead of the Google sheet, and needs no Google sign-in.
+        The Finance Tool can put a locked copy of your figures in this app's own Dropbox folder. With its key, this device shows those instead of the Google sheet, and needs no Google sign-in. You can then also type things in here, which wait in the tool until you say yes.
       </p>
       {showing && <p className="small">Now showing the figures from your Finance Tool.</p>}
       {!appKey() ? (
@@ -53,7 +53,7 @@ export function ToolPanel({ settings, onChange, connected, onRead }: Props) {
           {hasKey === false && (
             <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
               <label className="field">
-                <span>Key, from Files and folders → The copy for your app in the tool</span>
+                <span>Key, from Settings → The copy for your app in the tool</span>
                 <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="7 groups of 4 letters and digits" autoComplete="off" autoCapitalize="characters" spellCheck={false} />
               </label>
               <div className="row"><button disabled={!typed.trim()}>Save the key</button></div>

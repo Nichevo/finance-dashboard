@@ -53,7 +53,7 @@ Open the app → **Settings** → paste your sheet's link → **Use my sheet** �
 
 Saved scenarios, Status ticks and what-if settings are kept on each device. To keep them the same
 everywhere, connect a Dropbox app folder. The sheet stays read-only, and the app never sends sheet data, the sheet link or
-the Google sign-in to Dropbox.
+the Google sign-in to Dropbox. What you type in the app for the Finance Tool does go there, under lock (see below).
 
 1. [Dropbox App Console](https://www.dropbox.com/developers/apps) → **Create app** → **Scoped access** →
    **App folder** → any name. The app can then only see `Apps/<name>/` in your Dropbox.
@@ -73,6 +73,10 @@ Dropbox folder, so do the steps above first, on at least one device.
    **Use the app's folder in Dropbox**. Load the other workbooks that it lists there too.
 2. **Copy** the key, and keep it in your password manager.
 3. On each device: More → **Finance Tool on your PC** → paste the key → **Save the key** → **Show the tool's figures**.
+
+Home then has **Type something in**: a planned cost, what something is worth, or a note. It goes to the tool as a locked file
+in the same Dropbox folder, and waits on **This month** until you say yes to it. Without a connection it stays on the device
+and goes later.
 
 The same place switches back to the Google sheet. Both keep an offline copy on the device, so switching needs no new sign-in
 until you want newer figures from Google.

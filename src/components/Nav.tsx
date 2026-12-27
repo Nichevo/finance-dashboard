@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
-export type Tab = 'home' | 'spending' | 'future' | 'investments' | 'more' | 'status';
-type NavTab = Exclude<Tab, 'status'>;
+export type Tab = 'home' | 'spending' | 'future' | 'investments' | 'more' | 'status' | 'enter';
+type NavTab = Exclude<Tab, 'status' | 'enter'>;
 
 const ICONS: Record<NavTab, ReactNode> = {
   home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
@@ -16,7 +16,7 @@ export function Nav({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   return (
     <nav className="nav" aria-label="Sections">
       {(Object.keys(LABELS) as NavTab[]).map((t) => (
-        <button key={t} className="nav-item" aria-current={tab === t || (t === 'more' && tab === 'status') ? 'page' : undefined} onClick={() => { onTab(t); window.scrollTo(0, 0); }}>
+        <button key={t} className="nav-item" aria-current={tab === t || (t === 'more' && tab === 'status') || (t === 'home' && tab === 'enter') ? 'page' : undefined} onClick={() => { onTab(t); window.scrollTo(0, 0); }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[t]}</svg>
           <span>{LABELS[t]}</span>
         </button>

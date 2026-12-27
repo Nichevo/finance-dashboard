@@ -3490,3 +3490,37 @@ dialog::backdrop {
 .monthly.ahead li {
   opacity: 0.75;
 }
+
+/* What was typed on a phone, above the list of the month. */
+.from-phone {
+  margin-bottom: 14px;
+}
+.from-phone > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.from-phone ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.from-phone li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 0;
+  border-top: 1px solid var(--grid);
+}
+.from-phone small {
+  display: block;
+  color: var(--muted);
+}
+.from-phone .choices {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
