@@ -322,60 +322,110 @@ small,
   z-index: 1;
 }
 
-/* The variables of a plan by age, above its table. Each is as wide as its name, so more of them fit side by side. */
+/* The variables of a plan by age, above its table: a line for each, in as many columns as fit, with the colour of its kind. */
 .variables {
   flex: none;
-  max-height: 42vh;
-  padding: 10px 16px 6px;
+  max-height: 44vh;
+  padding: 8px 16px;
   overflow-y: auto;
 }
 .variables > header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
+  align-items: center;
+  gap: 4px 12px;
 }
-.variables h2 {
+.variables h2 button {
+  padding: 2px 0;
+  border: 0;
   font-size: 14px;
+  font-weight: 600;
+}
+.variables .zoom button {
+  padding: 2px 9px;
+  font-size: 12px;
 }
 .variables .links {
   display: flex;
   gap: 16px;
   margin-left: auto;
 }
-.variables h3 {
-  margin: 8px 0 0;
-  font-weight: 400;
-}
 .variables .items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin: 4px -6px 0;
+  margin-top: 6px;
+  columns: 330px;
+  column-gap: 22px;
 }
-.variables .others {
-  margin-top: 4px;
-  border-top: 1px solid var(--grid);
+.variables .first {
+  break-inside: avoid;
+}
+.variables h3 {
+  margin: 0;
+  padding: 5px 0 2px 9px;
+  color: var(--kind);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.variables summary {
+  margin-top: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.variables .time {
+  --kind: #7a55b8;
+}
+.variables .income {
+  --kind: #2c7a4b;
+}
+.variables .spending {
+  --kind: #b8570b;
+}
+.variables .house {
+  --kind: #2b62ad;
+}
+.variables .worth {
+  --kind: #0f7f8c;
+}
+.variables .other {
+  --kind: #6b7280;
 }
 .variable {
-  display: flex;
+  display: grid;
   position: relative;
-  flex-direction: column;
-  max-width: 230px;
-  padding: 2px 6px 4px;
-  border-radius: 8px;
+  grid-template-columns: minmax(0, 1fr) 96px 104px;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-left: 9px;
+  break-inside: avoid;
 }
+.is-trying > .items > .variable,
+.is-trying .first > .variable,
+.is-trying details .variable {
+  grid-template-columns: minmax(0, 1fr) 112px 104px;
+}
+.variable::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--kind);
+}
+/* Two lines of it at most. */
 .variable > .name {
+  display: -webkit-box;
   overflow: hidden;
   padding: 0;
   border: 0;
-  height: 18px;
-  color: var(--muted);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 14px;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .variable > button.name:hover {
   color: var(--accent);
@@ -384,25 +434,25 @@ small,
 .variable > select,
 .variable > strong,
 .variable > .stepper {
-  width: 124px;
-  height: 28px;
-  font-size: 14px;
+  width: 100%;
+  height: 26px;
+  font-size: 13px;
 }
 .variable > select {
-  padding: 2px 6px;
+  padding: 1px 4px;
 }
 .variable > strong {
-  padding: 4px 0;
+  padding: 3px 8px;
   font-variant-numeric: tabular-nums;
 }
 .variable .stepper button {
-  width: 23px;
+  width: 22px;
 }
 .variable .stepper input {
-  padding: 3px 1px;
+  padding: 2px 1px;
 }
 .variable .bare.bare input {
-  padding: 3px 8px;
+  padding: 2px 8px;
   border-radius: 8px;
   text-align: left;
 }
@@ -410,25 +460,54 @@ small,
   opacity: 0.55;
 }
 .variable.tried {
+  border-radius: 6px;
   background: #cfeaf3;
 }
 .variable.changed::after {
   content: '';
   position: absolute;
-  top: 20px;
-  left: 122px;
+  top: 3px;
+  right: 112px;
   border: 4px solid;
   border-color: #e07b00 #e07b00 transparent transparent;
 }
-@media (max-width: 1100px) {
+/* What a little more of it does, with a line below that is as long as that is much. */
+.variable > .does {
+  display: flex;
+  position: relative;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.variable > .does > i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.55;
+}
+.does.good {
+  color: var(--good);
+}
+.does.bad {
+  color: var(--bad);
+}
+.variables.old .does {
+  opacity: 0.5;
+}
+.variable > .back {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1240px) {
   .variables > header > p {
     display: none;
   }
-}
-.variable > .back {
-  height: 16px;
-  font-size: 12px;
-  line-height: 16px;
 }
 
 /* What the plan leans on: what is different, what there is then, and by how much. */

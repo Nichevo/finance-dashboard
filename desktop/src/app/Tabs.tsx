@@ -52,7 +52,7 @@ import { ThingDialogs, type Asked } from './ThingDialogs';
 import { ThingsPanel } from './ThingsPanel';
 import { ageMarks, type Mark } from './thingWords';
 import { TrialBand, useTrial } from './TryOut';
-import { useCounting, VariableDialog, Variables } from './Variables';
+import { useEffects, VariableDialog, Variables } from './Variables';
 
 /** Empty rows and columns behind the last ones, to go on in. A small tab has as many as it takes to look like a sheet. */
 const [MORE_ROWS, MORE_COLS, LEAST_ROWS, LEAST_COLS] = [20, 3, 40, 16];
@@ -267,7 +267,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
   const given = useMemo(() => (place && plan ? variablesIn(shown, place, triedPlan || plan, triedCalc) : []), [shown, place, plan, triedPlan, triedCalc]);
   const variables = useMemo(() => withOwnWays(given, book.variables[tab.name]), [given, book.variables, tab.name]);
   const called = useMemo(() => cellNames(variables), [variables]);
-  const counting = useCounting(given, tried, shown, headers, trial ? triedPlan || null : plan, session.clock);
+  const effects = useEffects(given, tried, shown, headers, trial ? triedPlan || null : plan, session.clock);
   const [open, setOpen] = useState<Variable | null>(null);
   const above = useMemo(() => (place && given.length && !view.above ? { head: place.head, groups: groupsAbove(shown, place.head, given) } : null), [place, given, view.above, shown]);
 
@@ -334,12 +334,13 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
       {given.length > 0 && (
         <Variables
           all={variables}
-          counting={counting}
+          effects={effects}
           tab={shown}
           plan={tab}
           trying={trying}
           tell={(text, more) => session.tell(text, more)}
           canSpend={spending.rows.length > 0}
+          ages={plan?.ages ?? []}
           onPoint={(v) => !!one.current?.take(called.at.has(v.cell) ? `[${called.at.get(v.cell)}]` : v.cell.replace(/^[A-Z]+/, '$$$&$$'))}
           onOpen={setOpen}
           isInTable={view.above}
@@ -414,7 +415,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
           all={variables}
           tab={shown}
           head={place.head}
-          isAtTop={isAtTop(open, counting)}
+          isAtTop={isAtTop(open, effects.counting)}
           onSave={(to) => session.plan((b) => setVariable(b, tab.name, open.label, to), `changing ${open.name} in ${tab.name}`)}
           onGo={() => (onView({ above: true }), one.current?.go(open.row, open.col))}
           onClose={() => setOpen(null)}
