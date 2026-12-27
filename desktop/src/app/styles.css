@@ -3623,3 +3623,61 @@ dialog:has(.split),
   justify-content: space-between;
   gap: 12px;
 }
+
+/* ---- bills with a date ---- */
+.bill-columns {
+  grid-template-columns: minmax(0, 1fr) 400px;
+}
+.beside-bills {
+  display: grid;
+  gap: 14px;
+}
+.bills .month-line th {
+  padding-top: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+}
+.bill-list ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bill-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--grid);
+}
+.bill-list li > .link {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bill-list li > small {
+  grid-column: 1 / -1;
+}
+.bill-form {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.bill-form label {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+}
+.bill-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+.bill-form .with-date {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
