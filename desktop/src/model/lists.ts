@@ -9,6 +9,7 @@ import { partsFor, type Calc } from './sheetCalc';
 import { Fault, partsOf, type One } from './sheetFormula';
 import { numberIn } from './sheetValues';
 import { kindOf } from './tabEdit';
+import { hiddenHere } from './tabHidden';
 import { cellIn, valueOf, type Tab } from './tabs';
 import { colLetters, shiftFormula } from './xlsx';
 
@@ -201,8 +202,11 @@ function kindIn(tab: Tab, all: { row: number; is: Said }[], col: number): Pick<L
 }
 
 const count = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
-/** Without the rows that the sheet itself hides. */
-const rowsIn = ({ hidden }: Tab, { first, last }: TabList) => count(first, last).filter((row) => !hidden.rows.includes(row));
+/** Without the rows that are out of sight anyway. */
+const rowsIn = (tab: Tab, { first, last }: TabList) => {
+  const hidden = hiddenHere(tab, 'rows');
+  return count(first, last).filter((row) => !hidden.has(row));
+};
 const allIn = (tab: Tab, calc: Reader, list: TabList, col: number) => rowsIn(tab, list).map((row) => ({ row, is: sayIn(tab, calc, row, col) }));
 
 export const kindOfColumn = (tab: Tab, calc: Reader, list: TabList, col: number) => kindIn(tab, allIn(tab, calc, list, col), col);

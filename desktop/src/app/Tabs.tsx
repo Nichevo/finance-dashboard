@@ -17,6 +17,7 @@ import { areTogether, columnName, kindOfColumn, listsIn, runsOf, shownWith, type
 import { OVER, PRICE, type Calc } from '../model/sheetCalc';
 import { cellName, Fault, NotAFormula } from '../model/sheetFormula';
 import { headingOf, insertColumns, insertRows, removeColumns, removeRuns, setWidths, wordsIn } from '../model/tabRows';
+import { gapsIn, hiddenHere, outOfSight, shownHere, showLines } from '../model/tabHidden';
 import { usedBy } from '../model/tabList';
 import { coloursIn, dressCells, keepInView, withDigits, type Dress } from '../model/tabLooks';
 import { cellIn, inView, lookIn, sameTyped, sizeOf, unknownIn, valueOf, widthOf, type Tab, type Typed } from '../model/tabs';
@@ -41,10 +42,10 @@ import { ListMenu, type ListMenuHandle } from './ListMenu';
 import { useListView } from './listView';
 import { viewWords } from './listWords';
 import { LookMenu, PLAIN } from './LookMenu';
-import type { Choice } from './Menu';
+import { MenuButton, type Choice } from './Menu';
 import type { Keeper, Session, State } from './session';
 import { NewTab, TabMenu } from './TabMenu';
-import { TabGrid, widthInTab, type ColumnName, type Listing, type TabCellView, type TabGridHandle } from './TabGrid';
+import { TabGrid, widthInTab, type ColumnName, type Gap, type Listing, type TabCellView, type TabGridHandle } from './TabGrid';
 import type { LookKey } from './tableKeys';
 import { Choice as OneOf, SizeButtons, Ticks } from './TableTools';
 import { readOver, useSaved } from './tableView';
@@ -371,6 +372,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
         tabs={typed.tabs}
         calc={triedCalc}
         session={trying.keeper}
+        lasting={session}
         size={view.size}
         onSize={(size) => onView({ size })}
         above={above && place && {
@@ -491,6 +493,8 @@ interface TabProps {
   tabs: Tab[];
   calc: Calc;
   session: Keeper;
+  /** What takes a change that has nothing to do with what is being tried out, when that isn't the `session`. */
+  lasting?: Keeper;
   size: number;
   onSize: (size: number) => void;
   /** What goes beside the table, for someone in this cell. */
@@ -510,7 +514,7 @@ interface TabProps {
   within?: { key: string; prices?: string };
 }
 
-export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, session, size, onSize, graphs, onHide, about, above, called, only, marks, within }: TabProps) {
+export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, session, lasting = session, size, onSize, graphs, onHide, about, above, called, only, marks, within }: TabProps) {
   const grid = useRef<TabGridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
   const workbook = within?.key ?? '';
@@ -554,6 +558,18 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
     grid.current!.focus();
     grid.current!.reveal(selection.to);
   });
+  /** What was out of sight until just now, from the first one to the last. */
+  const justShown = useRef<{ what: Lines; ends: [first: number, last: number] } | null>(null);
+  useLayoutEffect(() => {
+    if (!justShown.current) return;
+    const { what, ends } = justShown.current;
+    justShown.current = null;
+    // The first one counts when there is no room for all of them.
+    for (const line of [ends[1], ends[0]]) {
+      if (what === 'rows') grid.current!.reveal({ row: Math.max(0, rows.indexOf(line)), col: 0 }, what);
+      else grid.current!.reveal({ row: 0, col: Math.max(0, columns.findIndex((c) => c.col === line)) }, what);
+    }
+  }, [rows, columns]);
   useLayoutEffect(() => {
     const at = columns.findIndex((c) => c.col === nameless.current);
     if (at < 0) return;
@@ -627,21 +643,66 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
       return done.get(id)!;
     };
   }, [tab, plan, calc, rows, columns, size, valueAt, marks]);
+  /** What stands above a column: its heading in a list by itself or in a plan, and else the first words in it. */
+  const headIn = useCallback((col: number) => (ownHead === undefined ? headingOf(tab, col) : asShown(valueOf(valueAt(ownHead, col)), lookIn(tab, ownHead, col).format).replace(/\s+/g, ' ').trim()), [tab, ownHead, valueAt]);
   /** What the columns of a list by itself or of a plan are called, with the colours of its headings. */
   const names = useMemo(() => (ownHead === undefined ? undefined : columns.map(({ col }, i): ColumnName => {
-    const { fill, ink, format } = lookIn(tab, ownHead, col);
+    const { fill, ink } = lookIn(tab, ownHead, col);
     // The first of its columns that is shown has the words, and they go on over the others.
     const group = groups?.find((g) => col >= g.col && col <= g.last);
     const isFirst = !!group && !(columns[i - 1]?.col >= group.col);
     return {
-      text: asShown(valueOf(valueAt(ownHead, col)), format).replace(/\s+/g, ' ').trim(),
+      text: headIn(col),
       style: { ...(fill ? { background: `#${fill}` } : {}), ...(ink ? { color: `#${ink}` } : {}) },
       isChanged: !!tab.changed && cellName(ownHead, col) in tab.changed,
       ...(isFirst ? { group: { text: group.text, width: columns.filter((c) => c.col >= group.col && c.col <= group.last).reduce((sum, c) => sum + c.width, 0) } } : {}),
     };
-  })), [tab, columns, ownHead, valueAt, groups]);
+  })), [tab, columns, ownHead, headIn, groups]);
   const nameOf = (col: number) => names?.[columns.findIndex((c) => c.col === col)]?.text ?? '';
   const hasKept = useMemo(() => tab.cells.some((line, r) => line.some((c, i) => c?.f !== undefined && c.v !== '' && unknownIn(c.f)?.length !== 0 && ![undefined, OVER].includes(calc.kept(tab.name, r + 1, i + 1)))), [tab, calc]);
+
+  // ---- what is out of sight ----
+  const { away } = all;
+  const outCols = useMemo(() => outOfSight(away.columns, headIn), [away, headIn]);
+  const gaps = useMemo((): Record<Lines, Map<number, Gap>> => {
+    const inWords = (found: Map<number, number[]>, what: Lines) => new Map([...found].map(([at, lines]): [number, Gap] => {
+      const words = outOfSight(lines, what === 'rows' ? () => '' : headIn).map((o) => o.name || spanName(what, o.first, o.last));
+      return [at, { n: lines.length, title: `Hidden here: ${list(words)}. Click to show ${lines.length === 1 ? 'it' : 'them'}` }];
+    }));
+    return {
+      // In a sorted list, what comes after a row in the sheet can be anywhere.
+      rows: inWords(view ? new Map() : gapsIn(rows, away.rows), 'rows'),
+      columns: inWords(gapsIn(columns.map((c) => c.col), away.columns), 'columns'),
+    };
+  }, [away, rows, columns, view, headIn]);
+  const onShow = (what: Lines, lines: number[], isShown = true) => {
+    const [first, last, one] = [lines[0], lines.at(-1)!, what === 'rows' ? 'row' : 'column'];
+    const name = what === 'columns' && lines.length === 1 && headIn(first);
+    const which = name || (areTogether(lines) ? spanName(what, first, last) : plural(lines.length, one));
+    const [it, its] = lines.length === 1 ? ['it', 'its'] : ['them', 'their'];
+    const says = isShown ? `${capital(which)} ${lines.length === 1 ? 'is' : 'are'} in the table now. To hide ${it} again, right-click ${its} ${what === 'rows' ? 'number' : names ? 'heading' : 'letter'}${lines.length === 1 ? '' : 's'}.`
+      : `Hid ${which}. What is in ${it} still counts, and the + ${what === 'rows' ? 'beside the numbers' : 'in the headings'} brings ${it} back.`;
+    lasting.plan((b) => showLines(b, tab.name, what === 'rows' ? 'rows' : 'cols', lines, isShown), `${isShown ? 'showing' : 'hiding'} ${which} in ${tab.name}`, says);
+    if (isShown && areTogether(lines)) {
+      // They are selected, so that they stand out, and a menu is about them.
+      justShown.current = { what, ends: [first, last] };
+      setPlace(what === 'rows' ? { at: { row: first, col: columns[0].col }, to: { row: last, col: columns.at(-1)!.col } } : { at: { row: rows[0], col: first }, to: { row: rows.at(-1)!, col: last } });
+    }
+    grid.current?.focus();
+  };
+  /** What the sheet hides, of what is in the table now. */
+  const again: Record<Lines, number[]> = { rows: shownHere(tab, 'rows').filter((row) => rows.includes(row)), columns: shownHere(tab, 'cols').filter((col) => columns.some((c) => c.col === col)) };
+  const hiddenOnes = (): Choice[][] => {
+    const runs = outOfSight(away.rows, () => '');
+    const lines = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    const ones = (what: Lines, some: typeof runs): Choice[] => some.map(({ first, last, name }) => {
+      const group = groups?.find((g) => first >= g.col && first <= g.last)?.text;
+      const [span, n] = [spanName(what, first, last), last - first + 1];
+      return { name: name || capital(span), hint: what === 'rows' ? wordsIn(tab, first) : name ? `${capital(span)}${group ? `, ${group}` : ''}` : n === 1 ? 'It has no name' : 'They have no names', go: () => onShow(what, lines(first, last)) };
+    });
+    const whole: Choice[] = (['columns', 'rows'] as const).flatMap((what) => (away[what].length > 1 && (what === 'rows' ? runs : outCols).length > 1 ? [{ name: `Show all ${plural(away[what].length, `hidden ${what === 'rows' ? 'row' : 'column'}`)}`, go: () => onShow(what, away[what]) }] : []));
+    return [whole, ones('columns', outCols), ones('rows', runs)].filter((g) => g.length);
+  };
 
   // ---- typing, copying, filling ----
   const placeAt = (c: Cell) => ({ row: rows[c.row], col: columns[c.col].col });
@@ -732,7 +793,11 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
   // ---- putting rows and columns in and taking them out ----
   const chosen = blockOf(selection);
   /** Null when all of them are selected, such as all rows with a click on the letter of a column. */
-  const pickedIn = (from: number, to: number, all: number[], words: (line: number) => string): Picked | null => (plan || (from === 0 && to === all.length - 1) ? null : { first: all[from], last: all[to], about: words(all[from]) });
+  const pickedIn = (from: number, to: number, all: number[], hidden: number[], words: (line: number) => string): Picked | null => {
+    if (plan || (from === 0 && to === all.length - 1)) return null;
+    const between = hidden.filter((line) => line > all[from] && line < all[to]);
+    return { first: all[from], last: all[to], about: words(all[from]), ...(between.length ? { away: between } : {}) };
+  };
   /** In a sorted list the first row that is selected can be the last one in the sheet, and with only some rows there can be others between them. */
   const pickedInList = (): Picked | null => {
     const some = rows.slice(chosen.top, chosen.bottom + 1);
@@ -742,8 +807,8 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
   };
   const picks: Record<Lines, Picked | null> = {
     // Some of them can be out of view, and then nobody can tell what is around a row.
-    rows: only || own?.is === 'upkeep' ? null : view ? pickedInList() : pickedIn(chosen.top, chosen.bottom, rows, (row) => wordsIn(tab, row)),
-    columns: pickedIn(chosen.left, chosen.right, columns.map((c) => c.col), (col) => headingOf(tab, col)),
+    rows: only || own?.is === 'upkeep' ? null : view ? pickedInList() : pickedIn(chosen.top, chosen.bottom, rows, away.rows, (row) => wordsIn(tab, row)),
+    columns: pickedIn(chosen.left, chosen.right, columns.map((c) => c.col), away.columns, (col) => headingOf(tab, col)),
   };
   /** Does it, and selects these rows or columns after it. A new row in a list is shown `beside` the one that it was put next to. */
   const step = (how: (b: Book) => Book, steps: LineStep[], label: string, says?: string, beside?: { row: number; isBehind: boolean }) => {
@@ -975,6 +1040,11 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
               named={names && nameOf}
               onName={names && !plan ? (c) => grid.current?.name(columns.findIndex((x) => x.col === c)) : undefined}
               onInsert={onInsert}
+              onHide={(what) => onShow(what, what === 'rows' ? areaOf(selection).rows : areaOf(selection).cols, false)}
+              onShow={onShow}
+              hidden={away}
+              again={again}
+              onAgain={(what) => onShow(what, again[what], false)}
               onRemove={onRemove}
               onStay={onStay}
               onFit={() => onWidth(columns.slice(chosen.left, chosen.right + 1).map((c) => c.col), null)}
@@ -994,6 +1064,8 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
           columns={columns}
           isNew={isNew}
           frozen={{ row: own ? 0 : leading(rows, inView(tab).rows), col: columns.filter((c) => c.col <= Math.max(inView(tab).cols, own?.stays ?? 0)).length }}
+          gaps={gaps}
+          onGap={(what, before) => onShow(what, gapsIn(what === 'rows' ? rows : columns.map((c) => c.col), away[what]).get(before)!)}
           names={names}
           onName={plan ? undefined : (own?.onName ?? above?.onName)}
           listed={listed}
@@ -1023,6 +1095,11 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
         />
       </Beside>
       <footer className="key small muted">
+        {away.columns.length + away.rows.length > 0 && (
+          <MenuButton id="tab-hidden" className="hides" title="What is in there still counts. Choose here what to show." groups={hiddenOnes()}>
+            {list((['columns', 'rows'] as const).flatMap((what) => (away[what].length ? [plural(away[what].length, `hidden ${what.slice(0, -1)}`)] : [])))} <span aria-hidden="true">▾</span>
+          </MenuButton>
+        )}
         {plan && plan !== tab && (
           <>
             <span className="swatch tried" /> tried, and not in your plan
@@ -1072,6 +1149,13 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
 
 const NOTHING: TabCellView = { text: '' };
 
+const capital = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
+/** Such as "column L", or "rows 4 to 7". */
+const spanName = (what: Lines, first: number, last: number) => {
+  const name = what === 'rows' ? String : colLetters;
+  return first === last ? `${what === 'rows' ? 'row' : 'column'} ${name(first)}` : `${what} ${name(first)} to ${name(last)}`;
+};
+
 /** What is selected, by what is shown. A cell that isn't there now, such as after a fresh copy with fewer rows, has the next one in its place. */
 function useSelection(tab: string, rows: number[], columns: { col: number }[]) {
   const [place, set] = useState<Selection>(() => places.get(tab) ?? { at: { row: 1, col: 1 }, to: { row: 1, col: 1 } });
@@ -1097,10 +1181,16 @@ const leading = (rows: number[], upTo: number) => {
 /** The rows and columns that aren't hidden, with a few more to go on in, or only the rows that are asked for. */
 function shownIn(tab: Tab, size: number, isAsked: (row: number) => boolean, isShown: (col: number) => boolean = () => true) {
   const { rows, cols } = sizeOf(tab.cells);
-  const [noRows, noCols] = [new Set(tab.hidden.rows), new Set(tab.hidden.cols)];
+  const [noRows, noCols] = [hiddenHere(tab, 'rows'), hiddenHere(tab, 'cols')];
   const count = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  const [down, across] = [count(Math.max(rows + MORE_ROWS, LEAST_ROWS)).filter(isAsked), count(Math.max(cols + MORE_COLS, LEAST_COLS)).filter(isShown)];
+  // A list without any of its columns would be nothing to look at.
+  const some = across.filter((c) => !noCols.has(c));
+  const columns = some.length ? some : across;
   return {
-    rows: count(Math.max(rows + MORE_ROWS, LEAST_ROWS)).filter((r) => !noRows.has(r) && isAsked(r)),
-    columns: count(Math.max(cols + MORE_COLS, LEAST_COLS)).filter((c) => !noCols.has(c) && isShown(c)).map((col) => ({ col, width: Math.round(widthOf(tab, col) * size) })),
+    rows: down.filter((r) => !noRows.has(r)),
+    columns: columns.map((col) => ({ col, width: Math.round(widthOf(tab, col) * size) })),
+    /** What is out of sight, of what is asked for. */
+    away: { rows: down.filter((r) => noRows.has(r)), columns: some.length ? across.filter((c) => noCols.has(c)) : [] },
   };
 }

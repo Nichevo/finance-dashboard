@@ -9,12 +9,12 @@ export interface Choice {
   go?: () => void;
 }
 
-/** Each group has a line between it and the next one. */
+/** Each group has a line between it and the next one. The menu closes first, because what is chosen can take the button away. */
 function Choices({ id, groups }: { id: string; groups: Choice[][] }) {
   return groups.map((group, i) => (
     <div key={group[0]?.name ?? i} role="group">
       {group.map(({ name, hint, go }) => (
-        <button key={name} popoverTarget={id} popoverTargetAction="hide" disabled={!go} onClick={go}>
+        <button key={`${name} ${hint ?? ''}`} disabled={!go} onClick={() => (document.getElementById(id)?.hidePopover(), go!())}>
           {name}
           {hint && <small className="muted">{hint}</small>}
         </button>

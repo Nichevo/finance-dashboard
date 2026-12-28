@@ -10,6 +10,7 @@ import { effectOf } from './planRisks';
 import { NotAFormula } from './sheetFormula';
 import { calcOf, sheetTime } from './tabCalc';
 import { enterCells, placeOf, readTyped } from './tabEdit';
+import { showLines } from './tabHidden';
 import { insertRows } from './tabRows';
 import { cellIn } from './tabs';
 import { cellNames, groupsAbove, isAtTop, ownNames, renameHeading, setVariable, usersOf, variablesIn, withNames, withoutNames, withOwnWays, wrongWith } from './variables';
@@ -64,6 +65,15 @@ describe('the variables of a plan', () => {
     const loose = type(mine, { D9: '2%', E8: '400', E9: '3%', E12: '=B12*$E$9', F8: 'Later' });
     expect(read(loose).all.slice(6).map((v) => [v.cell, v.label, !!v.isUnused, v.isInPlan])).toEqual([['E9', 'Spent', false, true], ['D9', 'Put in', true, false], ['E8', 'Spent (E8)', true, false]]);
     expect(read(type(noted, { B5: '=40000+D8' })).all.map((v) => [v.cell, v.isInPlan]).slice(6)).toEqual([['D7', true]]);
+  });
+
+  it('say so when they are about a column that is out of sight here, and nothing in the plan goes by them', () => {
+    const noted = type(mine, { C7: 'Slower', D7: '7' });
+    const away = (b: Book) => read(b).all.filter((v) => v.isHidden).map((v) => v.cell);
+    // Column B is out of sight in the second one as well, but the plan goes by what is in there.
+    expect([noted, showLines(noted, PLAN, 'cols', [2, 4], false)].map(away)).toEqual([[], ['D7']]);
+    const inSheet = { ...noted, tabs: noted.tabs.map((t) => (t.name === PLAN ? { ...t, hidden: { rows: [], cols: [4] } } : t)) };
+    expect([inSheet, showLines(inSheet, PLAN, 'cols', [4], true)].map(away)).toEqual([['D7'], []]);
   });
 
   it('have the words that the formulas ask for', () => {

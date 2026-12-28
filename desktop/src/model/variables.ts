@@ -9,6 +9,7 @@ import { cellId, inputsOf, labelOf, lookedAt } from './resets';
 import { partsFor, type Calc } from './sheetCalc';
 import { cellName, Fault, NotAFormula, partsOf, type One, type Part } from './sheetFormula';
 import { enterCells, kindOf } from './tabEdit';
+import { hiddenHere } from './tabHidden';
 import { cellIn, type Tab, type TabCell } from './tabs';
 import { catKey, squash } from './text';
 import { reachOf } from './tryOut';
@@ -188,7 +189,7 @@ export function variablesIn(tab: Tab, place: PlanPlace, plan: PlanByAge, calc: C
   const [asked, growths] = [wordsAsked(tab), growthsIn(tab)];
   const listed = listedIn(tab, place);
   const groups = groupsAbove(tab, place.head, listed);
-  const hidden = new Set(tab.hidden.cols);
+  const hidden = hiddenHere(tab, 'cols');
   return namesFor(listed.flatMap(({ has, said, words, ...at }): Variable[] => {
     const { row, col, isWorkedOut } = at;
     const value = isWorkedOut ? calc.value(tab.name, row, col) : (has.v ?? null);

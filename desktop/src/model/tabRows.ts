@@ -8,6 +8,7 @@ import type { Book } from './book';
 import { addStep, formulaAfter, lineAfter, rangeAfter, stepsOf, type LineStep } from './rowSteps';
 import { cellName } from './sheetFormula';
 import { asBefore, enterTab, placeOf, type TabEntry } from './tabEdit';
+import { withShow } from './tabHidden';
 import { cellIn, sameTyped, sizeOf, unknownIn, USUAL_WIDTH, widthOf, type Tab } from './tabs';
 import { shiftFormula } from './xlsx';
 
@@ -55,7 +56,7 @@ export function tabsAfter(tabs: Tab[], name: string, step: LineStep): Tab[] {
     const { changed: was = {}, dressed: had = {}, ...rest } = tab;
     const [changed, dressed] = [byCell(was).map(([cell, typed]) => [cell, typed && after(typed)] as const), byCell(had)];
     const reach = (of: Tab['frozen']) => ({ ...of, [way]: rangeAfter(0, of[way], step)![1] });
-    return {
+    const next: Tab = {
       ...rest,
       cells: isIn ? cellsAfter(cells, step) : cells,
       ...(isIn
@@ -69,6 +70,7 @@ export function tabsAfter(tabs: Tab[], name: string, step: LineStep): Tab[] {
       ...(changed.length ? { changed: Object.fromEntries(changed) } : {}),
       ...(dressed.length ? { dressed: Object.fromEntries(dressed) } : {}),
     };
+    return isIn && tab.show ? withShow(next, { ...tab.show, [way]: byLine(tab.show[way] ?? {}, step) }) : next;
   });
 }
 

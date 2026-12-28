@@ -28,6 +28,7 @@ export interface Tab {
   looks: Look[];
   /** By the number of the column, in pixels. Only those that aren't as wide as usual. */
   widths: Record<number, number>;
+  /** What the sheet hides. */
   hidden: { rows: number[]; cols: number[] };
   /** How many rows and columns stay in view in Google. */
   frozen: { rows: number; cols: number };
@@ -41,6 +42,8 @@ export interface Tab {
   wide?: Record<number, number>;
   /** How many rows and columns stay in view here, when that isn't as in Google. For the tool only too. */
   stays?: { rows: number; cols: number };
+  /** Rows and columns that are shown or hidden here, by their numbers, when that isn't as in Google. For the tool only too. */
+  show?: { rows?: Record<number, boolean>; cols?: Record<number, boolean> };
   /** It is hidden in Google. */
   isHidden?: true;
   /** What Google still calls it, when it got another name here. */

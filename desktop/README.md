@@ -266,6 +266,12 @@ that needs a column or a tab more.
 - To move a row or a column, cut it, insert an empty one where it has to go, and paste it there. Formulas that looked at it go on doing so.
 - Drag the right side of a letter to make its column wider or narrower. A double click there fits it to what is in it, and when more columns
   are selected, all of them get that width. Widths are the tool's own: Google never hears of them, and a fresh copy leaves them alone.
+- Columns and rows that are hidden in the Google sheet, or folded away there, start out of sight here as well. What is in them counts all the
+  same. A **+8** in the heading behind them says how many there are and shows them, and the button below the table has them by name, to show one or
+  all. They come back selected, so a right-click hides them again.
+- A right-click on a heading, a letter or a number hides a column or a row here, and so do **Columns** and **Rows**. Hiding and showing is the
+  tool's own, as widths are: a fresh copy leaves it alone, and the spreadsheet copy hides the same. What the sheet hides and is shown here can be
+  folded away again in one go, from **Columns**.
 - When a tab gets another name, the formulas that look at it have the new one, and so does `AppConfig`. Before a tab goes that a formula or the
   app looks at, the tool says so. `AppConfig` itself keeps its name, because the app finds everything else through it.
 - The Google screen says what to do in the sheet first, in the words of its own menus and in which order: tabs, and then rows and columns.
@@ -513,7 +519,7 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
     (`sheetFunctions.ts`), working out cells that look at each other (`sheetCalc.ts`), the tabs themselves (`tabs.ts`) with the
     tool's own figures under them (`ownCells.ts`, `tabCalc.ts`), typing (`tabEdit.ts`), copying and filling (`tabClip.ts`), rows and
     columns that come and go (`tabRows.ts`) with every formula after that (`rowSteps.ts`), what cells look like and what stays in view
-    (`tabLooks.ts`, `colours.ts`), whole tabs and what a fresh copy leaves of all this (`tabList.ts`), also when rows came and went in the
+    (`tabLooks.ts`, `colours.ts`), what is out of sight (`tabHidden.ts`), whole tabs and what a fresh copy leaves of all this (`tabList.ts`), also when rows came and went in the
     sheet itself (`lineMatch.ts`), and how the master file has them (`tabFile.ts`)
   - the lists in a tab, sorted or only some of their rows (`lists.ts`)
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
