@@ -20,7 +20,7 @@ and forecasts, kept in your own file. It has its own [README](desktop/README.md)
   against Google (`src/google/sheets.ts`) and the made-up sample (`src/sample/`).
 - `src/model/` holds the calculations as pure functions with tests: the money flow
   (`flow.ts`), the Home summary, "what changed since last month" and sheet health
-  (`home.ts`), and the scenario engine for the Future tab (`scenario.ts`).
+  (`home.ts`), one year on one page (`yearPage.ts`), and the scenario engine for the Future tab (`scenario.ts`).
 - `src/charts/sankey.ts` lays out the money flow; `src/components/` draws the screens.
 - `src/cache.ts` keeps one offline copy per device (More → Clear offline data).
 - `src/data/load.ts` reads the sheet in three round trips the first time; after that it asks for everything in one round trip using the columns found last time, and only reads step by step again if the AppConfig tab or a header row changed. An unchanged sheet does not redraw the screens.
