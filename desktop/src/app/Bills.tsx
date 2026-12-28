@@ -3,14 +3,16 @@ import { useMemo, useState } from 'react';
 import { billsOf, choicesOf, comingUp, dropBill, findBills, keepBill, takeBack, typeBalance, type Ahead, type Bill, type BillNow, type Coming, type Every } from '../model/bills';
 import { balanceIn } from '../model/akahu';
 import type { Book } from '../model/book';
-import { addDays, dateLabel, dayLabel, monthLabel } from '../model/dates';
+import { addDays, addMonths, dateLabel, dayLabel, monthLabel } from '../model/dates';
 import { TABLE_NAMES } from '../model/statements';
 import { toAmount } from '../model/text';
+import { BillCalendar, firstMonth, lastMonth } from './BillCalendar';
 import { dollars, money } from './format';
 import { Graph, Tone } from './Graphs';
 import { Dialog, Mark } from './parts';
 import type { Session, State } from './session';
 import { Choice } from './TableTools';
+import { readOver, useSaved } from './tableView';
 
 const OFTEN: Record<Every, string> = { week: 'Every week', twoWeeks: 'Every 2 weeks', fourWeeks: 'Every 4 weeks', month: 'Every month', quarter: 'Every 3 months', halfYear: 'Every 6 months', year: 'Every year', once: 'Once' };
 const FAR = { 31: '1 month', 62: '2 months', 92: '3 months', 183: '6 months' } as const;
@@ -166,7 +168,10 @@ export function Bills({ state, session }: { state: State; session: Session }) {
   const [far, setFar] = useState<Far>(62);
   const [withOthers, setWithOthers] = useState(true);
   const [open, setOpen] = useState<BillNow | 'new' | 'balance' | null>(null);
-  const until = addDays(today, far);
+  const [{ as }, show] = useSaved('bills', readOver<{ as: 'list' | 'calendar' }>({ as: 'list' }));
+  const isCalendar = as === 'calendar';
+  const [month, setMonth] = useState(() => firstMonth(today));
+  const until = isCalendar ? addDays(`${addMonths(month, 1)}-01`, 31) : addDays(today, far);
   const { is: akahu } = state.akahu;
   const ahead = useMemo(() => comingUp(book, until, withOthers, akahu && balanceIn(akahu)), [book, until, withOthers, akahu]);
   const all = useMemo(() => billsOf(book), [book]);
@@ -176,89 +181,120 @@ export function Bills({ state, session }: { state: State; session: Session }) {
   /** The lowest from today on: what was before isn't news any more. */
   const from = ahead ? Math.max(0, ahead.days.indexOf(today)) : 0;
   const lowest = ahead ? ahead.balance.reduce((low, n, i) => (i >= from && n < ahead.balance[low] ? i : low), from) : 0;
+  /** What the balance goes by. */
+  const how = ahead && (
+    <>
+      <p className="small">
+        Goes on from {money(ahead.start.amount)} on {dayLabel(ahead.start.date)}, {{ you: 'which you typed in', akahu: 'from Akahu', statement: 'from your statement' }[ahead.start.from]}.{' '}
+        <button className="link small" onClick={() => setOpen('balance')}>
+          Type in today’s
+        </button>
+      </p>
+      {isOld && <Mark ok={false}>That was a while ago. With today’s balance, this is much closer.</Mark>}
+      <label className="tick small">
+        <input type="checkbox" checked={withOthers} onChange={(e) => setWithOthers(e.target.checked)} /> Count {dollars(Math.abs(ahead.others))} a month {ahead.others > 0 ? 'in' : 'out'} for everything else, as in a usual month
+      </label>
+    </>
+  );
+  const none = (
+    <section className="card">
+      <p>There is no balance to go on from yet. Add a bank statement, or type in what is in the account.</p>
+      <button onClick={() => setOpen('balance')}>Type in today’s balance</button>
+    </section>
+  );
   return (
     <div className="screen">
       <header className="screen-head">
-        <h1>Bills</h1>
+        {isCalendar ? (
+          <div className="month-switch">
+            <button className="plain" onClick={() => setMonth(addMonths(month, -1))} disabled={month <= today.slice(0, 7)} aria-label="Month before">
+              ‹
+            </button>
+            <h1>{monthLabel(month)}</h1>
+            <button className="plain" onClick={() => setMonth(addMonths(month, 1))} disabled={month >= lastMonth(today)} aria-label="Month after">
+              ›
+            </button>
+          </div>
+        ) : (
+          <h1>Bills</h1>
+        )}
         <div className="actions">
-          <Choice label="How far ahead" all={Object.fromEntries(Object.entries(FAR)) as Record<string, string>} value={String(far)} onChoose={(v) => setFar(Number(v) as Far)} />
+          <Choice label="How to show them" all={{ list: 'List', calendar: 'Calendar' }} value={as} onChoose={(to) => show({ as: to })} />
+          {!isCalendar && <Choice label="How far ahead" all={Object.fromEntries(Object.entries(FAR)) as Record<string, string>} value={String(far)} onChoose={(v) => setFar(Number(v) as Far)} />}
           <button onClick={() => setOpen('new')}>+ Add a bill</button>
         </div>
       </header>
-      <div className="columns bill-columns">
-        <section className="card work">
-          <Days coming={(ahead?.coming ?? []).filter((c) => c.date >= today || c.isLate)} onOpen={setOpen} />
-        </section>
+      {isCalendar ? (
         <div className="beside-bills">
-          {ahead ? (
-            <Graph
-              title={TABLE_NAMES.account}
-              says={
-                <>
-                  Lowest: <Tone good={ahead.balance[lowest] >= 0}>{dollars(ahead.balance[lowest])}</Tone> on {dateLabel(ahead.days[lowest])}.
-                </>
-              }
-              dates={ahead.days.slice(from)}
-              lines={[{ key: 'balance', label: 'In the account', values: ahead.balance.slice(from), colour: 'var(--accent)' }]}
-              height={190}
-              xEvery={Math.ceil((ahead.days.length - from) / 5)}
-              xTick={dayLabel}
-              xFormat={dateLabel}
-              zero={0}
-              at={lowest - from}
-            >
-              <p className="small">
-                Goes on from {money(ahead.start.amount)} on {dayLabel(ahead.start.date)}, {{ you: 'which you typed in', akahu: 'from Akahu', statement: 'from your statement' }[ahead.start.from]}.{' '}
-                <button className="link small" onClick={() => setOpen('balance')}>
-                  Type in today’s
-                </button>
-              </p>
-              {isOld && <Mark ok={false}>That was a while ago. With today’s balance, this is much closer.</Mark>}
-              <label className="tick small">
-                <input type="checkbox" checked={withOthers} onChange={(e) => setWithOthers(e.target.checked)} /> Count {dollars(Math.abs(ahead.others))} a month {ahead.others > 0 ? 'in' : 'out'} for everything else, as in a usual month
-              </label>
-            </Graph>
-          ) : (
-            <section className="card">
-              <p>There is no balance to go on from yet. Add a bank statement, or type in what is in the account.</p>
-              <button onClick={() => setOpen('balance')}>Type in today’s balance</button>
-            </section>
-          )}
-          <section className="card bill-list">
-            <h2>{all.length ? 'What comes and goes' : 'No bills yet'}</h2>
-            <p className="muted small">What your bank rows show again and again, and what you added. Click one to change it.</p>
-            <ul>
-              {[...all].sort((a, b) => a.amount - b.amount).map((b) => (
-                <li key={b.id}>
-                  <button className="link" onClick={() => setOpen(b)}>
-                    {b.name}
-                  </button>
-                  <span className={b.amount > 0 ? 'amount in' : 'amount'}>{says(b)}</span>
-                  <small className="muted">
-                    {whenText(b)}
-                    {b.kind === 'card' && `, on ${TABLE_NAMES.card}`}
-                  </small>
-                </li>
-              ))}
-            </ul>
-            {not.length > 0 && (
-              <details>
-                <summary className="small">Not a bill ({not.length})</summary>
-                <ul>
-                  {not.map(({ bill }) => (
-                    <li key={bill.id}>
-                      <span>{bill.name}</span>
-                      <button className="link small" onClick={() => plan((b) => takeBack(b, bill.match!), `${bill.name} as a bill`)}>
-                        It is one
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </section>
+          {!ahead && none}
+          <BillCalendar book={book} ahead={ahead} month={month} today={today} onOpen={setOpen}>
+            {how}
+          </BillCalendar>
         </div>
-      </div>
+      ) : (
+        <div className="columns bill-columns">
+          <section className="card work">
+            <Days coming={(ahead?.coming ?? []).filter((c) => c.date >= today || c.isLate)} onOpen={setOpen} />
+          </section>
+          <div className="beside-bills">
+            {ahead ? (
+              <Graph
+                title={TABLE_NAMES.account}
+                says={
+                  <>
+                    Lowest: <Tone good={ahead.balance[lowest] >= 0}>{dollars(ahead.balance[lowest])}</Tone> on {dateLabel(ahead.days[lowest])}.
+                  </>
+                }
+                dates={ahead.days.slice(from)}
+                lines={[{ key: 'balance', label: 'In the account', values: ahead.balance.slice(from), colour: 'var(--accent)' }]}
+                height={190}
+                xEvery={Math.ceil((ahead.days.length - from) / 5)}
+                xTick={dayLabel}
+                xFormat={dateLabel}
+                zero={0}
+                at={lowest - from}
+              >
+                {how}
+              </Graph>
+            ) : (
+              none
+            )}
+            <section className="card bill-list">
+              <h2>{all.length ? 'What comes and goes' : 'No bills yet'}</h2>
+              <p className="muted small">What your bank rows show again and again, and what you added. Click one to change it.</p>
+              <ul>
+                {[...all].sort((a, b) => a.amount - b.amount).map((b) => (
+                  <li key={b.id}>
+                    <button className="link" onClick={() => setOpen(b)}>
+                      {b.name}
+                    </button>
+                    <span className={b.amount > 0 ? 'amount in' : 'amount'}>{says(b)}</span>
+                    <small className="muted">
+                      {whenText(b)}
+                      {b.kind === 'card' && `, on ${TABLE_NAMES.card}`}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+              {not.length > 0 && (
+                <details>
+                  <summary className="small">Not a bill ({not.length})</summary>
+                  <ul>
+                    {not.map(({ bill }) => (
+                      <li key={bill.id}>
+                        <span>{bill.name}</span>
+                        <button className="link small" onClick={() => plan((b) => takeBack(b, bill.match!), `${bill.name} as a bill`)}>
+                          It is one
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
       {open === 'balance' && <BalanceDialog start={ahead?.start ?? null} today={today} onKeep={(amount) => plan((b) => typeBalance(b, amount === null ? null : { date: today, amount }), 'the balance of today')} onClose={() => setOpen(null)} />}
       {open && open !== 'balance' && (
         <BillDialog

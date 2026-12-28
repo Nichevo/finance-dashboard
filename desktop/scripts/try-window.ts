@@ -141,7 +141,18 @@ try {
   if (closed !== 'True') throw new Error('The window for choosing a file never opened.');
   console.log('ok  the window for choosing a file opens');
 
+  await page.getByRole('heading', { name: /^What made .* different$/ }).waitFor();
+  await page.getByLabel('Show regular payments too').check();
+  await page.getByRole('heading', { name: /^The biggest payments of / }).waitFor();
+  await picture(page, '2 what made a month different');
+
   const screens = page.getByRole('navigation', { name: 'Screens' });
+  // The bills as a calendar, whole in this small window, and still a calendar the next time that the screen is there.
+  await screens.getByRole('button', { name: 'Bills' }).click();
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.getByRole('button', { name: 'Month after' }).click();
+  await page.locator('.calendar .day').filter({ hasText: /^28$/ }).waitFor();
+  await picture(page, '2 bills as a calendar');
   await screens.getByRole('button', { name: 'This month' }).click();
   await page.getByLabel(/^Look over the forecasts and the budget/).check();
   await until('a step that you tick is saved', () => Object.values(bookInFile().ticked ?? {}).flat().includes('plan'));
@@ -416,6 +427,7 @@ try {
     [16, 'Holdings', 'On track?', /^Your investments are right on plan of/],
     [17, 'Holdings', 'What you own and owe', /^Your wealth went from/],
     [18, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [18, 'Planning', 'How good were my forecasts?', /The tool keeps every forecast from then on|came to more than planned in/],
     [19, 'Things at home', 'What to replace next', /things are past the years that they usually last/],
   ] as const) {
     await screens.getByRole('button', { name: screen }).click();
@@ -424,6 +436,12 @@ try {
     console.log(`ok  the graph “${title}” is there`);
     await picture(page, `${n} graphs, ${screen.toLowerCase()}`);
   }
+  // When the loan is paid off is marked in the plan, and a year that you type goes in the master file.
+  await screens.getByRole('button', { name: 'FIRE' }).click();
+  await graphs.locator('.milestones').getByRole('button', { name: 'House loan is paid off' }).click();
+  await picture(page, '19b when a loan ends');
+  await page.keyboard.press('Escape');
+  await screens.getByRole('button', { name: 'Things at home' }).click();
   await graphs.getByRole('button', { name: /^Hide graphs/ }).click();
   await graphs.waitFor({ state: 'detached' });
   await page.getByLabel('Graphs', { exact: true }).check();

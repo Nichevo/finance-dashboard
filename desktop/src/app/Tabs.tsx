@@ -31,7 +31,8 @@ import { Bar, sumText } from './Bar';
 import { DONE, type Did } from './blockEdit';
 import type { EntryBoxHandle } from './EntryBox';
 import { list, plural, when } from './format';
-import { AgeGraph, Beside, useGraphs } from './Graphs';
+import { AgeGraph, Beside, useGraphs, type Marked } from './Graphs';
+import { LoanEndDialog } from './LoanEndDialog';
 import { blockOf, type Cell, type Selection } from './Grid';
 import { RiskCards } from './PlanRisks';
 import { ResetDialog } from './ResetDialog';
@@ -271,6 +272,11 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
   const [open, setOpen] = useState<Variable | null>(null);
   const above = useMemo(() => (place && given.length && !view.above ? { head: place.head, groups: groupsAbove(shown, place.head, given) } : null), [place, given, view.above, shown]);
 
+  // ---- the milestones of the plan ----
+  const [loan, setLoan] = useState<string | null>(null);
+  const stopAt = variables.find((v) => v.kind === 'time' && typeof v.value === 'number' && /\b(stop|retire|finish)/i.test(v.name))?.value;
+  const marked = useMemo((): Marked | undefined => (isMain && part ? { part, onLoan: setLoan, ...(typeof stopAt === 'number' ? { stopAt } : {}) } : undefined), [isMain, part, stopAt]);
+
   // ---- the list of what you bought ----
   const isList = useMemo(() => tab.name === thingsTabIn(part), [tab.name, part]);
   const things = useMemo(() => (isList && part ? thingsIn(tab, calc, part, session.clock()) : null), [isList, tab, calc, part, session]);
@@ -381,7 +387,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
         onHide={settings ? undefined : graphs.hide}
         graphs={(at) => (settings ? <AppSettings book={book} view={settings.view} troubles={settings.troubles} calc={calc} session={session} row={at.row} onGo={(row) => one.current?.go(row, settings.view.at.key || 1)} /> : graphs.isOn && (things && beside ? <ThingsPanel things={things} {...beside} tab={tab} calc={calc} session={session} row={thingAt(at)} isSheet={!own} onGo={goTo} onNarrow={narrowTo} onAsk={setAsked} /> : place && (
           <>
-            <AgeGraph book={tried} tab={shown} place={place} headers={headers} resets={isMain ? book.resets : []} calc={triedCalc} at={at} clock={session.clock} itself={tried === book ? undefined : { tab, calc }} />
+            <AgeGraph book={tried} tab={shown} place={place} headers={headers} resets={isMain ? book.resets : []} calc={triedCalc} at={at} clock={session.clock} itself={tried === book ? undefined : { tab, calc }} marked={marked} />
             {isMain && part && <RiskCards book={tried} part={part} clock={session.clock} isTrying={tried !== book} more={more} />}
           </>
         )))}
@@ -421,6 +427,7 @@ function TabScreen({ state, session, tab, title, names, view, onView, onOpen, is
           onClose={() => setOpen(null)}
         />
       )}
+      {loan && <LoanEndDialog book={book} loan={loan} onKeep={(how, label) => session.plan(how, label)} onClose={() => setLoan(null)} />}
       {isResetting && part && <ResetDialog state={state} part={part} session={session} onClose={() => setResetting(false)} />}
     </div>
   );
