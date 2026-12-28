@@ -731,7 +731,9 @@ try {
   if (lockedTokens.includes(TOKENS.app) || lockedTokens.includes(TOKENS.user)) throw new Error('The tokens for Akahu aren’t locked.');
   await menu().getByRole('button', { name: /^Statements/ }).click();
   await page.getByRole('tab', { name: /^Not final/ }).click();
-  await page.getByText('SQ *LS4471').waitFor();
+  // In the list, and beside it as one of the payments that made the month different.
+  await page.getByText('SQ *LS4471').first().waitFor();
+  await page.getByRole('region', { name: /^What made .* different$/ }).getByText('SQ *LS4471').waitFor();
   await picture(page, '23 not final');
   if (readFileSync(master, 'utf8').includes('trans_new')) throw new Error('A row from Akahu is in the master file.');
   console.log('ok  rows from Akahu are only there to look at');
