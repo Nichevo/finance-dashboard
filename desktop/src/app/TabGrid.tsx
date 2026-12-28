@@ -57,6 +57,8 @@ export interface TabGridHandle {
   name(column: number): void;
   /** Scrolls no further than it takes to have this cell in view, or only its row or its column. */
   reveal(c: Cell, only?: Lines): void;
+  /** Scrolls to what is selected. A whole column is in view however far down one is, so only its place from the side counts, and the other way round for a row. */
+  follow(): void;
   /** Puts this name into the formula that is being typed in the table. False when none is. */
   take(name: string): boolean;
   /** Whether there is room to keep this many rows and columns in view, as the window is now. */
@@ -256,7 +258,11 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (right > el.scrollLeft) el.scrollLeft = Math.min(left, right);
   };
-  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, name: (column) => (reveal({ row: at.row, col: column }), setNaming(column)), take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
+  const followSelection = () => {
+    if (wholeRows && wholeColumns) return;
+    reveal(selection.to, wholeColumns ? 'columns' : wholeRows ? 'rows' : undefined);
+  };
+  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, follow: followSelection, name: (column) => (reveal({ row: at.row, col: column }), setNaming(column)), take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
 
   const select = (to: Cell, extend = false) => {
     const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };

@@ -556,7 +556,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
     if (view && row !== null && row >= view.list.first && row <= view.list.last && !view.rows.includes(row)) return void setView({ ...view, rules: [] });
     follow.current = false;
     grid.current!.focus();
-    grid.current!.reveal(selection.to);
+    grid.current!.follow();
   });
   /** What was out of sight until just now, from the first one to the last. */
   const justShown = useRef<{ what: Lines; ends: [first: number, last: number] } | null>(null);
@@ -577,7 +577,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
     grid.current!.name(at);
   }, [columns]);
   // Someone who is choosing what to show goes on with that, so this doesn't take the focus.
-  useLayoutEffect(() => grid.current!.reveal(selection.to), [asked, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => grid.current!.follow(), [asked, view]); // eslint-disable-line react-hooks/exhaustive-deps
   useImperativeHandle(ref, () => ({
     go(row, col = 1) {
       follow.current = true;
