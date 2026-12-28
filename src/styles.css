@@ -77,6 +77,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .small { font-size: 12px; }
 .warn { color: var(--warn); font-size: 14px; }
 .lead { font-size: 15px; margin: 0; }
+.year-kept { font-size: 17px; line-height: 1.4; margin: 0 0 6px; }
 .eyebrow { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .takeaway p { margin: 6px 0 0; font-size: 15px; }
 .good { color: var(--good); }

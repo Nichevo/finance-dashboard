@@ -58,6 +58,12 @@ is worth from the 21st. A button at each step goes to its screen.
 - What you split isn't used to guess the next payment.
 - A master file with a split payment can't be opened by a version before 0.31.0, which would add the payment a second time.
 
+## What made a month different
+
+The card at the right of **Statements** has the five biggest payments of the month you are looking at, without what is there in every month:
+bills, and shops that you paid in at least three of the six months before, unless it was more than twice as much as in any of them.
+**Show regular payments too** has those as well. Money between your own accounts never counts. Calculations: `src/model/different.ts`.
+
 ## Settings and Synced
 
 Both are at the bottom of the menu, on every screen. **Synced** says when everything was last up to date. The tool does that by itself when
@@ -163,6 +169,8 @@ What goes out of the main bank account and into it, day by day, and how low that
 - What is on the card is in the list when it costs about the same each time, but only paying off the card takes money from the account.
 - Something that should have been in the last statement and wasn't is expected the day after it, for ten days at most.
 - Nothing of this changes the plan, and none of it goes to Google or the app. Calculations: `src/model/bills.ts`.
+- **Calendar** has the same as a month with its days: what goes out and comes in on each, and what is in the account at the end of it. What was
+  paid already this month is there in grey, and the arrows go twelve months ahead. The tool keeps in mind which of the two you had.
 
 ## Bank rows from Akahu
 
@@ -444,6 +452,8 @@ every screen, and the tick for **Graphs** at the top brings them back. In a wind
 
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
   chosen cell is in. Below it is what is left over in each month of this year and the next two.
+  Above both is *How good were my forecasts?*: what the chosen category or group came to in each month, with a line across it for what the plan
+  had said, and which categories were furthest off in the year. The tool has a forecast from the first month that it saw before that month was over.
 - **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
   one that the sheet's `AppConfig` tab names, as it was when you last reset it, so the figures are the same as in the app. Below it
   is what your investments returned over the twelve months up to each month, with the one that the chosen cell is in beside it. The
@@ -452,6 +462,9 @@ every screen, and the tick for **Graphs** at the top brings them back. In a wind
   was kept, the plan without the changes that Google doesn't have yet, or another tab with one, such as a scenario. The headings of the
   columns are those of `plan_columns` in `AppConfig`, or else `Age` with one that starts with `Total invest`, `Investments`, `Savings` or `Balance`.
   Below it is what to try out, and what the plan leans on. See above.
+  On the line are the ages that matter: when a loan is paid off, when you work less and stop, when the pension starts, an inheritance, and when the
+  money runs out. The list under the graph has them by name. When a loan ends comes from its forecasts, and after those it goes on in the same way,
+  which is why it says *around*. Click it to type the year yourself. That only moves the mark, and changes nothing in the plan.
 - The list of **what you bought** has what to replace next. See above.
 
 ## The copy for the app
@@ -507,10 +520,11 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
   - the list of the month (`monthly.ts`)
+  - bills, day by day (`bills.ts`), and what made a month different (`different.ts`)
   - rows from Akahu that no statement has yet (`akahu.ts`)
   - earlier versions of the master file, and one that lost its rows (`backups.ts`)
   - the copy for the app (`forApp.ts`), with cells the way that Google shows them (`asShown.ts`)
-  - what the graphs show (`graphs.ts`), and the plan as it was before what was changed here (`before.ts`)
+  - what the graphs show (`graphs.ts`), how good the forecasts were (`pastForecasts.ts`), the ages that matter in the plan (`milestones.ts`), and the plan as it was before what was changed here (`before.ts`)
   - what you bought for your home: what is due, a part of the list and a new thing in it (`things.ts`), what there is by room and the list
     for the insurer (`atHome.ts`), its lists each by itself with their names (`listParts.ts`), how long things lasted (`lifespans.ts`),
     the table beside the list with what was done for them (`besideList.ts`, `upkeep.ts`), and a purchase in the plan (`planAhead.ts`)
@@ -524,7 +538,7 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
   screens next to it only draw what it holds. `appCopy.ts` keeps the copy for the app. `Backups.tsx` is the list of earlier versions, and `Guard.tsx` what is there instead of a screen that can't be drawn. `Grid.tsx` is the table that works like a sheet, and knows
   nothing about money. `TabGrid.tsx` is the one for the other tabs, with letters and numbers around it, and `LineMenu.tsx`, `LookMenu.tsx` and
   `TabMenu.tsx` are its menus.
-  `Things.tsx`, `ThingsPanel.tsx` and `ThingDialogs.tsx` have what goes with the list of what you bought, and `AppSettings.tsx` what goes with the app's settings. `Graphs.tsx` has the graphs, which the app's own `src/components/LineChart.tsx` draws. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
+  `Things.tsx`, `ThingsPanel.tsx` and `ThingDialogs.tsx` have what goes with the list of what you bought, and `AppSettings.tsx` what goes with the app's settings. `Graphs.tsx` has the graphs, which the app's own `LineChart.tsx` and `MonthBars.tsx` in `src/components/` draw. `formulaWords.ts`, `detailWords.ts` and `holdingWords.ts` say how a figure came about.
 - `src/files/computer.ts` lists what the tool needs from the PC. `tauri.ts` is the Windows version
   and `demo.ts` a made-up one in memory, for the browser and the tests.
 - `src-tauri/` is the window, in Rust: finding folders, reading files, saving, backups, the spare one, what couldn't be saved, the copy for the app, prices, dialogs.

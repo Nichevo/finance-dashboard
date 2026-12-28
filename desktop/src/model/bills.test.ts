@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { statementFolder } from '../sample/files';
 import { loadedBook } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
-import { billsOf, choicesOf, comingUp, datesOf, dropBill, keepBill, takeBack, typeBalance, type Bill } from './bills';
+import { billsOf, choicesOf, comingUp, datesOf, dropBill, keepBill, paidIn, takeBack, typeBalance, weeksOf, type Bill } from './bills';
 import { emptyBook, makeTxn, readBook, writeBook, type Book } from './book';
 import { addDays } from './dates';
 import { readFile } from './statements';
@@ -108,5 +108,23 @@ describe('how low the balance gets', () => {
     expect(comingUp(roof, '2026-12-31')!.lowest).toEqual({ date: '2026-12-10', amount: -1900 });
     expect(readBook(writeBook(roof)).bills).toEqual(roof.bills);
     expect(dropBill(roof, { id: 'r' })).toEqual(book);
+  });
+});
+
+describe('the month as a calendar', () => {
+  it('has whole weeks from Monday, with the days of other months empty', () => {
+    // January 2027 begins on a Friday, and February 2027 is four whole weeks.
+    const january = weeksOf('2027-01');
+    expect([january.length, january[0], january[4]]).toEqual([5, [null, null, null, null, '2027-01-01', '2027-01-02', '2027-01-03'], ['2027-01-25', '2027-01-26', '2027-01-27', '2027-01-28', '2027-01-29', '2027-01-30', '2027-01-31']]);
+    expect([weeksOf('2027-02').length, weeksOf('2027-02').flat().includes(null)]).toEqual([4, false]);
+    expect([weeksOf('2026-11').length, weeksOf('2026-11').at(-1)]).toEqual([6, ['2026-11-30', null, null, null, null, null, null]]);
+  });
+
+  it('has the bills that were paid already on the day and for the amount that they were', () => {
+    const book = bookWith([...on('Rent', -900, '2026-07-05', '2026-08-05', '2026-09-07', '2026-10-05'), ...on('Wine shop', -45, '2026-09-22')], '2026-10-10');
+    expect(paidIn(book, '2026-09').map((p) => [p.date, p.bill.name, p.amount])).toEqual([['2026-09-07', 'Rent', -900]]);
+    expect(paidIn(book, '2026-11')).toEqual([]);
+    // What you say isn't a bill isn't there either.
+    expect(paidIn(dropBill(book, billsOf(book)[0]), '2026-09')).toEqual([]);
   });
 });

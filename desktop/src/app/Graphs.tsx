@@ -1,16 +1,19 @@
 /** The graphs beside the tables. They are drawn by the finance app's own graph, so that both look the same, and nothing about them can be set. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { LineChart, type Line } from '../../../src/components/LineChart';
+import { LineChart, type ChartMarker, type Line } from '../../../src/components/LineChart';
+import { MonthBars } from '../../../src/components/MonthBars';
 import type { OnTrack } from '../../../src/model/onTrack';
 import type { Book } from '../model/book';
 import { dateLabel, monthLabel, monthShort } from '../model/dates';
 import type { Figures } from '../model/figures';
-import { onTrackIn, type AppPart } from '../model/forApp';
+import { onTrackIn, planFor, type AppPart } from '../model/forApp';
 import { historyOf, returnedOver, type Split } from '../model/holdingGraphs';
 import type { Holding, Worths } from '../model/holdings';
 import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut, type PlanPlace } from '../model/graphs';
 import { beforeChanges } from '../model/before';
 import type { PlanReset } from '../model/resets';
+import { milestonesOf, paidOff, type Milestone } from '../model/milestones';
+import { furthestOff, pastForecasts } from '../model/pastForecasts';
 import type { Calc } from '../model/sheetCalc';
 import { calcOf, sheetTime } from '../model/tabCalc';
 import type { Tab } from '../model/tabs';
@@ -78,6 +81,8 @@ interface Props {
   children?: ReactNode;
   /** Something has changed since, and what comes of that isn't there yet. */
   isOld?: boolean;
+  /** What matters at some of its points, by number. */
+  markers?: ChartMarker[];
 }
 
 export const Graph = ({ title, says, lines, height = 165, at, children, isOld, ...how }: Props) => (
@@ -98,6 +103,7 @@ export function PlanningGraphs({ book, figures, column, when }: { book: Book; fi
   const left = useMemo(() => leftOver(book, figures), [book, figures]);
   return (
     <>
+      <ForecastGraph book={book} figures={figures} column={column} year={year} when={when} />
       {run && <RunningGraph run={run} when={when} />}
       {left && (
         <Graph
@@ -120,6 +126,47 @@ export function PlanningGraphs({ book, figures, column, when }: { book: Book; fi
         />
       )}
     </>
+  );
+}
+
+/** What the plan had said about the months that are over, beside what they came to. */
+function ForecastGraph({ book, figures, column, year, when }: { book: Book; figures: Figures; column: string; year: string; when: string }) {
+  const its = useMemo(() => pastForecasts(book, figures, column, year), [book, figures, column, year]);
+  const off = useMemo(() => (its ? furthestOff(book, figures, its.year) : []), [book, figures, its]);
+  if (!its) return null;
+  const { name, months, said, came, isIn, all } = its;
+  const more = all.came - all.said;
+  const by = all.said ? Math.abs(more / all.said) : Infinity;
+  const over = <Tone good={more > 0 === isIn}>{by < 10 ? percent(by) : dollars(Math.abs(more))} {more > 0 ? 'more' : 'less'}</Tone>;
+  const isSame = Math.abs(more) < 0.5;
+  return (
+    <section className="card graph">
+      <h2>How good were my forecasts?</h2>
+      <p>
+        {all.months === 1 ? (
+          <>
+            {name} came to {isSame ? 'what was planned' : <>{over} than planned</>} in {monthLabel(months[said.findIndex(Number.isFinite)])}. The tool keeps every forecast from then on.
+          </>
+        ) : (
+          <>
+            {name} came to more than planned in <strong>{all.more} of {all.months} months</strong>, and to {isSame ? 'the same' : over} over {all.months === 12 ? 'the year' : 'all of them'}.
+          </>
+        )}
+      </p>
+      <MonthBars months={months} values={came} lines={said} names={['Came to', 'Planned']} fmt={short} xFormat={monthLabel} label={`${name}, what it came to and what was planned`} defaultAt={Number.isFinite(came[months.indexOf(when)]) ? months.indexOf(when) : came.findLastIndex(Number.isFinite)} />
+      {off.length > 0 && (
+        <p>
+          <strong>Furthest off in {its.year}:</strong>{' '}
+          {off.map((o, i) => (
+            <span key={o.key}>
+              {i > 0 && ', '}
+              {o.name} <Tone good={o.by > 0 === o.isIn}>{dollars(Math.abs(o.by))} {o.by > 0 ? 'over' : 'under'}</Tone>
+            </span>
+          ))}
+          .
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -293,6 +340,16 @@ interface AgeProps {
   clock: () => Date;
   /** The plan itself, when this is one that someone is trying out. */
   itself?: { tab: Tab; calc: Calc };
+  /** Set for the plan that counts: its milestones are marked. */
+  marked?: Marked;
+}
+
+export interface Marked {
+  part: AppPart;
+  /** The age to stop at, when a cell above the plan has it. */
+  stopAt?: number;
+  /** Someone wants to say when this loan ends. */
+  onLoan: (key: string) => void;
 }
 
 /** Another plan to put beside it. */
@@ -306,8 +363,16 @@ interface Other {
 
 const NOTHING = 'nothing';
 
+/** The milestones of a plan by age. What the loans and the rest of the plan say follows once the typing stops. */
+function useMilestones(seen: Book | null, plan: { ages: number[]; years?: number[]; now: number[] } | null, marked: Marked | undefined, clock: () => Date): Milestone[] {
+  const part = marked?.part;
+  const its = useMemo(() => (seen && part ? { plan: planFor(seen, part, clock())?.plan ?? null, loans: paidOff(seen) } : null), [seen, part, clock]);
+  const stopAt = marked?.stopAt;
+  return useMemo(() => (its && plan ? milestonesOf({ ages: plan.ages, years: plan.years, worth: plan.now, thisYear: clock().getFullYear(), ...its, stopAt }) : []), [its, plan, stopAt, clock]);
+}
+
 /** What everything is worth by age, beside what it was before the changes that were made here, or another plan. */
-export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock, itself }: AgeProps) {
+export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock, itself, marked }: AgeProps) {
   const [chosen, choose] = useState<string | null>(null);
   const seen = useSettled(book);
   const before = useMemo(() => {
@@ -320,6 +385,7 @@ export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock, i
   }), [book.tabs, tab.name, headers]);
   const { row, col } = at;
   const plan = useMemo(() => planByAge(tab, place, calc, before, { row, col }, clock().getFullYear()), [tab, place, calc, before, row, col, clock]);
+  const milestones = useMilestones(seen, plan, marked, clock);
   if (!plan) return null;
   const { ages, now: worth, was } = plan;
   const others: Other[] = [
@@ -365,7 +431,27 @@ export function AgeGraph({ book, tab, place, headers, resets, calc, at, clock, i
       xEvery={ages.length > 25 ? 10 : 5}
       xFormat={(age) => `Age ${age}`}
       at={plan.at < 0 ? ages.length - 1 : plan.at}
+      markers={milestones.map((m, i) => ({ i: ages.indexOf(m.age), n: i + 1, text: m.name, ...(m.isBad ? { tone: 'bad' as const } : {}) }))}
     >
+      {milestones.length > 0 && (
+        <ol className="milestones">
+          {milestones.map((m, i) => (
+            <li key={m.id}>
+              <b className={m.isBad ? 'bad' : undefined}>{i + 1}</b>
+              {m.loan ? (
+                <button className="link" title="Say when it ends" onClick={() => marked!.onLoan(m.loan!)}>
+                  {m.name}
+                </button>
+              ) : (
+                <span>{m.name}</span>
+              )}
+              <span className="muted">
+                {m.isAbout ? 'around' : 'at'} {m.age}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       {others.length > 0 && (
         <label className="beside">
           Beside it

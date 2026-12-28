@@ -297,6 +297,34 @@ export function comingUp(book: Book, until: string, withOthers = true, akahu: Ba
   return { start, coming, days, balance, lowest, others };
 }
 
+export interface Paid {
+  id: string;
+  date: string;
+  bill: BillNow;
+  /** What it was then. */
+  amount: number;
+}
+
+/** What was paid already of the bills in a month, from the bank rows. */
+export function paidIn(book: Book, month: string): Paid[] {
+  const found = findBills(book);
+  const bills = new Map(billsOf(book, found).flatMap((b) => (b.match ? [[b.match, b] as const] : [])));
+  const byRow = new Map(found.flatMap((f) => [...f.rows].map((id) => [id, bills.get(f.bill.match!)] as const)));
+  return inOnePiece(book.rows).flatMap((r) => {
+    const bill = byRow.get(r.id);
+    return bill && monthOf(r.date) === month ? [{ id: r.id, date: r.date, bill, amount: into(r) }] : [];
+  });
+}
+
+/** The weeks of a month, from Monday to Sunday. Days of the months around it are empty. */
+export function weeksOf(month: string): (string | null)[][] {
+  const last = dayIn(month, 31);
+  const before = (new Date(`${month}-01T00:00:00Z`).getUTCDay() + 6) % 7;
+  const days = [...Array<null>(before).fill(null), ...Array.from({ length: dayOf(last) }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)];
+  while (days.length % 7) days.push(null);
+  return Array.from({ length: days.length / 7 }, (_, i) => days.slice(i * 7, i * 7 + 7));
+}
+
 // ---- what you say about them ----
 
 const withChoices = (book: Book, c: BillChoices): Book => {

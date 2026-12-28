@@ -10,6 +10,7 @@ import { catKey } from '../model/text';
 import { monthSpan, type TableNews } from '../model/work';
 import { allNames, categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
+import { Different } from './Different';
 import { dayRange, money, plural } from './format';
 import { MonthPanel } from './MonthPanel';
 import { Amount, Dialog, Mark, Payee, placeOf, RowsDialog, RowTable } from './parts';
@@ -334,11 +335,14 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
             ))}
         </section>
 
-        {tab === 'akahu' ? (
-          <MonthPanel book={soFar} month={lastMonth} waiting={soFar.rows.filter((r) => r.category === undefined && rowMonth(r) === lastMonth).length} note="With the rows that aren’t final" />
-        ) : (
-          <MonthPanel book={book} month={month} waiting={waitingHere} onOpen={setOpen} />
-        )}
+        <div className="beside-rows">
+          <Different book={soFar} month={tab === 'akahu' ? lastMonth : month} />
+          {tab === 'akahu' ? (
+            <MonthPanel book={soFar} month={lastMonth} waiting={soFar.rows.filter((r) => r.category === undefined && rowMonth(r) === lastMonth).length} note="With the rows that aren’t final" />
+          ) : (
+            <MonthPanel book={book} month={month} waiting={waitingHere} onOpen={setOpen} />
+          )}
+        </div>
       </div>
 
       {pasting && <PasteDialog onAdd={(t) => session.addText(t)} onClose={() => setPasting(false)} />}

@@ -141,7 +141,18 @@ try {
   if (closed !== 'True') throw new Error('The window for choosing a file never opened.');
   console.log('ok  the window for choosing a file opens');
 
+  await page.getByRole('heading', { name: /^What made .* different$/ }).waitFor();
+  await page.getByLabel('Show regular payments too').check();
+  await page.getByRole('heading', { name: /^The biggest payments of / }).waitFor();
+  await picture(page, '2 what made a month different');
+
   const screens = page.getByRole('navigation', { name: 'Screens' });
+  // The bills as a calendar, whole in this small window, and still a calendar the next time that the screen is there.
+  await screens.getByRole('button', { name: 'Bills' }).click();
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click();
+  await page.getByRole('button', { name: 'Month after' }).click();
+  await page.locator('.calendar .day').filter({ hasText: /^28$/ }).waitFor();
+  await picture(page, '2 bills as a calendar');
   await screens.getByRole('button', { name: 'This month' }).click();
   await page.getByLabel(/^Look over the forecasts and the budget/).check();
   await until('a step that you tick is saved', () => Object.values(bookInFile().ticked ?? {}).flat().includes('plan'));
@@ -416,6 +427,7 @@ try {
     [16, 'Holdings', 'On track?', /^Your investments are right on plan of/],
     [17, 'Holdings', 'What you own and owe', /^Your wealth went from/],
     [18, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [18, 'Planning', 'How good were my forecasts?', /The tool keeps every forecast from then on|came to more than planned in/],
     [19, 'Things at home', 'What to replace next', /things are past the years that they usually last/],
   ] as const) {
     await screens.getByRole('button', { name: screen }).click();
@@ -424,6 +436,12 @@ try {
     console.log(`ok  the graph “${title}” is there`);
     await picture(page, `${n} graphs, ${screen.toLowerCase()}`);
   }
+  // When the loan is paid off is marked in the plan, and a year that you type goes in the master file.
+  await screens.getByRole('button', { name: 'FIRE' }).click();
+  await graphs.locator('.milestones').getByRole('button', { name: 'House loan is paid off' }).click();
+  await picture(page, '19b when a loan ends');
+  await page.keyboard.press('Escape');
+  await screens.getByRole('button', { name: 'Things at home' }).click();
   await graphs.getByRole('button', { name: /^Hide graphs/ }).click();
   await graphs.waitFor({ state: 'detached' });
   await page.getByLabel('Graphs', { exact: true }).check();
@@ -713,7 +731,9 @@ try {
   if (lockedTokens.includes(TOKENS.app) || lockedTokens.includes(TOKENS.user)) throw new Error('The tokens for Akahu aren’t locked.');
   await menu().getByRole('button', { name: /^Statements/ }).click();
   await page.getByRole('tab', { name: /^Not final/ }).click();
-  await page.getByText('SQ *LS4471').waitFor();
+  // In the list, and beside it as one of the payments that made the month different.
+  await page.getByText('SQ *LS4471').first().waitFor();
+  await page.getByRole('region', { name: /^What made .* different$/ }).getByText('SQ *LS4471').waitFor();
   await picture(page, '23 not final');
   if (readFileSync(master, 'utf8').includes('trans_new')) throw new Error('A row from Akahu is in the master file.');
   console.log('ok  rows from Akahu are only there to look at');

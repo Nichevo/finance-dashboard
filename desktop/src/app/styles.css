@@ -611,6 +611,37 @@ small,
   font-size: 11px;
   fill: var(--muted);
 }
+.linechart .marker circle {
+  fill: var(--accent);
+}
+.linechart .marker.bad circle {
+  fill: var(--bad);
+}
+.linechart .marker text {
+  fill: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+.marker-note {
+  display: none;
+}
+.milestones {
+  margin: 8px 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+}
+.milestones li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 6px;
+  padding: 2px 0;
+}
+.milestones .link {
+  color: inherit;
+  text-align: left;
+}
 .linechart .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1317,9 +1348,43 @@ tr:hover .category,
   color: var(--accent-dark);
 }
 
+.beside-rows {
+  display: grid;
+  gap: 14px;
+}
+.different p {
+  margin-top: 4px;
+}
+.different ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.different li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 12px;
+  padding: 5px 0;
+}
+.different li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.different li > small,
+.different li > i {
+  grid-column: 1 / -1;
+}
+.different li > i {
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.different .tick {
+  margin-top: 8px;
+}
 .month-panel {
-  position: sticky;
-  top: 18px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3383,9 +3448,6 @@ dialog::backdrop {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
-  .month-panel {
-    position: static;
-  }
 }
 /* In a narrower window, such as half a screen, the ways to fill a cell go below it. The room for them
    stays, so that the table doesn't jump from one cell to the next. */
@@ -3677,6 +3739,95 @@ dialog:has(.split),
 }
 .bill-list li > small {
   grid-column: 1 / -1;
+}
+.calendar table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 6px;
+  table-layout: fixed;
+}
+.calendar th {
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+}
+.calendar td {
+  position: relative;
+  height: 74px;
+  padding: 6px 8px;
+  border: 1px solid var(--grid);
+  border-radius: 8px;
+  vertical-align: top;
+}
+.calendar td.none {
+  border-color: transparent;
+}
+.calendar td.over {
+  color: var(--muted);
+}
+.calendar td.out {
+  background: #fdf3e4;
+}
+.calendar td.in {
+  background: #e4f1f6;
+}
+.calendar td.today .day {
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+}
+.calendar td.lowest {
+  outline: 2px solid var(--want);
+  outline-offset: -1px;
+}
+.calendar td.lowest:has(.left.bad) {
+  outline-color: var(--bad);
+}
+.calendar .day {
+  color: var(--muted);
+  font-size: 12px;
+}
+.calendar .left {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.calendar .left.bad {
+  color: var(--bad);
+}
+.calendar ul {
+  margin: 3px 0 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+}
+.calendar li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.calendar li > .link {
+  overflow: hidden;
+  flex: 1 1 84px;
+  min-width: 0;
+  color: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.calendar li > .amount {
+  margin-left: auto;
+  font-weight: 600;
+}
+.calendar li.paid,
+.calendar li.paid > .amount {
+  color: var(--muted);
+  font-weight: 400;
 }
 .bill-form {
   display: grid;
