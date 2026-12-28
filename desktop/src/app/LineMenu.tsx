@@ -13,6 +13,8 @@ export interface Picked {
   apart?: number;
   /** They are in a list that is sorted, or that shows only some of its rows. */
   isListed?: boolean;
+  /** Those between them that are out of sight. */
+  away?: number[];
 }
 
 export type Lines = 'rows' | 'columns';
@@ -33,6 +35,14 @@ interface Props {
   whyNot?: string;
   onInsert: (what: Lines, isBehind: boolean) => void;
   onRemove: (what: Lines) => void;
+  /** Takes them out of sight. What is in them still counts. */
+  onHide: (what: Lines) => void;
+  onShow: (what: Lines, lines: number[]) => void;
+  /** All that is out of sight. */
+  hidden: Record<Lines, number[]>;
+  /** Those that Google hides and that are shown here. */
+  again: Record<Lines, number[]>;
+  onAgain: (what: Lines) => void;
   /** Keeps all of them up to this one in view, or none. */
   onStay: (what: Lines, upTo: number) => void;
   /** Makes the columns as wide as what is in them. */
@@ -47,10 +57,12 @@ interface Props {
   onList: (x: number, y: number) => void;
 }
 
+const hiddenOf = (n: number, one: string) => (n === 1 ? `hidden ${one}` : plural(n, `hidden ${one}`));
 const about = ({ first, last, about: words }: Picked) => (words ? `${first === last ? '' : 'From '}${words} · ` : '');
 
-export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove, onStay, onFit, named, onName, at, onList }: Props) {
+export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove, onHide, onShow, hidden, again, onAgain, onStay, onFit, named, onName, at, onList }: Props) {
   const menu = useRef<MenuHandle>(null);
+  const picked = { rows, columns };
   const columnOf = (col: number) => (named?.(col) ? `“${named(col)}”` : colLetters(col));
   const bare = (all: Choice[]) => all.map(({ name, go }) => ({ name, go }));
   /** Which of them stay in view while the others scroll. */
@@ -66,7 +78,7 @@ export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove
   };
   const choices = (what: Lines, picked: Picked | null): Choice[] => {
     if (!picked) return [];
-    const { first, last, apart } = picked;
+    const { first, last, apart, away = [] } = picked;
     // Nobody can tell where a new row would go then.
     if (apart) return [{ name: `Remove these ${plural(apart, 'row')}`, hint: 'The rows between them that aren’t shown stay', go: () => onRemove(what) }];
     const [one, isRow] = [what === 'rows' ? 'row' : 'column', what === 'rows'];
@@ -76,14 +88,25 @@ export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove
     return [
       { name: `Insert ${some} ${isRow ? 'above row' : 'left of'} ${name(first)}`, hint: key('+'), go: () => onInsert(what, false) },
       { name: `Insert ${some} ${isRow ? 'below row' : 'right of'} ${name(last)}`, hint: `Formulas that the ${what} around it share go on in it`, go: () => onInsert(what, true) },
-      { name: first === last ? `Remove ${one} ${name(first)}` : `Remove ${what} ${name(first)} to ${name(last)}`, hint: `${named && !isRow ? '' : about(picked)}${key('−')}`, go: () => onRemove(what) },
+      { name: first === last ? `Remove ${one} ${name(first)}` : `Remove ${what} ${name(first)} to ${name(last)}`, hint: `${away.length ? `Also the ${away.length === 1 ? 'one' : away.length} between them that you can’t see · ` : named && !isRow ? '' : about(picked)}${key('−')}`, go: () => onRemove(what) },
+      ...(away.length ? [{ name: `Show the ${hiddenOf(away.length, one)} between them`, go: () => onShow(what, away) }] : []),
+      { name: first === last ? `Hide ${one} ${name(first)}` : `Hide ${what} ${name(first)} to ${name(last)}`, hint: `What is in ${first === last ? 'it' : 'them'} still counts. The + ${isRow ? 'beside the numbers' : 'in the headings'} brings ${first === last ? 'it' : 'them'} back`, go: () => onHide(what) },
       ...(!isRow && onName && first === last ? [{ name: `Give ${name(first)} another name`, hint: 'Or a double click on its name', go: () => onName(first) }] : []),
       ...(isRow ? [] : [{ name: first === last ? 'Fit it to what is in it' : 'Fit them to what is in them', hint: `Or drag the line beside its ${named ? 'name' : 'letter'}`, go: onFit }]),
     ];
   };
-  const picked = { rows, columns };
+  /** To see everything, and to fold away again what Google has folded away. */
+  const inSight = (what: Lines): Choice[] => {
+    // Those between what is selected are in the menu already.
+    const n = picked[what]?.away?.length === hidden[what].length ? 0 : hidden[what].length;
+    const [m, one] = [again[what].length, what === 'rows' ? 'row' : 'column'];
+    return [
+      ...(n ? [{ name: `Show the ${hiddenOf(n, one)}`, hint: 'Or choose which, below the table', go: () => onShow(what, hidden[what]) }] : []),
+      ...(m ? [{ name: `Hide the ${m === 1 ? one : plural(m, one)} that Google hides`, hint: 'You are showing what is out of sight there', go: () => onAgain(what) }] : []),
+    ];
+  };
   /** What is about both rows and columns only has room for the names. */
-  const groupsFor = (...what: Lines[]) => (what.length > 1 ? what.map((w) => bare(choices(w, picked[w]))) : what.flatMap((w) => [choices(w, picked[w]), staying(w, picked[w])])).filter((g) => g.length);
+  const groupsFor = (...what: Lines[]) => (what.length > 1 ? what.map((w) => bare(choices(w, picked[w]))) : what.flatMap((w) => [choices(w, picked[w]), inSight(w), staying(w, picked[w])])).filter((g) => g.length);
   useImperativeHandle(ref, () => ({
     openAt(x, y, what) {
       const list: Choice[] = what.includes('columns') ? [{ name: `Sort or filter by ${named ? '' : 'column '}${columnOf(at)}…`, go: () => onList(x, y) }] : [];
@@ -94,10 +117,10 @@ export function LineMenu({ ref, rows, columns, stays, whyNot, onInsert, onRemove
   }));
   return (
     <>
-      <MenuButton id="tab-rows" disabled={!rows} title={whyNot ?? 'Insert or remove rows here, or keep the first ones in view. A right-click on a number does that too.'} groups={groupsFor('rows')}>
+      <MenuButton id="tab-rows" disabled={!rows} title={whyNot ?? 'Insert, remove or hide rows here, or keep the first ones in view. A right-click on a number does that too.'} groups={groupsFor('rows')}>
         Rows <span aria-hidden="true">▾</span>
       </MenuButton>
-      <MenuButton id="tab-columns" disabled={!columns} title={named ? 'Insert, remove, widen or rename columns here. A right-click on a name does that too.' : 'Insert, remove or widen columns here, or keep the first ones in view. A right-click on a letter does that too.'} groups={groupsFor('columns')}>
+      <MenuButton id="tab-columns" disabled={!columns} title={named ? 'Insert, remove, hide, widen or rename columns here. A right-click on a name does that too.' : 'Insert, remove, hide or widen columns here, or keep the first ones in view. A right-click on a letter does that too.'} groups={groupsFor('columns')}>
         Columns <span aria-hidden="true">▾</span>
       </MenuButton>
       <MenuAt ref={menu} id="tab-lines" />

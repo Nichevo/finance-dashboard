@@ -7,6 +7,7 @@ import type { Book } from './book';
 import { linesIn } from './lineMatch';
 import { keepTabs, enterTab, isBlankThere, type TabClash, type TabEntry } from './tabEdit';
 import { cellName } from './sheetFormula';
+import { withShow } from './tabHidden';
 import { keepLooks } from './tabLooks';
 import { redoSteps } from './tabRows';
 import { cellIn, looksIn, sameTyped, sizeOf, type Tab, type Typed } from './tabs';
@@ -202,12 +203,15 @@ function differencesFrom(theirs: Tab, mine: Tab): Record<string, Typed> {
   return out;
 }
 
-/** A tab of a fresh copy with what is only for the tool: how it looks here, how wide its columns are, and what stays in view. */
+/** A tab of a fresh copy with what is only for the tool: how it looks here, how wide its columns are, what stays in view and what is shown. */
 function withOwn(theirs: Tab, mine: Tab): Tab {
-  if (!mine.dressed && !mine.wide && !mine.stays) return theirs;
+  if (!mine.dressed && !mine.wide && !mine.stays && !mine.show) return theirs;
   const to = linesIn(theirs, mine);
-  const wide = Object.entries(mine.wide ?? {}).flatMap(([c, width]) => (to.col(Number(c)) === null ? [] : [[to.col(Number(c)), width]]));
-  return { ...keepLooks(theirs, mine, to), ...(wide.length ? { wide: Object.fromEntries(wide) } : {}), ...(mine.stays ? { stays: mine.stays } : {}) };
+  const moved = <T>(all: Record<number, T> = {}, line: (n: number) => number | null): Record<number, T> =>
+    Object.fromEntries(Object.entries(all).flatMap(([n, has]) => (line(Number(n)) === null ? [] : [[line(Number(n)), has]])));
+  const wide = moved(mine.wide, to.col);
+  const next = { ...keepLooks(theirs, mine, to), ...(Object.keys(wide).length ? { wide } : {}), ...(mine.stays ? { stays: mine.stays } : {}) };
+  return mine.show ? withShow(next, { rows: moved(mine.show.rows, to.row), cols: moved(mine.show.cols, to.col) }) : next;
 }
 
 /** The order that the tabs had here, with those that Google doesn't have behind the ones that they were behind. */

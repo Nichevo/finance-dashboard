@@ -140,6 +140,8 @@ describe('showing a part of a list', () => {
     const tab = { ...TOOLS, hidden: { rows: [6, 9], cols: [] } };
     expect(arrange(tab, calc, view([{ col: 2, only: ['Top', 'Wall'] }]))).toMatchObject({ rows: [4], of: 5 });
     expect(columnIn(tab, calc, LIST, 2).values.map((v) => [v.text, v.n])).toEqual([['Floor', 3], ['Top', 1], ['', 1]]);
+    // Unless it is shown here, and so does what is hidden here.
+    expect(arrange({ ...tab, show: { rows: { 4: false, 6: true } } }, calc, view([{ col: 2, only: ['Top', 'Wall'] }]))).toMatchObject({ rows: [6], of: 5 });
   });
 
   it('takes a day with a time for that day', () => {

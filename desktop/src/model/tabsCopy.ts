@@ -13,6 +13,7 @@ import { partsFor, PRICE, type Market } from './sheetCalc';
 import { Fault, partsOf, type One, type Part } from './sheetFormula';
 import { FUNCTIONS } from './sheetFunctions';
 import { calcOf } from './tabCalc';
+import { hiddenHere } from './tabHidden';
 import { cellIn, inView, looksIn, sizeOf, widthOf } from './tabs';
 
 /** Functions that a file has under another name, and those that other programs work out in a way of their own. */
@@ -123,13 +124,13 @@ export function tabsCopy(book: Book, now: number, taken: string[], ours?: OwnFig
 
   const tabs = book.tabs.map((t): OutTab => {
     const { rows, cols } = sizeOf(t.cells);
-    const hidden = new Set(t.hidden.cols);
+    const hidden = hiddenHere(t, 'cols');
     const columns = Array.from({ length: cols }, (_, i) => i + 1);
     return {
       name: names.of(t.name)!,
       widths: columns.map((c) => characters(widthOf(t, c))),
       hidden: columns.map((c) => hidden.has(c)),
-      hiddenRows: t.hidden.rows,
+      hiddenRows: [...hiddenHere(t, 'rows')],
       freeze: { rows: Math.min(inView(t).rows, rows), columns: Math.min(inView(t).cols, cols) },
       rows: t.cells.map((line, r) =>
         Array.from(line, (cell, c): OutCell | undefined => {

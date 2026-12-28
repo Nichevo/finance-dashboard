@@ -1539,6 +1539,20 @@ select {
   border: 0;
   text-align: left;
 }
+/* Below the table, so it opens above its button. It is as long as a sheet has columns that are out of sight. */
+#tab-hidden {
+  color: var(--text);
+  inset: auto auto calc(anchor(top) + 4px) anchor(left);
+  max-height: min(60vh, 460px);
+  overflow: auto;
+  font-size: 14px;
+}
+.key .hides {
+  padding: 3px 9px;
+  border-color: var(--accent);
+  color: var(--accent-dark);
+  font-size: inherit;
+}
 .menu-list button:hover:not(:disabled) {
   background: var(--accent-soft);
 }
@@ -3278,6 +3292,45 @@ dialog::backdrop {
 }
 .tab-number.listed {
   color: var(--accent);
+}
+/* Something is out of sight right before it, and the + shows that. */
+.tab-letter > .gap,
+.tab-number > .gap {
+  position: absolute;
+  z-index: 1;
+  left: 1px;
+  padding: 0 3px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--accent-dark);
+  font-family: inherit;
+  font-size: 0.82em;
+  font-weight: 700;
+  line-height: calc(13px * var(--size, 1));
+}
+.tab-letter > .gap {
+  top: calc((var(--row) - 15px * var(--size, 1)) / 2 - 1px);
+}
+.tab-letter.named > .gap {
+  position: static;
+  flex: none;
+  margin-right: 4px;
+}
+.tab-number > .gap {
+  top: 1px;
+  padding: 0 1px;
+}
+:is(.tab-letter, .tab-number) > .gap:hover {
+  background: var(--accent);
+  color: #fff;
+}
+.tab-letter.past {
+  border-left: 3px double var(--accent);
+}
+.tab-number.past {
+  border-top: 3px double var(--accent);
+  line-height: calc(var(--row) - 4px);
 }
 /* Its right side, to make the column wider or narrower. */
 .tab-letter > .side {

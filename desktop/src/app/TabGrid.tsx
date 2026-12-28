@@ -7,6 +7,7 @@ import { memo, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef,
 import { flushSync } from 'react-dom';
 import { colLetters } from '../model/xlsx';
 import { EntryBox, type EntryBoxHandle } from './EntryBox';
+import { plural } from './format';
 import { blockOf, type Cell, type Selection } from './Grid';
 import type { Lines } from './LineMenu';
 import { fillDown, onTableKey, type LookKey } from './tableKeys';
@@ -15,6 +16,8 @@ import { widthIn } from './tableView';
 const [ROW, HEAD] = [22, 46];
 /** How high a line of a heading is, how many there can be, and what is around them. */
 const [NAME_LINE, NAME_LINES, NAME_EDGE] = [15, 3, 8];
+/** What the mark for hidden columns takes of a heading. */
+const GAP = 26;
 /** The font that sheets have. Others are wider, and then a number doesn't fit in its column any more. */
 const FONT = "Arial, 'Liberation Sans', sans-serif";
 export const widthInTab = (text: string, bold = false) => widthIn(FONT, bold ? 700 : 400, text);
@@ -42,12 +45,20 @@ export interface ColumnName {
   group?: { text: string; width: number };
 }
 
+/** What is out of sight right before a row or a column. */
+export interface Gap {
+  n: number;
+  title: string;
+}
+
 export interface TabGridHandle {
   focus(): void;
   /** Lets someone type what this column is called. */
   name(column: number): void;
-  /** Scrolls no further than it takes to have this cell in view. */
-  reveal(c: Cell): void;
+  /** Scrolls no further than it takes to have this cell in view, or only its row or its column. */
+  reveal(c: Cell, only?: Lines): void;
+  /** Scrolls to what is selected. A whole column is in view however far down one is, so only its place from the side counts, and the other way round for a row. */
+  follow(): void;
   /** Puts this name into the formula that is being typed in the table. False when none is. */
   take(name: string): boolean;
   /** Whether there is room to keep this many rows and columns in view, as the window is now. */
@@ -64,6 +75,10 @@ interface Props {
   /** The rows and columns that Google doesn't have yet, by their numbers in the sheet. */
   isNew: { rows: Set<number>; columns: Set<number> };
   frozen: Cell;
+  /** By the first row or column behind them. */
+  gaps: Record<Lines, ReadonlyMap<number, Gap>>;
+  /** Shows what is out of sight there. */
+  onGap: (what: Lines, before: number) => void;
   /** What the columns are called, for a list by itself or a plan by age. Without it, they have their letters. */
   names?: ColumnName[];
   /** Gives a column another name. */
@@ -120,6 +135,7 @@ interface LineProps {
   number: number;
   isNew: boolean;
   isListed: boolean;
+  gap?: Gap;
   columns: Props['columns'];
   lefts: number[];
   frozen: number;
@@ -138,10 +154,11 @@ interface LineProps {
   editing?: number;
 }
 
-const Line = memo(function Line({ index, number, isNew, isListed, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
+const Line = memo(function Line({ index, number, isNew, isListed, gap, columns, lefts, frozen, cell, from = -1, to = -2, at, corner, fillFrom = -1, fillTo = -2, top, editor, editing }: LineProps) {
   return (
     <div role="row" aria-rowindex={index + 1} className="tab-row" style={top === undefined ? undefined : { top }}>
-      <div role="rowheader" data-row={index} className={['tab-number', from >= 0 && 'on', isNew && 'new', isListed && 'listed'].filter(Boolean).join(' ')} title={isNew ? 'Google doesn’t have this row yet' : undefined}>
+      <div role="rowheader" data-row={index} className={['tab-number', from >= 0 && 'on', isNew && 'new', isListed && 'listed', gap && 'past'].filter(Boolean).join(' ')} title={isNew ? 'Google doesn’t have this row yet' : undefined}>
+        {gap && <GapButton its={gap} what="rows" at={index} />}
         {number}
       </div>
       {columns.map(({ col }, i) => {
@@ -159,11 +176,20 @@ const Line = memo(function Line({ index, number, isNew, isListed, columns, lefts
   );
 });
 
+/** Says that there is something out of sight here, and shows it. The table itself has what a click does, so that a row doesn't have to be drawn again. */
+function GapButton({ its: { n, title }, what, at }: { its: Gap; what: Lines; at: number }) {
+  return (
+    <button className="gap" tabIndex={-1} data-gap={what} data-at={at} aria-label={`Show ${plural(n, `hidden ${what === 'rows' ? 'row' : 'column'}`)}`} title={title} onMouseDown={(e) => e.preventDefault()}>
+      +{n}
+    </button>
+  );
+}
+
 /** A name such as Total_Costs can go on to the next line after the _. */
 const inParts = (name: string) => name.replace(/_/g, '_\u200b');
 
 /** Over how many lines the names of the columns go. */
-function linesOf(names: ColumnName[], columns: Props['columns'], size: number): number {
+function linesOf(names: ColumnName[], columns: Props['columns'], gaps: ReadonlyMap<number, Gap>, size: number): number {
   const linesIn = (text: string, width: number) => {
     let [lines, line] = [1, ''];
     for (const word of inParts(text).split(/ |(?<=\u200b)/)) {
@@ -173,12 +199,12 @@ function linesOf(names: ColumnName[], columns: Props['columns'], size: number): 
     }
     return lines;
   };
-  return Math.min(NAME_LINES, Math.max(1, ...names.map((n, i) => linesIn(n.text, columns[i].width - NAME_EDGE))));
+  return Math.min(NAME_LINES, Math.max(1, ...names.map((n, i) => linesIn(n.text, columns[i].width - NAME_EDGE - (gaps.has(i) ? GAP * size : 0)))));
 }
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, names, onName, listed, onList, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
+export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted, gaps, onGap, names, onName, listed, onList, cell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onLines, onLook, onMenu, onWidth }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<EntryBoxHandle>(null);
   const [view, setView] = useState({ first: 0, count: 40, height: 600, width: 1000 });
@@ -193,7 +219,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
   /** The menu that opens once the button is let go, because that would close it again. */
   const opens = useRef<(() => void) | null>(null);
   const high = Math.round(ROW * size);
-  const headHigh = useMemo(() => (names ? Math.max(high, Math.round((linesOf(names, columns, size) + (names.some((n) => n.group) ? 1 : 0)) * NAME_LINE * size + NAME_EDGE)) : high), [names, columns, size, high]);
+  const headHigh = useMemo(() => (names ? Math.max(high, Math.round((linesOf(names, columns, gaps.columns, size) + (names.some((n) => n.group) ? 1 : 0)) * NAME_LINE * size + NAME_EDGE)) : high), [names, columns, gaps, size, high]);
   /** The column that gets another name now. */
   const [naming, setNaming] = useState<number | null>(null);
   const headWidth = Math.round(HEAD * size);
@@ -219,20 +245,24 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     return () => watch.disconnect();
   }, [high, rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reveal = (c: Cell) => {
+  const reveal = (c: Cell, only?: Lines) => {
     const el = box.current!;
     const height = el.clientHeight - frozen.row * high - headHigh;
     const top = (c.row - frozen.row) * high;
-    if (c.row >= frozen.row) {
+    if (c.row >= frozen.row && only !== 'columns') {
       if (top < el.scrollTop) el.scrollTop = top;
       else if (top + high > el.scrollTop + height) el.scrollTop = top + high - height;
     }
-    if (c.col < frozen.col) return;
+    if (c.col < frozen.col || only === 'rows') return;
     const [left, right] = [lefts[c.col] - lefts[frozen.col], lefts[c.col + 1] - el.clientWidth];
     if (left < el.scrollLeft) el.scrollLeft = left;
     else if (right > el.scrollLeft) el.scrollLeft = Math.min(left, right);
   };
-  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, name: (column) => (reveal({ row: at.row, col: column }), setNaming(column)), take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
+  const followSelection = () => {
+    if (wholeRows && wholeColumns) return;
+    reveal(selection.to, wholeColumns ? 'columns' : wholeRows ? 'rows' : undefined);
+  };
+  useImperativeHandle(ref, () => ({ focus: () => box.current?.focus({ preventScroll: true }), reveal, follow: followSelection, name: (column) => (reveal({ row: at.row, col: column }), setNaming(column)), take: (name) => !!editor.current?.take(name), holds: ({ row, col }) => fits.row(row) && fits.col(col) }));
 
   const select = (to: Cell, extend = false) => {
     const next = { row: clamp(to.row, last.row), col: clamp(to.col, last.col) };
@@ -313,7 +343,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
     pointed.current = null;
     const el = e.target as HTMLElement;
     const c = under(e.clientX, e.clientY);
-    if (e.button || !c || el.closest('input, .by')) return;
+    if (e.button || !c || el.closest('input, .by, .gap')) return;
     const what = el.closest('.side') ? 'width' : el.closest('.fill') ? 'fill' : el.closest('.tab-letter') ? 'columns' : el.closest('.tab-number') ? 'rows' : 'select';
     if (what === 'select' && point({ at: c, to: c })) {
       pointed.current = c;
@@ -403,6 +433,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         number={rows[index]}
         isNew={isNew.rows.has(rows[index])}
         isListed={!!listed && rows[index] >= listed.first && rows[index] <= listed.last}
+        gap={gaps.rows.get(index)}
         columns={columns}
         lefts={lefts}
         frozen={frozen.col}
@@ -468,7 +499,7 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         if (edit) finish(0, 0);
         const isRow = isKey ? wholeRows : !!el.closest('.tab-number');
         const isColumn = isKey ? wholeColumns : !!el.closest('.tab-letter');
-        const isIn = !c || ((isColumn ? wholeColumns : c.row >= block.top && c.row <= block.bottom) && (isRow || (c.col >= block.left && c.col <= block.right)));
+        const isIn = !c || ((isColumn ? wholeColumns : c.row >= block.top && c.row <= block.bottom) && (isRow ? wholeRows : c.col >= block.left && c.col <= block.right));
         // The menu is about the selection, so that has to be there first.
         if (!isIn) flushSync(() => onSelect(isRow ? { at: { row: c.row, col: 0 }, to: { row: c.row, col: last.col } } : isColumn ? { at: { row: 0, col: c.col }, to: { row: last.row, col: c.col } } : { at: c, to: c }));
         const what: Lines[] = isRow ? ['rows'] : isColumn ? ['columns'] : ['rows', 'columns'];
@@ -483,20 +514,27 @@ export function TabGrid({ ref, label, size, rows, columns, isNew, frozen: wanted
         // The table has the pointer since it went down, so the click doesn't say what it was on.
         if (c && document.elementFromPoint(e.clientX, e.clientY)?.closest('.side')) return onWidth?.(together(c.col), null);
         const letter = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tab-letter');
-        if (c && letter && onName && !(e.target as HTMLElement).closest('input, .by')) return setNaming(c.col);
+        if (c && letter && onName && !(e.target as HTMLElement).closest('input, .by, .gap')) return setNaming(c.col);
         if (c && !pointed.current && !(e.target as HTMLElement).closest('input, .tab-letter, .tab-number')) start(c);
+      }}
+      onClick={(e) => {
+        const gap = (e.target as HTMLElement).closest<HTMLElement>('.gap');
+        if (!gap) return;
+        if (edit) finish(0, 0);
+        onGap(gap.dataset.gap as Lines, Number(gap.dataset.at));
       }}
     >
       <div className="tab-head">
         <div role="row" className="tab-row" style={names && { height: headHigh }}>
           <div className="tab-number" />
           {columns.map(({ col }, i) => (
-            <div role="columnheader" key={col} data-col={i} aria-label={names?.[i].text || colLetters(col)} title={titleOf(i)} className={['tab-letter', names && (names[i].text ? 'named' : 'named none'), names?.[i].group && 'grouped', i >= block.left && i <= block.right && 'on', (isNew.columns.has(col) || names?.[i].isChanged) && 'new', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={{ ...names?.[i].style, ...(i < frozen.col ? { left: lefts[i] } : {}) }}>
+            <div role="columnheader" key={col} data-col={i} aria-label={names?.[i].text || colLetters(col)} title={titleOf(i)} className={['tab-letter', names && (names[i].text ? 'named' : 'named none'), names?.[i].group && 'grouped', i >= block.left && i <= block.right && 'on', (isNew.columns.has(col) || names?.[i].isChanged) && 'new', gaps.columns.has(i) && 'past', i < frozen.col && 'stays', i === frozen.col - 1 && 'edge'].filter(Boolean).join(' ')} style={{ ...names?.[i].style, ...(i < frozen.col ? { left: lefts[i] } : {}) }}>
               {names?.[i].group && (
                 <small className="group" style={{ width: names[i].group.width - 1 }} title={names[i].group.text}>
                   <span style={{ left: lefts[frozen.col] }}>{names[i].group.text}</span>
                 </small>
               )}
+              {gaps.columns.has(i) && <GapButton its={gaps.columns.get(i)!} what="columns" at={i} />}
               {naming === i ? (
                 <NameBox
                   name={names?.[i].text ?? ''}

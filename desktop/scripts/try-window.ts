@@ -321,6 +321,19 @@ try {
   if (parts[0] !== 100 || parts.some((n, i) => i > 0 && n > parts[i - 1])) throw new Error(`What matters most isn’t first: ${parts.join(', ')}`);
   await variables.getByRole('button', { name: 'By kind' }).click();
 
+  // A column out of sight, with a mark where it was, and back by its name.
+  const growth = page.getByRole('columnheader', { name: 'Growth', exact: true });
+  await growth.click({ button: 'right' });
+  await page.getByRole('button', { name: 'Hide column “Growth”' }).click();
+  await until('a column that is hidden is saved', () => stopEarly().show?.cols?.[6] === false);
+  if (await growth.count()) throw new Error('The column that was hidden is still there.');
+  await page.getByRole('button', { name: 'Show 1 hidden column' }).waitFor();
+  await page.getByRole('button', { name: '1 hidden column', exact: true }).click();
+  await picture(page, '12b a hidden column');
+  await page.locator('#tab-hidden').getByText('Growth').click();
+  await growth.waitFor();
+  await until('a column that is shown again is saved', () => stopEarly().show === undefined);
+
   // The plan is kept as it is today, and another one is put away without a formula noticing it.
   await page.getByRole('button', { name: 'Reset the plan…' }).click();
   const resetting = page.getByRole('dialog');
