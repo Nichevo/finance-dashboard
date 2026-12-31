@@ -39,7 +39,12 @@ next copy under another name.
 
 ## This month
 
-At the top of the menu. It has your two jobs of a month, step by step: the statements and the budget from the 1st, and what everything
+At the top of the menu. First comes how the month before went: income, spending, what was put away and what was left over, each against its budget, with
+the percentages of income and your wealth. The table below has every group for that month, for the year so far and for all of the year with
+its forecasts. Click a name to see it in **Planning**, and use the arrows for another month. While the statements of a month aren't all in, it shows the last month that is over.
+A month's budget is a twelfth of the one for its year. Calculations: `src/model/summary.ts`.
+
+Below it are your two jobs of a month, step by step: the statements and the budget from the 1st, and what everything
 is worth from the 21st. A button at each step goes to its screen.
 
 - The tool ticks what it can see: every bank reaches the end of the month, every row has a category, the balances match, the bills that
@@ -106,8 +111,8 @@ are over are orange and have what the bank rows come to. The ones after them are
   In a window that is too small for all of them they still come first, but scroll along.
 - Expense types, such as needs and wants, add up categories from every group. The ✎ beside them opens the
   list of categories, to tick what each type counts.
-- Percentages of income and averages stand beside the totals. You choose what they are about, and over how
-  many months.
+- Percentages of income and averages stand beside the totals: for each month by itself, and over the six months up to it. You choose what
+  they are about, and over how many months.
 - **+ Add** makes a category, a group, an expense type, a percentage or the next year. The forecasts of that year
   go on like those of the year before, without the costs that only come once.
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
@@ -457,7 +462,8 @@ change along with what you type. There is nothing to set about them. **Hide grap
 every screen, and the tick for **Graphs** at the top brings them back. In a window narrower than about 1,160 pixels they hide by themselves.
 
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
-  chosen cell is in. Below it is what is left over in each month of this year and the next two.
+  chosen cell is in. Below it is what is left over in each month of this year and the next two,
+  and then the percentages of income, with a thin line for each month by itself and a thick one over more months. In a column with one, that graph comes first.
   Above both is *How good were my forecasts?*: what the chosen category or group came to in each month, with a line across it for what the plan
   had said, and which categories were furthest off in the year. The tool has a forecast from the first month that it saw before that month was over.
 - **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
@@ -525,7 +531,7 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
-  - the list of the month (`monthly.ts`)
+  - the list of the month (`monthly.ts`), and its key figures against the budget (`summary.ts`)
   - bills, day by day (`bills.ts`), and what made a month different (`different.ts`)
   - rows from Akahu that no statement has yet (`akahu.ts`)
   - earlier versions of the master file, and one that lost its rows (`backups.ts`)

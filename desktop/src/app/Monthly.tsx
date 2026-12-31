@@ -4,9 +4,11 @@ import type { Book } from '../model/book';
 import { addMonths, dateLabel, dayLabel, monthLabel, monthOf } from '../model/dates';
 import { sessionsIn, tablesBefore, tickSteps, type Session as Part, type Step, type StepId } from '../model/monthly';
 import { TABLE_NAMES } from '../model/statements';
+import type { Place } from './chosen';
 import { list, plural } from './format';
 import { FromPhone } from './FromPhone';
 import type { Session, State } from './session';
+import { SummaryCard } from './Summary';
 
 export type StepPlace = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'google';
 
@@ -107,7 +109,7 @@ function PartCard({ part, book, fresh, today, onTick, go }: { part: Part; book: 
 }
 
 /** Your two jobs of a month, step by step. What the tool can see for itself is ticked by itself. */
-export function Monthly({ state, session, go, phone }: { state: State; session: Session; go: (to: StepPlace) => void; phone: PhoneEntry[] }) {
+export function Monthly({ state, session, go, phone }: { state: State; session: Session; go: (to: StepPlace, at?: Place) => void; phone: PhoneEntry[] }) {
   const { book, news } = state;
   const today = session.today();
   const [month, setMonth] = useState(monthOf(today));
@@ -126,8 +128,9 @@ export function Monthly({ state, session, go, phone }: { state: State; session: 
           </button>
         </div>
       </header>
-      <p className="muted">What there is to do this month. The tool ticks what it can see for itself, and you can tick the rest.</p>
       <FromPhone book={book} entries={phone} session={session} />
+      <SummaryCard book={book} month={addMonths(month, -1)} toPlanning={(at) => go('planning', at)} />
+      <p className="muted">What there is to do this month. The tool ticks what it can see for itself, and you can tick the rest.</p>
       <div className="monthly-cards">
         {parts.map((p) => (
           <PartCard key={p.is} part={p} book={book} fresh={news?.fresh ?? 0} today={today} go={go} onTick={(ids, isOn) => session.plan((b) => tickSteps(b, month, ids, isOn), 'a tick in the list of the month')} />

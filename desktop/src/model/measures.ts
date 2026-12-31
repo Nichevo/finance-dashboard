@@ -14,15 +14,20 @@ export interface Measure {
   months: number;
 }
 
-/** Spending and what is put away, each as a share of income over half a year, and what a month of spending comes to over a year. */
+/** The totals of what is put away. Without one, that is any group that isn't counted as spending. */
+export function savedIn(plan: PlanColumn[]): PlanColumn[] {
+  const spending = spendingTotal(plan);
+  if (!spending) return [];
+  const [heads, incomes, counts] = [headsOf(plan), moneyIn(plan), countsOf(plan, spending)];
+  const others = overallTotals(plan).filter((t) => t !== spending && !t.under && !incomes.has(t.key));
+  return others.length ? others : plan.filter((c) => heads.has(c.key) && !c.under && !incomes.has(c.key) && ![...countsOf(plan, c).keys()].some((k) => counts.has(k)));
+}
+
+/** Spending and what is put away, each as a share of income in the month itself and over half a year, and what a month of spending comes to over a year. */
 export function usualMeasures(plan: PlanColumn[]): Measure[] {
   const spending = spendingTotal(plan);
   if (!spending || !incomeTotal(plan)) return [];
-  const [heads, incomes, counts] = [headsOf(plan), moneyIn(plan), countsOf(plan, spending)];
-  const others = overallTotals(plan).filter((t) => t !== spending && !t.under && !incomes.has(t.key));
-  // Without a total for it, what is put away is any group that isn't counted as spending.
-  const saved = others.length ? others : plan.filter((c) => heads.has(c.key) && !c.under && !incomes.has(c.key) && ![...countsOf(plan, c).keys()].some((k) => counts.has(k)));
-  return [...[spending, ...saved].map((c): Measure => ({ of: c.key, as: 'share', months: 6 })), { of: spending.key, as: 'average', months: 12 }];
+  return [...[spending, ...savedIn(plan)].flatMap((c) => [1, 6].map((months): Measure => ({ of: c.key, as: 'share', months }))), { of: spending.key, as: 'average', months: 12 }];
 }
 
 export function measuresOf(book: Book): Measure[] {
@@ -39,7 +44,7 @@ export function withMeasures(book: Book, measures: Measure[]): Book {
 }
 
 /** What it is called: "All spending, % of income, 6 months". */
-export const measureName = (m: Measure, name: string) => (m.as === 'average' ? `${name}, ${m.months}-month average` : `${name}, % of income${m.months > 1 ? `, ${m.months} months` : ''}`);
+export const measureName = (m: Measure, name: string) => (m.as === 'average' ? `${name}, ${m.months}-month average` : `${name}, % of income${m.months > 1 ? `, ${m.months} months` : ', that month'}`);
 
 /** The months that it is worked out over in this row. A year has its own. */
 export function monthsFor(m: Measure, f: Figures, row: TableRow): string[] {

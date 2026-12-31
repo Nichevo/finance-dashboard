@@ -9,7 +9,7 @@ import type { Figures } from '../model/figures';
 import { onTrackIn, planFor, type AppPart } from '../model/forApp';
 import { historyOf, returnedOver, type Split } from '../model/holdingGraphs';
 import type { Holding, Worths } from '../model/holdings';
-import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut, type PlanPlace } from '../model/graphs';
+import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut, SHARES_FROM, SHARES_TO, sharesOf, type PlanPlace } from '../model/graphs';
 import { beforeChanges } from '../model/before';
 import type { PlanReset } from '../model/resets';
 import { milestonesOf, paidOff, type Milestone } from '../model/milestones';
@@ -97,12 +97,14 @@ export const Graph = ({ title, says, lines, height = 165, at, children, isOld, .
 export const Tone = ({ good, children }: { good?: boolean; children: ReactNode }) => <strong className={good === undefined ? undefined : good ? 'good' : 'bad'}>{children}</strong>;
 
 /** The year that someone is in against its budget, and what is left over by month. */
-export function PlanningGraphs({ book, figures, column, when }: { book: Book; figures: Figures; column: string; when: string }) {
+export function PlanningGraphs({ book, figures, column, when, share }: { book: Book; figures: Figures; column: string; when: string; share?: string }) {
   const year = (when || figures.over).slice(0, 4);
   const run = useMemo(() => runningTotal(book, figures, column, year), [book, figures, column, year]);
   const left = useMemo(() => leftOver(book, figures), [book, figures]);
+  const shares = <SharesGraph book={book} figures={figures} when={when} about={share} />;
   return (
     <>
+      {share && shares}
       <ForecastGraph book={book} figures={figures} column={column} year={year} when={when} />
       {run && <RunningGraph run={run} when={when} />}
       {left && (
@@ -125,7 +127,51 @@ export function PlanningGraphs({ book, figures, column, when }: { book: Book; fi
           at={left.months.includes(when) ? left.months.indexOf(when) : left.over}
         />
       )}
+      {!share && shares}
     </>
+  );
+}
+
+/** Spending and what is put away as a percentage of income: a thin line for each month by itself, and a thick one over more months. */
+function SharesGraph({ book, figures, when, about }: { book: Book; figures: Figures; when: string; about?: string }) {
+  const its = useMemo(() => sharesOf(book, figures, about), [book, figures, about]);
+  if (!its) return null;
+  const { months, over, lines, isCut } = its;
+  const at = months.includes(when) ? months.indexOf(when) : over;
+  const names = [...new Set(lines.map((l) => l.key))];
+  const now = lines.filter((l) => l.over === 1 && Number.isFinite(l.values[at]));
+  const longer = lines.find((l) => l.over > 1)?.over;
+  return (
+    <Graph
+      title="Percentage of income"
+      says={
+        <>
+          {now.length === 0 && `No income to compare with in ${monthLabel(months[at])}`}
+          {now.map((l, i) => (
+            <span key={l.key}>
+              {i > 0 && ', '}
+              {l.name} <strong>{percent(l.values[at])}</strong>
+            </span>
+          ))}
+          {now.length > 0 && ` in ${monthLabel(months[at])}`}. {longer ? 'Thin lines are each month by itself, thick ones go over more months.' : ''}
+          {isCut && ` Anything above ${SHARES_TO * 100}% or below ${percent(SHARES_FROM).replace('.0', '')} is drawn at that edge.`}
+        </>
+      }
+      dates={months}
+      lines={lines.map((l) => ({
+        key: `${l.key} ${l.over}`,
+        label: `${l.name}, ${l.over > 1 ? `${l.over} months` : 'month'}`,
+        values: l.values.map((n) => Math.min(SHARES_TO, Math.max(SHARES_FROM, n))),
+        says: l.values,
+        colour: names.indexOf(l.key) ? 'var(--want)' : 'var(--accent)',
+        bold: l.over > 1,
+      }))}
+      fmtY={percent}
+      xFormat={monthLabel}
+      zero={0}
+      futureFrom={over}
+      at={at}
+    />
   );
 }
 

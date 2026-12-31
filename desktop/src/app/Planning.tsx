@@ -432,7 +432,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         onBreakdown={isBrokenDown ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
         onColumn={() => shapeColumn(at.column)}
       />
-      <Beside onHide={graphs.hide} graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} />}>
+      <Beside onHide={graphs.hide} graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} share={at.column.measure?.as === 'share' ? at.column.measure.of : undefined} />}>
         <Grid
           ref={grid}
           label="Planning"

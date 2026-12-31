@@ -1,8 +1,9 @@
 /** What the graphs beside the tables show: a few that the finance app has as well, with the tool's own figures. */
 import type { Book, PlanColumn } from './book';
-import { fromSerial, monthRange } from './dates';
+import { addMonths, fromSerial, monthRange } from './dates';
 import { budgetAt, type Figures } from './figures';
 import { countsOf, incomeTotal, leftOverOf, moneyIn, spendingTotal } from './planColumns';
+import { measureOver, measuresOf } from './measures';
 import type { Calc } from './sheetCalc';
 import type { Tab } from './tabs';
 
@@ -34,7 +35,8 @@ function groupOf(plan: PlanColumn[], key: string): PlanColumn | undefined {
   return c ?? spendingTotal(plan);
 }
 
-function kindOf(plan: PlanColumn[], c: PlanColumn): Running['is'] {
+/** Money that comes in, money that is spent, or something else. */
+export function kindOf(plan: PlanColumn[], c: PlanColumn): Running['is'] {
   if (moneyIn(plan).has(c.key)) return 'in';
   const all = spendingTotal(plan);
   const spent = all && countsOf(plan, all);
@@ -82,6 +84,51 @@ export function leftOver(book: Book, f: Figures): LeftOver | null {
   const ahead = months.flatMap((month, i) => (month > f.over ? [{ month, n: values[i] }] : []));
   const low = ahead.length ? ahead.reduce((a, b) => (b.n < a.n ? b : a)) : undefined;
   return { name: c.name, months, values, over: months.indexOf(f.over), ...(low ? { low } : {}), below: ahead.filter((a) => a.n < -0.5).length };
+}
+
+// ---- Planning: percentages of income ----
+
+/** A month with next to no income would flatten all the others, so nothing is drawn beyond these. */
+export const SHARES_FROM = -0.5;
+export const SHARES_TO = 1.5;
+
+export interface ShareLine {
+  key: string;
+  name: string;
+  /** Over so many months, up to and including each one. */
+  over: number;
+  /** NaN where there is no income, or where there are too few months. */
+  values: number[];
+}
+
+export interface Shares {
+  months: string[];
+  /** The last month that is over. */
+  over: number;
+  lines: ShareLine[];
+  /** Some of it is beyond what is drawn. */
+  isCut: boolean;
+}
+
+/** The percentages of income in the table: each month by itself, and over more months. From two years back to a year ahead. At most two things, or only `about`. */
+export function sharesOf(book: Book, f: Figures, about?: string): Shares | null {
+  const income = incomeTotal(book.plan)?.key;
+  const all = measuresOf(book).filter((m) => m.as === 'share');
+  const of = about && all.some((m) => m.of === about) ? [about] : [...new Set(all.map((m) => m.of))].slice(0, 2);
+  if (!income || !of.length || !f.over) return null;
+  const months = monthRange(addMonths(f.over, -23), addMonths(f.over, 12)).filter((m) => f.months.includes(m));
+  const lines = of.flatMap((key) => {
+    const longer = all.filter((m) => m.of === key && m.months > 1).map((m) => m.months);
+    return [1, ...longer.slice(0, 1)].map((over): ShareLine => ({
+      key, over, name: book.plan.find((c) => c.key === key)!.name,
+      values: months.map((m) => {
+        const first = addMonths(m, 1 - over);
+        return first < f.months[0] ? NaN : (measureOver({ of: key, as: 'share', months: over }, f, monthRange(first, m), income) ?? NaN);
+      }),
+    }));
+  });
+  const isCut = lines.some((l) => l.values.some((n) => n < SHARES_FROM || n > SHARES_TO));
+  return lines.some((l) => l.values.some(Number.isFinite)) ? { months, over: months.indexOf(f.over), lines, isCut } : null;
 }
 
 // ---- the other tabs: a plan by age ----

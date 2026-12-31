@@ -156,6 +156,7 @@ try {
   await screens.getByRole('button', { name: 'This month' }).click();
   await page.getByLabel(/^Look over the forecasts and the budget/).check();
   await until('a step that you tick is saved', () => Object.values(bookInFile().ticked ?? {}).flat().includes('plan'));
+  await page.getByRole('region', { name: 'Summary' }).getByRole('heading', { name: /^How \w+ \d{4} went$/ }).waitFor();
   await picture(page, '2 this month');
   await screens.getByRole('button', { name: 'Planning' }).click();
   await (await cellOf(page, 'Jan 2027', 'Groceries')).click();
@@ -440,6 +441,7 @@ try {
     [16, 'Holdings', 'On track?', /^Your investments are right on plan of/],
     [17, 'Holdings', 'What you own and owe', /^Your wealth went from/],
     [18, 'Planning', 'Left over by month', /^Lowest ahead/],
+    [18, 'Planning', 'Percentage of income', /Thin lines are each month by itself/],
     [18, 'Planning', 'How good were my forecasts?', /The tool keeps every forecast from then on|came to more than planned in/],
     [19, 'Things at home', 'What to replace next', /things are past the years that they usually last/],
   ] as const) {
