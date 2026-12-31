@@ -59,7 +59,9 @@ the Google sign-in to Dropbox. What you type in the app for the Finance Tool doe
    **App folder** → any name. The app can then only see `Apps/<name>/` in your Dropbox.
 2. **Permissions** tab: tick `files.content.read` and `files.content.write`, then **Submit**.
 3. **Settings** tab: copy the **App key** (not the secret; the app never needs the secret). No redirect URI is needed.
-4. Cloudflare Pages → Settings → Environment variables: `VITE_DROPBOX_APP_KEY` = the app key. Retry the latest deployment.
+4. Cloudflare Pages → Settings → Environment variables: `VITE_DROPBOX_APP_KEY` = the app key, for **Production**. Retry the latest production deployment: a key only
+   counts in versions that are published after it. Then get that version on each device: More → **This version of the app** →
+   **Look for a new version** → **Update**.
 5. On each device: More → **Sync between devices** → **Connect Dropbox** → allow → paste the code it shows.
 
 The app syncs when it opens, when you come back to it, and when you switch away. More → Disconnect removes the sign-in from that device.
