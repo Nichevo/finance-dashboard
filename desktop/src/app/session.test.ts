@@ -24,6 +24,7 @@ import { openWorkbook } from '../model/xlsx';
 import { LIST } from '../sample/investments';
 import { fakeClose, fakePast, fakePrices } from '../sample/shares';
 import { fakeRows } from '../sample/world';
+import { appSheet } from '../sample/app';
 import { Session } from './session';
 
 const SETTINGS = { folder: 'C:\\Dropbox\\Money', statements: ['C:\\Dropbox\\Money\\Statements'] };
@@ -78,6 +79,105 @@ describe('first use', () => {
     const again = new Session(pc);
     await again.start();
     expect(again.get()).toMatchObject({ phase: 'stuck', why: expect.stringContaining('backups folder') });
+  });
+});
+
+describe('a copy of Google while the tool leads', () => {
+  /** A copy in which Google has one bank row in another category. */
+  const changedCopy = () => {
+    const rows = fakeRows('2025-01');
+    const at = rows.findIndex((r) => r.date.startsWith('2026-05') && r.category === 'Groceries');
+    return appSheet(rows.map((r, i) => (i === at ? { ...r, category: 'Gifts' } : r)), { from: '2025-01' }).bytes;
+  };
+  const figures = (s: Session) => {
+    const { book } = s.get();
+    const { months, at } = figuresOf(book);
+    return months.map((m) => book.plan.map((c) => at(m, c.key)));
+  };
+
+  it('is compared, and changes nothing until you ask for that', async () => {
+    const { pc, s } = await begun();
+    s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'typing');
+    const [before, was, part] = [s.get().book, figures(s), pc.appPart];
+    pc.read = async () => changedCopy();
+    const [sheet] = await pc.downloads();
+    await s.loadSheet(sheet);
+    const { check, book } = s.get();
+    expect(check!.apart).toMatchObject({ added: 0, moved: false, changed: [{ was: 'Groceries', row: { category: 'Gifts' } }], tabs: [] });
+    // What was typed here waits to go to Google, but the copy lacks it still.
+    expect(check!.apart!.cells.map((c) => [c.when, c.key])).not.toContainEqual(['2027-01', 'groceries']);
+    expect(figures(s)).toEqual(was);
+    expect(book.tabs).toEqual(before.tabs);
+    expect(book.changed).toEqual(before.changed);
+    expect(pc.appPart).toBe(part);
+    await s.loadSheet(sheet, true);
+    expect(s.get().check!.apart).toBeUndefined();
+    expect(figures(s)).not.toEqual(was);
+    expect(s.get().book.entered['2027-01'].groceries).toBe(650);
+    await s.undo();
+    expect(figures(s)).toEqual(was);
+  }, 20_000);
+
+  it('says which rows and changes Google has by now', async () => {
+    const { pc, s } = await begun();
+    const [sheet] = await pc.downloads();
+    const row = s.get().book.rows.find((r) => r.sheetRow)!;
+    // As if this row and this forecast were pasted after the tool had them.
+    s.plan((b) => ({ ...b, rows: b.rows.map((r) => (r.id === row.id ? { ...r, sheetRow: undefined } : r)), changed: { '2027-01': { groceries: { was: 1 } } } }), 'typing');
+    await s.loadSheet(sheet);
+    expect(s.get().book.rows.find((r) => r.id === row.id)!.sheetRow).toBe(row.sheetRow);
+    expect(s.get().book.changed).toEqual({});
+    expect(s.get().check!.apart).toMatchObject({ added: 0, changed: [], cells: [], tabs: [] });
+  });
+
+  it('shows cells that are otherwise in other tabs, and leaves the investments alone too', async () => {
+    const { pc, s } = await begun();
+    const [sheet, investments] = await pc.downloads();
+    // This one isn't in Google, and nothing says that it was changed here.
+    s.plan((b) => ({ ...b, tabs: b.tabs.map((t) => (t.name === 'Later' ? { ...t, cells: t.cells.map((line, r) => (r === 1 ? [{ ...line[0], v: 99 }, ...line.slice(1)] : line)) } : t)) }), 'typing');
+    await s.loadSheet(sheet);
+    expect(s.get().check!.apart!.tabs).toEqual([{ tab: 'Later', cell: 'A2', mine: expect.objectContaining({ v: 99 }), google: expect.objectContaining({ v: 50 }) }]);
+    await s.loadForApp();
+    const had = s.get().book.workbooks[0].tabs;
+    expect(had.length).toBeGreaterThan(0);
+    await s.loadSheet(investments);
+    expect(s.get().checks[s.get().book.workbooks[0].key].apart).toEqual([]);
+    expect(s.get().book.workbooks[0].tabs).toEqual(had);
+  });
+
+  it('remembers who leads, on every PC', async () => {
+    const { pc, s } = await begun();
+    s.lead('alone');
+    await s.finish();
+    expect(readBook(pc.saved!.text).leads).toBe('alone');
+    s.lead('tool');
+    expect(s.get().book.leads).toBeUndefined();
+  });
+});
+
+describe('notes about companies', () => {
+  const tab = (name: string, heads: string[], ...rows: string[][]) => ({ ...withoutCells, name, cells: [heads, ...rows].map((line) => line.map((v) => (v ? { v } : undefined))) });
+  const withoutCells = { looks: [{}], widths: [], merged: [] };
+  const note = { Company: 'Example Co', Kind: 'Summary', Headline: 'A good year', Detail: '=1+1', Period: 'FY2026', Source: 'https://example.com/report', 'Written by': 'Claude' };
+
+  it('go in when you say so, once, and the writer gets a list without amounts', async () => {
+    const { pc, s } = await begun();
+    s.plan((b) => ({ ...b, tabs: [...b.tabs, tab('Company notes', ['Company', 'Ticker', 'Date', 'Kind', 'Headline', 'Detail', 'Source', 'Period', 'Written by'], ['Example Co', '', '2026-01-02', 'Event', 'New chief', '', '', '', 'Me']), tab('Company figures', ['Company', 'Period', 'Metric', 'Value'])] as typeof b.tabs }), 'two tabs');
+    await s.finish();
+    expect(JSON.parse(pc.companies!).notes).toEqual([['Example Co', 'Event', '', '2026-01-02', 'New chief']]);
+    pc.notes = [{ name: 'New notes 2027-01-03.json', text: JSON.stringify({ notes: [note, { ...note, Kind: 'Event', Headline: 'New chief', Period: '', Date: '2/01/2026' }, { Company: 'No headline' }], figures: [{ company: 'Example Co', period: 'FY2026', metric: 'Employees', value: 120 }] }) }, { name: 'New notes half.json', text: '{"notes": [' }];
+    await s.refresh();
+    const { files, why } = s.get().notes;
+    expect(files.map((f) => [f.notes.notes.length, f.notes.figures.length])).toEqual([[1, 1]]);
+    expect(why).toContain('New notes half.json');
+    s.takeNotes(files[0].notes, [files[0].name]);
+    const cells = (name: string) => s.get().book.tabs.find((t) => t.name === name)!.cells;
+    expect(cells('Company notes')[2].map((c) => c?.v)).toEqual(['Example Co', undefined, undefined, 'Summary', 'A good year', '=1+1', 'https://example.com/report', 'FY2026', 'Claude']);
+    expect(cells('Company figures')[1].map((c) => c?.v)).toEqual(['Example Co', 'FY2026', 'Employees', 120]);
+    await s.refresh();
+    expect(s.get().notes.files).toEqual([]);
+    await s.undo();
+    expect(s.get().notes.files).toHaveLength(1);
   });
 });
 
@@ -193,6 +293,7 @@ describe('the planning table', () => {
 
   it('keeps all of it when a fresh copy of the sheet is loaded', async () => {
     const { pc, s } = await begun();
+    s.lead('google');
     s.enter([{ when: '2027-01', key: 'groceries', entry: 650 }], 'typing');
     s.shape([{ do: 'rename', key: 'lunches', name: 'Eating out' }], 'another name');
     const { plan, changed } = s.get().book;
@@ -204,6 +305,7 @@ describe('the planning table', () => {
 
   it('compares the other tabs with a fresh copy, and keeps what was typed into them', async () => {
     const { pc, s } = await begun();
+    s.lead('google');
     const [sheet] = await pc.downloads();
     expect(s.get().check!.tabs).toMatchObject({ kept: 1, differences: [] });
     expect(s.get().check!.tabs.checked).toBeGreaterThan(400);

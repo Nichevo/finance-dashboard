@@ -8,12 +8,14 @@ import type { Place } from './chosen';
 import { list, plural } from './format';
 import { FromPhone } from './FromPhone';
 import type { Session, State } from './session';
+import { NewNotes } from './GoogleApart';
+import { countApart, leadsOf } from '../model/leads';
 import { SummaryCard } from './Summary';
 
 export type StepPlace = 'statements' | 'planning' | 'breakdowns' | 'holdings' | 'google';
 
 /** How many figures were different in the copy of the sheet that was loaded last. */
-export const differing = ({ check }: Pick<State, 'check'>) => check?.comparison.months.reduce((n, m) => n + m.differences.filter((d) => !d.follows).length, 0) ?? 0;
+export const differing = ({ check }: Pick<State, 'check'>) => check?.apart ? countApart(check.apart) : check?.comparison.months.reduce((n, m) => n + m.differences.filter((d) => !d.follows).length, 0) ?? 0;
 
 interface Words {
   title: string;
@@ -27,6 +29,8 @@ const some = (names: string[]) => (names.length > 5 ? `${names.slice(0, 4).join(
 
 function wordsOf({ id, n = 0, names = [] }: Step, { about, from }: Part, book: Book, fresh: number): Words {
   const month = monthLabel(about);
+  const isLed = leadsOf(book) === 'google';
+  const compared: Words = { title: isLed ? 'Load a fresh copy of the sheet' : 'Compare with a fresh copy of the sheet', todo: n ? `${plural(n, 'thing is', 'things are')} different in Google.` : `The tool then compares every figure${isLed ? '' : ', and changes nothing here'}.`, to: 'google' };
   switch (id) {
     case 'statements': {
       const until = tablesBefore(book, about).map((t) => `${TABLE_NAMES[t.kind]} is up to ${dayLabel(t.newest)}`);
@@ -49,7 +53,7 @@ function wordsOf({ id, n = 0, names = [] }: Step, { about, from }: Part, book: B
     case 'totals':
       return { title: `Fill in ${month} in Google’s planning tab`, todo: 'The way you always do. The tool sees it in the next copy that you load.', to: 'google' };
     case 'compare':
-      return { title: 'Load a fresh copy of the sheet', todo: n ? `${plural(n, 'figure is', 'figures are')} different in Google.` : 'The tool then compares every figure.', to: 'google' };
+      return compared;
     case 'prices':
       return { title: 'Get prices and exchange rates', todo: `Open MarketMonitor on this PC. ${some(names)} ${names.length === 1 ? 'has' : 'have'} no value yet.`, to: 'holdings' };
     case 'values':
@@ -59,7 +63,7 @@ function wordsOf({ id, n = 0, names = [] }: Step, { about, from }: Part, book: B
     case 'worth':
       return { title: 'Paste your holdings into Google', todo: n ? `${plural(n, 'cell')} to copy.` : 'Once everything has a value.', to: 'google' };
     case 'compareWorth':
-      return { title: 'Load a fresh copy of the sheet', todo: n ? `${plural(n, 'figure is', 'figures are')} different in Google.` : 'The tool then compares every figure.', to: 'google' };
+      return compared;
   }
 }
 
@@ -129,6 +133,7 @@ export function Monthly({ state, session, go, phone }: { state: State; session: 
         </div>
       </header>
       <FromPhone book={book} entries={phone} session={session} />
+      <NewNotes state={state} session={session} />
       <SummaryCard book={book} month={addMonths(month, -1)} toPlanning={(at) => go('planning', at)} />
       <p className="muted">What there is to do this month. The tool ticks what it can see for itself, and you can tick the rest.</p>
       <div className="monthly-cards">

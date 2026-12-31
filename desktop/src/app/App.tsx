@@ -3,6 +3,7 @@ import { CONFIG_TAB } from '../../../src/config/appConfig';
 import { inShort } from '../model/backups';
 import { monthOf } from '../model/dates';
 import { phoneWaiting } from '../model/fromPhone';
+import { leadsOf } from '../model/leads';
 import { sessionsIn, stepsWaiting } from '../model/monthly';
 import { inBar } from '../model/resets';
 import { readyForGoogle, waiting, workingMonth } from '../model/googleSync';
@@ -238,10 +239,10 @@ export function App({ session }: { session: Session }) {
     ...[...titles].map(([key, title]): [Screen, string, number, boolean] => [`workbook ${key}`, title, 0, false]),
     ...bar.map((b): [Screen, string, number, boolean] => [screenOf(b.tab), b.label, 0, false]),
     ['tabs', 'Other tabs', 0, false],
-    ['google', 'Google', ready, false],
+    ...(leadsOf(book) === 'alone' ? [] : [['google', 'Google', ready, false] as [Screen, string, number, boolean]]),
   ];
   return (
-    <div className="app">
+    <div className={leadsOf(book) === 'alone' ? 'app alone' : 'app'}>
       <nav className="menu" aria-label="Screens">
         <p className="brand">Finance Tool</p>
         <div className="screens">
@@ -291,8 +292,8 @@ export function App({ session }: { session: Session }) {
           {workbook && <WorkbookScreen key={workbook.key} state={state} session={session} id={workbook.key} title={titles.get(workbook.key)!} />}
           {own && <OwnTab key={own.tab} state={state} session={session} own={own} onOpen={(tab) => go(tab ? screenOf(tab) : 'tabs')} />}
           {isOther && <Tabs state={state} session={session} bar={bar} first={screen === 'tabs' ? undefined : screen.slice(4)} toGoogle={() => go('google')} toOwn={(tab) => go(screenOf(tab))} />}
-          {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} />}
-          {screen === 'settings' && <Settings state={state} session={session} toAppSettings={() => go(screenOf(CONFIG_TAB))} />}
+          {screen === 'google' && <Google state={state} session={session} toStatements={() => go('statements')} toSettings={() => go('settings')} />}
+          {screen === 'settings' && <Settings state={state} session={session} toGoogle={() => go('google')} toAppSettings={() => go(screenOf(CONFIG_TAB))} />}
         </Guard>
       </main>
       {state.toast && <ToastView key={state.toast.id} toast={state.toast} session={session} />}

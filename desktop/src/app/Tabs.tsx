@@ -55,6 +55,7 @@ import { ThingsPanel } from './ThingsPanel';
 import { ageMarks, type Mark } from './thingWords';
 import { TrialBand, useTrial } from './TryOut';
 import { useEffects, VariableDialog, Variables } from './Variables';
+import { NotYet } from './parts';
 
 /** Empty rows and columns behind the last ones, to go on in. A small tab has as many as it takes to look like a sheet. */
 const [MORE_ROWS, MORE_COLS, LEAST_ROWS, LEAST_COLS] = [20, 3, 40, 16];
@@ -1107,7 +1108,7 @@ export function OneTab({ ref, list: own, first = null, tab, plan, tabs, calc, se
         )}
         {(tab.changed || isNew.rows.size > 0 || isNew.columns.size > 0) && !plan && (
           <>
-            <span className="swatch changed" /> not in Google yet
+            <NotYet />
           </>
         )}
         {hasKept && (

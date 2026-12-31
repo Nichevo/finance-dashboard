@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bookWith, notInStatements, withGuesses } from '../model/akahu';
 import { checkAccount, checkWise, rowMonth, spent, type Book, type Gap, type Txn } from '../model/book';
+import { leadsOf } from '../model/leads';
 import { addMonths, dayLabel, monthLabel } from '../model/dates';
 import { readyForGoogle, waiting } from '../model/googleSync';
 import type { Part } from '../model/split';
@@ -194,7 +195,10 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
   const names = useMemo(() => allNames(book), [book]);
   const matcher = useMemo(() => matcherFor(book), [book]);
   const todo = useMemo(() => waiting(book).sort(byDate), [book]);
-  const filled = useMemo(() => book.rows.filter((r) => r.by === 'tool' && !r.sheetRow).sort(byDate), [book]);
+  const leads = leadsOf(book);
+  // Nothing goes to Google any more once the tool is on its own, so then they are only new for a while.
+  const recent = `${addMonths(session.today().slice(0, 7), -1)}-01`;
+  const filled = useMemo(() => book.rows.filter((r) => r.by === 'tool' && !r.sheetRow && (leads !== 'alone' || r.date >= recent)).sort(byDate), [book, leads, recent]);
   const ready = KINDS.reduce((n, k) => n + readyForGoogle(book, k).length, 0);
   const span = useMemo(() => monthSpan(book), [book]);
   const [chosen, setTab] = useState<Tab | null>(null);
@@ -302,11 +306,11 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
               <div className="done">
                 <p>
                   <strong>Every row has a category.</strong>
-                  {filled.length > 0 && ` ${plural(filled.length, 'was', 'were')} filled in for you, so have a quick look at those before they go to Google.`}
+                  {filled.length > 0 && ` ${plural(filled.length, 'was', 'were')} filled in for you, so have a quick look at those${leads === 'alone' ? '' : ' before they go to Google'}.`}
                 </p>
                 <div className="actions">
                   {filled.length > 0 && <button onClick={() => setTab('filled')}>Look them over</button>}
-                  {ready > 0 && (
+                  {ready > 0 && leads !== 'alone' && (
                     <button className="primary" onClick={toGoogle}>
                       Copy {plural(ready, 'row')} for Google
                     </button>
@@ -319,7 +323,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
             (filled.length ? (
               <RowTable book={book} rows={filled} names={names} onChoose={choose} onSplit={splitUp} last="Why" lastFor={(r) => <small>{matcher.suggest(r).why}</small>} />
             ) : (
-              <p className="done">Nothing to look over. New rows that were filled in for you show up here until they’re in Google.</p>
+              <p className="done">Nothing to look over. New rows that were filled in for you show up here {leads === 'alone' ? 'for a month or two' : 'until they’re in Google'}.</p>
             ))}
 
           {tab === 'akahu' && <NotFinal rows={notFinal} state={state} session={session} />}

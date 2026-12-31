@@ -85,6 +85,13 @@ describe('ticking', () => {
     expect([stepsWaiting(sessions, '2026-12-31'), stepsWaiting(sessions, '2027-01-20'), stepsWaiting(sessions, '2027-01-21')]).toEqual([0, first, first + second]);
   });
 
+  it('has fewer steps for Google while the tool leads, and none once it is on its own', () => {
+    const ids = (leads?: 'google' | 'alone') => sessionsIn({ ...start, leads }, '2027-01').flatMap((s) => s.steps.map((x) => x.id)).filter((id) => ['rows', 'totals', 'compare', 'worth', 'compareWorth'].includes(id));
+    expect(ids('google')).toEqual(['rows', 'totals', 'compare', 'worth', 'compareWorth']);
+    expect(ids()).toEqual(['rows', 'compare', 'worth', 'compareWorth']);
+    expect(ids('alone')).toEqual([]);
+  });
+
   it('leaves out Google once there is no sheet', () => {
     const ids = sessionsIn({ ...start, google: undefined }, '2027-01').flatMap((s) => s.steps.map((x) => x.id));
     expect(ids).not.toContain('rows');

@@ -8,8 +8,8 @@ a power bill. The holdings table has what you own and owe, and says what it retu
 values from prices. The other tabs of the sheet, such as plans for later and what-ifs, are here as well, and the tool works
 out their formulas itself.
 
-Google Sheets is still the master. The tool copies new rows, changed forecasts and new values in the sheet's own
-order for you to paste, then compares every figure with a fresh copy of the sheet.
+The tool leads, and Google Sheets is a backup. The tool copies new rows, changed forecasts and new values in the sheet's own
+order for you to paste, then compares every figure with a fresh copy of the sheet. See **Which one leads** below.
 
 ## Your files
 
@@ -20,6 +20,7 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | Spare backup | In another folder you choose under **Settings**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copies, and the app data below. The same number of days is kept. |
 | Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, what you own and owe with its returns, and the other tabs of the sheet with their formulas. Another workbook has one of its own. They are made again when you leave or close the tool after a change. |
 | Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
+| Notes about companies | The `Company notes` folder next to the master file: `Companies to follow.json`, which the tool writes, and `New notes <date>.json`, which it reads. See below. |
 | App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
 | What couldn't be saved when the tool closed | `%LOCALAPPDATA%\app.financetool.desktop\unsaved`, on that PC, until you choose what to do with it. |
@@ -50,7 +51,36 @@ is worth from the 21st. A button at each step goes to its screen.
 - The tool ticks what it can see: every bank reaches the end of the month, every row has a category, the balances match, the bills that
   were typed in the month before are there again, everything has a value, nothing is left to paste, and a fresh copy of the sheet has the same figures.
 - You tick the rest yourself, or a step that doesn't count this time. Your ticks are in the master file, so every PC has them.
-- The number in the menu is how many steps wait for you now. Without a Google sheet, the steps for Google aren't there.
+- The number in the menu is how many steps wait for you now. Without a Google sheet, or with the tool on its own, the steps for Google aren't there.
+
+## Which one leads
+
+**Settings → The tool and Google** has three ways to work. The choice is in the master file (`leads`), so it counts on every PC.
+
+| | A fresh copy of the sheet | Steps for Google |
+| --- | --- | --- |
+| Google leads | Replaces what is here, but for changes that Google doesn't have yet. | All |
+| The tool leads, and Google is a backup (the usual one) | Is only compared. No figure here changes by it, and neither does what the app reads. | Pasting and comparing |
+| The tool on its own | The same, on the Google screen, which you then open from **Settings**. | None, and Google leaves the menu |
+
+- After a comparison the Google screen lists what is different: bank rows, cells of the plan and holdings, and cells of other tabs. It also
+  sees which rows and changes Google has by now, so they aren't there to paste any more.
+- **Use Google's version instead** asks once more, and then loads the copy the way it was done when Google led. Undo takes it back.
+- The other workbooks work the same way. The first copy of one is always loaded, because there is nothing here to replace.
+- While Google doesn't lead, the category of a row that is in Google can be changed here too.
+- When rows or columns moved in Google's planning or bank tab, the tool says so and keeps going by the places that it knew.
+
+Calculations: `src/model/leads.ts`.
+
+## Notes about companies
+
+Notes from annual reports used to be written into Google. Now their writer puts a file into the `Company notes` folder next to the master
+file, and **This month** offers what is new in it. **Put in** adds it to the tabs that the app shows notes from (`companynotes` and
+`companyfigures` in `AppConfig`), so the app has it from its next copy on. What is there already isn't added twice.
+
+- `Companies to follow.json` tells the writer which companies there are and which notes exist: names, tickers and public notes, no amounts.
+- Everything goes in as text, never as a formula. Notes that were still written into Google are offered after a comparison.
+- The format is in [docs/company-notes.md](../docs/company-notes.md). Code: `src/model/notes.ts`, `src-tauri/src/notes.rs`.
 
 ## Splitting a payment
 

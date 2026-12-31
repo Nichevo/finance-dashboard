@@ -132,6 +132,10 @@ export interface Computer {
   writeLocked(bytes: Uint8Array): Promise<void>;
   /** What was typed on phones: a locked file from each of them, in the same folder. */
   phoneFiles(): Promise<Uint8Array[]>;
+  /** The files with new notes about companies, in their folder next to the master file. */
+  noteFiles(folder: string): Promise<{ name: string; text: string }[]>;
+  /** Puts the list for whoever writes those notes in that folder. */
+  writeCompanies(folder: string, text: string): Promise<void>;
   /** The file with prices that MarketMonitor keeps on this PC, or null when there is none. */
   prices(): Promise<string | null>;
   /** The file with the prices of earlier years, for the symbols that were asked for with a day. */

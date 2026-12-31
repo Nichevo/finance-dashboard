@@ -3986,3 +3986,33 @@ dialog:has(.split),
     padding-left: 10px;
   }
 }
+
+/* ---- which one leads ---- */
+.leads label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+.leads input {
+  flex: none;
+  margin-top: 4px;
+}
+.leads small {
+  display: block;
+  color: var(--muted);
+}
+/* What asks before Google's version comes in. */
+.google .card > .notice,
+.google .card > .actions:last-child {
+  margin-top: 12px;
+}
+/* Without Google, nothing has to go there. */
+.alone .cell.changed::after,
+.alone .tab-cell.changed::after,
+.alone .variable.changed::after,
+.alone .swatch.changed,
+.alone .not-yet {
+  display: none;
+}

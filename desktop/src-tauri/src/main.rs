@@ -10,6 +10,7 @@ mod copies;
 mod files;
 mod for_app;
 mod master;
+mod notes;
 mod prices;
 mod settings;
 mod spare;
@@ -295,6 +296,17 @@ fn write_app_part(folder: PathBuf, text: &str) -> Answer<()> {
     for_app::write_part(&folder, text)
 }
 
+/// The files with new notes about companies, next to the master file.
+#[tauri::command(async)]
+fn note_files(folder: PathBuf) -> Answer<Vec<notes::NoteFile>> {
+    notes::read(&folder)
+}
+
+#[tauri::command(async)]
+fn write_companies(folder: PathBuf, text: &str) -> Answer<()> {
+    notes::write_list(&folder, text)
+}
+
 #[tauri::command(async)]
 fn write_locked(app: AppHandle, request: Request<'_>) -> Answer<()> {
     let InvokeBody::Raw(bytes) = request.body() else {
@@ -487,6 +499,8 @@ fn main() {
             write_app_part,
             write_locked,
             phone_files,
+            note_files,
+            write_companies,
             read_prices,
             read_past_prices,
             want_prices,

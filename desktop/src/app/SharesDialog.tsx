@@ -103,7 +103,7 @@ export function SharesDialog({ state, session, toWorkbook, onClose }: { state: S
       const now = session.get().book.shares ?? [];
       const theirs = new Set(linkedShares(session.get().book, session.time())?.shares.map((s) => s.in));
       setLines([...lines.filter((l) => !theirs.has(l.in)), ...now.filter((s) => theirs.has(s.in)).map(lineOf)]);
-      return setNote(`${its.file} is in the tool now. Your shares go by the lines that it has for them.`);
+      return setNote(`${its.isLooked ? `${its.file} was only compared, because the tool leads` : `${its.file} is in the tool now`}. Your shares go by the lines that it has for them.`);
     }
     const { shares: placed, lost } = placeShares(book, its.found);
     const replaced = new Set(placed.map((s) => s.in));

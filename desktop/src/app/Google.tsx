@@ -21,6 +21,8 @@ import { HoldingChanges } from './HoldingsToGoogle';
 import { Mark } from './parts';
 import { span } from './Paste';
 import { PlanChanges, PlanDifferences } from './PlanToGoogle';
+import { ApartList, NotesThere, TabsApart, UseGoogles } from './GoogleApart';
+import { countApart, isOnlyCompared, leadsOf } from '../model/leads';
 import type { Session, SheetCheck, State } from './session';
 import { LooksHere, TabChanges, TabResult } from './TabsToGoogle';
 
@@ -134,7 +136,7 @@ function whyDifferent(d: Difference): string {
   return 'Check the formula in that cell, and the rows behind it.';
 }
 
-function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
+function CheckResult({ book, check, session }: { book: Book; check: SheetCheck; session: Session }) {
   const { months, unread } = check.comparison;
   const all = months.reduce((n, m) => n + m.checked, 0).toLocaleString('en-NZ');
   const differences = months.flatMap((m) => m.differences);
@@ -144,6 +146,9 @@ function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
   const had = (c: Clash, e: Clash['mine']) => typedAs(book, names, c, e) || 'nothing';
   return (
     <div className="check">
+      {check.apart && <ApartList book={book} apart={check.apart} />}
+      {check.notes && <NotesThere notes={check.notes} session={session} />}
+      {check.apart && <p className="muted">And this is how the sums in Google’s copy compare with the tool’s own way of working them out:</p>}
       <p>
         {off.length ? (
           <Mark ok={false}>
@@ -212,7 +217,7 @@ function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
           </ul>
         </>
       )}
-      {check.changed.length > 0 && (
+      {!check.apart && check.changed.length > 0 && (
         <>
           <p>{plural(check.changed.length, 'row')} had another category in Google. The tool uses Google’s now.</p>
           <ul className="changes">
@@ -224,7 +229,7 @@ function CheckResult({ book, check }: { book: Book; check: SheetCheck }) {
           </ul>
         </>
       )}
-      {check.added > 0 && <p className="muted">{plural(check.added, 'row')} in Google {check.added === 1 ? 'was' : 'were'} new to the tool.</p>}
+      {!check.apart && check.added > 0 && <p className="muted">{plural(check.added, 'row')} in Google {check.added === 1 ? 'was' : 'were'} new to the tool.</p>}
     </div>
   );
 }
@@ -238,7 +243,7 @@ const A_DAY = 86_400_000;
  * One of the workbooks to load a copy of. The newest one in Downloads is offered when it is newer than the one in use.
  * `file` is what its last copy was called. Without one, it can be any but these `others`.
  */
-function FreshCopy({ state, session, file, made, question, about, others }: { state: State; session: Session; file?: string; made: number; question: string; about: ReactNode; others: string[] }) {
+function FreshCopy({ state, session, file, made, question, about, others, isCompared }: { state: State; session: Session; isCompared: boolean; file?: string; made: number; question: string; about: ReactNode; others: string[] }) {
   const [newest, setNewest] = useState<FileInfo | null>(null);
   useEffect(() => {
     // Another sheet can have been downloaded since.
@@ -255,7 +260,7 @@ function FreshCopy({ state, session, file, made, question, about, others }: { st
       <div className="actions">
         {isNew && (
           <button className="primary" disabled={!!state.busy} onClick={() => void session.loadSheet(newest)}>
-            Load {newest.name}, saved {when(newest.modified)}
+            {isCompared ? 'Compare' : 'Load'} {newest.name}, saved {when(newest.modified)}
           </button>
         )}
         <button
@@ -272,8 +277,10 @@ function FreshCopy({ state, session, file, made, question, about, others }: { st
   );
 }
 
-export function Google({ state, session, toStatements }: { state: State; session: Session; toStatements: () => void }) {
-  const { book, check, busy } = state;
+export function Google({ state, session, toStatements, toSettings }: { state: State; session: Session; toStatements: () => void; toSettings: () => void }) {
+  const { book, check, busy, looked } = state;
+  const leads = leadsOf(book);
+  const isCompared = isOnlyCompared(book);
   const loaded = book.google ? Date.parse(book.google.loaded) : 0;
   const paste = useMemo(() => planForGoogle(book), [book]);
   const worth = useMemo(() => holdingsForGoogle(book), [book]);
@@ -293,7 +300,16 @@ export function Google({ state, session, toStatements }: { state: State; session
       <header className="screen-head">
         <h1>Google</h1>
       </header>
-      <p className="muted">Google Sheets is still your master. New rows go there, and a fresh copy comes back so the two can be compared.</p>
+      <p className="muted">
+        {leads === 'google'
+          ? 'Google leads. New rows go there, and a fresh copy that comes back replaces what is here.'
+          : leads === 'tool'
+            ? 'The tool leads, and Google is a backup. What is new here can be pasted there, and a copy of it is only compared: nothing here changes by it.'
+            : 'The tool is on its own, so none of this has to be done. It is here for when you want to go back.'}{' '}
+        <button className="link small" onClick={toSettings}>
+          Change which one leads
+        </button>
+      </p>
 
       <h2 className="section">1. Copy the new rows into your sheet</h2>
       {book.google ? (
@@ -338,11 +354,12 @@ export function Google({ state, session, toStatements }: { state: State; session
 
       {looks.length > 0 && <LooksHere all={looks} />}
 
-      <h2 className="section">{numberOf('fresh')}. Load a fresh copy and compare</h2>
+      <h2 className="section">{numberOf('fresh')}. {isCompared ? 'Compare with a fresh copy' : 'Load a fresh copy and compare'}</h2>
       <section className="card">
         <FreshCopy
           state={state}
           session={session}
+          isCompared={isCompared}
           file={book.google?.file}
           made={loaded}
           question="Choose a copy of your Google sheet"
@@ -350,12 +367,13 @@ export function Google({ state, session, toStatements }: { state: State; session
           about={
             <>
               In Google Sheets, choose <strong>File</strong>, <strong>Download</strong>, <strong>Microsoft Excel (.xlsx)</strong>.
-              {book.google && <span className="muted"> The copy in use is {book.google.file}, loaded {when(loaded)}.</span>}
+              {book.google && <span className="muted"> The last one was {book.google.file}, {isCompared ? 'seen' : 'loaded'} {when(loaded)}.</span>}
             </>
           }
         />
         {busy && <p className="muted">{busy}</p>}
-        {check && <CheckResult book={book} check={check} />}
+        {check && <CheckResult book={book} check={check} session={session} />}
+        {check?.apart && looked[''] && <UseGoogles key={check.file} file={looked['']} n={countApart(check.apart)} busy={!!busy} session={session} />}
       </section>
       {state.app.workbooks.filter((w) => w.key).map((w) => {
         const its = workbookIn(book, w.key);
@@ -367,6 +385,7 @@ export function Google({ state, session, toStatements }: { state: State; session
             <FreshCopy
               state={state}
               session={session}
+              isCompared={isCompared && !!its}
               file={its?.file ?? w.from?.file}
               made={its ? Date.parse(its.made) : 0}
               question="Choose a copy of the workbook"
@@ -385,7 +404,9 @@ export function Google({ state, session, toStatements }: { state: State; session
             />
             {result && (
               <div className="check">
+                {result.apart && (result.apart.length ? <TabsApart tabs={result.apart} where={title} /> : <Mark ok>Google has nothing that is different here.</Mark>)}
                 <TabResult tabs={result.tabs} clashes={result.clashes} where={title} />
+                {result.apart && looked[w.key] && <UseGoogles key={result.file} file={looked[w.key]} n={result.apart.length} where={title} busy={!!busy} session={session} />}
               </div>
             )}
           </section>
