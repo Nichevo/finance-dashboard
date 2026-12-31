@@ -25,6 +25,7 @@ import type { Session, State } from './session';
 import { SharesDialog } from './SharesDialog';
 import { Choices, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, readOver, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
+import { NotYet } from './parts';
 
 const SHOW: Record<Show, string> = { worth: 'Value', paid: 'Paid in', gain: 'Gain', rate: 'Return' };
 
@@ -419,7 +420,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
         )}
         {isMarked && (
           <>
-            <span className="swatch changed" /> not in Google yet
+            <NotYet />
           </>
         )}
         <SizeButtons size={view.size} onSize={(size) => setView({ size })} />

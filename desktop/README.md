@@ -8,8 +8,8 @@ a power bill. The holdings table has what you own and owe, and says what it retu
 values from prices. The other tabs of the sheet, such as plans for later and what-ifs, are here as well, and the tool works
 out their formulas itself.
 
-Google Sheets is still the master. The tool copies new rows, changed forecasts and new values in the sheet's own
-order for you to paste, then compares every figure with a fresh copy of the sheet.
+The tool leads, and Google Sheets is a backup. The tool copies new rows, changed forecasts and new values in the sheet's own
+order for you to paste, then compares every figure with a fresh copy of the sheet. See **Which one leads** below.
 
 ## Your files
 
@@ -20,6 +20,7 @@ order for you to paste, then compares every figure with a fresh copy of the shee
 | Spare backup | In another folder you choose under **Settings**, such as one on a NAS: how the file was at the end of each day, the newest spreadsheet copies, and the app data below. The same number of days is kept. |
 | Spreadsheet copy | `Finance spreadsheet.xlsx`, next to the master file: every row, the planning table with its groups, totals and forecasts as simple formulas, what is behind its figures, what you own and owe with its returns, and the other tabs of the sheet with their formulas. Another workbook has one of its own. They are made again when you leave or close the tool after a change. |
 | Copy for the app | `Finance for the app.locked`, in the folder that the finance app has in Dropbox. See below. |
+| Notes about companies | The `Company notes` folder next to the master file: `Companies to follow.json`, which the tool writes, and `New notes <date>.json`, which it reads. See below. |
 | App data | `Finance app data.json`, next to the master file: what the app reads in the Google sheet and in the other workbooks, as it was in the last copies. |
 | Statement downloads | Wherever you save them. The tool reads them and never changes them. |
 | What couldn't be saved when the tool closed | `%LOCALAPPDATA%\app.financetool.desktop\unsaved`, on that PC, until you choose what to do with it. |
@@ -39,13 +40,47 @@ next copy under another name.
 
 ## This month
 
-At the top of the menu. It has your two jobs of a month, step by step: the statements and the budget from the 1st, and what everything
+At the top of the menu. First comes how the month before went: income, spending, what was put away and what was left over, each against its budget, with
+the percentages of income and your wealth. The table below has every group for that month, for the year so far and for all of the year with
+its forecasts. Click a name to see it in **Planning**, and use the arrows for another month. While the statements of a month aren't all in, it shows the last month that is over.
+A month's budget is a twelfth of the one for its year. Calculations: `src/model/summary.ts`.
+
+Below it are your two jobs of a month, step by step: the statements and the budget from the 1st, and what everything
 is worth from the 21st. A button at each step goes to its screen.
 
 - The tool ticks what it can see: every bank reaches the end of the month, every row has a category, the balances match, the bills that
   were typed in the month before are there again, everything has a value, nothing is left to paste, and a fresh copy of the sheet has the same figures.
 - You tick the rest yourself, or a step that doesn't count this time. Your ticks are in the master file, so every PC has them.
-- The number in the menu is how many steps wait for you now. Without a Google sheet, the steps for Google aren't there.
+- The number in the menu is how many steps wait for you now. Without a Google sheet, or with the tool on its own, the steps for Google aren't there.
+
+## Which one leads
+
+**Settings → The tool and Google** has three ways to work. The choice is in the master file (`leads`), so it counts on every PC.
+
+| | A fresh copy of the sheet | Steps for Google |
+| --- | --- | --- |
+| Google leads | Replaces what is here, but for changes that Google doesn't have yet. | All |
+| The tool leads, and Google is a backup (the usual one) | Is only compared. No figure here changes by it, and neither does what the app reads. | Pasting and comparing |
+| The tool on its own | The same, on the Google screen, which you then open from **Settings**. | None, and Google leaves the menu |
+
+- After a comparison the Google screen lists what is different: bank rows, cells of the plan and holdings, and cells of other tabs. It also
+  sees which rows and changes Google has by now, so they aren't there to paste any more.
+- **Use Google's version instead** asks once more, and then loads the copy the way it was done when Google led. Undo takes it back.
+- The other workbooks work the same way. The first copy of one is always loaded, because there is nothing here to replace.
+- While Google doesn't lead, the category of a row that is in Google can be changed here too.
+- When rows or columns moved in Google's planning or bank tab, the tool says so and keeps going by the places that it knew.
+
+Calculations: `src/model/leads.ts`.
+
+## Notes about companies
+
+Notes from annual reports used to be written into Google. Now their writer puts a file into the `Company notes` folder next to the master
+file, and **This month** offers what is new in it. **Put in** adds it to the tabs that the app shows notes from (`companynotes` and
+`companyfigures` in `AppConfig`), so the app has it from its next copy on. What is there already isn't added twice.
+
+- `Companies to follow.json` tells the writer which companies there are and which notes exist: names, tickers and public notes, no amounts.
+- Everything goes in as text, never as a formula. Notes that were still written into Google are offered after a comparison.
+- The format is in [docs/company-notes.md](../docs/company-notes.md). Code: `src/model/notes.ts`, `src-tauri/src/notes.rs`.
 
 ## Splitting a payment
 
@@ -106,8 +141,8 @@ are over are orange and have what the bank rows come to. The ones after them are
   In a window that is too small for all of them they still come first, but scroll along.
 - Expense types, such as needs and wants, add up categories from every group. The ✎ beside them opens the
   list of categories, to tick what each type counts.
-- Percentages of income and averages stand beside the totals. You choose what they are about, and over how
-  many months.
+- Percentages of income and averages stand beside the totals: for each month by itself, and over the six months up to it. You choose what
+  they are about, and over how many months.
 - **+ Add** makes a category, a group, an expense type, a percentage or the next year. The forecasts of that year
   go on like those of the year before, without the costs that only come once.
 - Drag a heading to another group, or a group's name to another place. Right-click one to change its name
@@ -457,7 +492,8 @@ change along with what you type. There is nothing to set about them. **Hide grap
 every screen, and the tick for **Graphs** at the top brings them back. In a window narrower than about 1,160 pixels they hide by themselves.
 
 - **Planning** has the running total of a year against its budget and the year before, for the group and the year that the
-  chosen cell is in. Below it is what is left over in each month of this year and the next two.
+  chosen cell is in. Below it is what is left over in each month of this year and the next two,
+  and then the percentages of income, with a thin line for each month by itself and a thick one over more months. In a column with one, that graph comes first.
   Above both is *How good were my forecasts?*: what the chosen category or group came to in each month, with a line across it for what the plan
   had said, and which categories were furthest off in the year. The tool has a forecast from the first month that it saw before that month was over.
 - **Holdings** has the app's *On track?*: what your investments are worth this year, against your plan by age. The plan is the
@@ -525,7 +561,7 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
   - other workbooks (`workbooks.ts`): their tabs as a book of their own, ranges that a download has closed (`openEnds.ts`),
     prices for Google's own function (`googlePrices.ts`), those of earlier days (`pastPrices.ts`) and the tables that they fill
     (`priceTables.ts`), and the shares that Holdings goes by (`linkedShares.ts`)
-  - the list of the month (`monthly.ts`)
+  - the list of the month (`monthly.ts`), and its key figures against the budget (`summary.ts`)
   - bills, day by day (`bills.ts`), and what made a month different (`different.ts`)
   - rows from Akahu that no statement has yet (`akahu.ts`)
   - earlier versions of the master file, and one that lost its rows (`backups.ts`)

@@ -23,7 +23,7 @@ Investments → Companies shows, for each company you follow closely:
 - **Forecast**: revenue, profit, free cash flow and earnings per share for up to 10 years,
   worked out on the device from the company's own past figures, with sliders.
 
-The notes come from a `Company notes` tab in the sheet. The app only reads it. Whoever writes the
+The notes come from a `Company notes` tab, in the Finance Tool or in the sheet. The app only reads it. Whoever writes the
 rows (Claude, a local model on your own computer, or you) follows the same format and the same
 instructions below, so the writer can be swapped without changing the app.
 
@@ -92,11 +92,36 @@ Rows fill in what Yahoo lacks (often the case for NZX companies):
 - Metric `EPS forecast`, Period `FY2026` or `HY2026`, no Group: the consensus earnings per share
   before the result. Compared with the actual `EPS` for the same period to show a beat or miss.
 
+## Where the notes go
+
+The Finance Tool keeps both tabs. It has a folder `Company notes` next to its master file, in Dropbox:
+
+- `Companies to follow.json` is written by the tool. `companies` has each company to write about (`name`, `ticker`, and `unlisted` when
+  it isn't on a share market). `notes` and `figures` are the rows that exist already, with their columns in `columns`. It has no amounts.
+- `New notes <yyyy-mm-dd>.json` is written by the writer, a new file each run. Never change or delete another file there. The tool offers what is
+  in it on **This month**, and leaves out what it has already. It looks like this, with the headings of the two tabs as names:
+
+```json
+{
+  "notes": [
+    { "Company": "Example Co", "Ticker": "EXC", "Date": "2026-08-27", "Kind": "Summary", "Headline": "A good year",
+      "Detail": "Revenue grew 8%.", "Source": "https://example.com/report", "Period": "FY2026", "Written by": "Claude" }
+  ],
+  "figures": [
+    { "Company": "Example Co", "Ticker": "EXC", "Period": "FY2026", "Metric": "Employees", "Group": "", "Value": "1200",
+      "Unit": "people", "Source": "https://example.com/report", "Written by": "Claude" }
+  ]
+}
+```
+
+When that folder can't be reached, or has no `Companies to follow.json`, append the rows to the two tabs of the Google sheet, as before. The tool
+offers those after it compares a fresh copy of the sheet.
+
 ## Instructions for the writer
 
 These are the same whoever writes the notes.
 
-1. Make the list of companies: the watchlist tab, shares held directly on the platforms in
+1. Take the companies in `Companies to follow.json` (see above). Only when that file isn't there, make the list from the sheet: the watchlist tab, shares held directly on the platforms in
    `company_platforms` (from the holdings tab, names and tickers only) and the top
    `company_top_count` companies in the top-companies tab, minus any whose watchlist `Follow`
    cell says `no`. Skip funds, cash and term deposits. Use only names and tickers.
@@ -174,8 +199,8 @@ These are the same whoever writes the notes.
 ## Switching writers
 
 - **Claude (now)**: a scheduled Claude task follows the instructions above each month, using the
-  Google Sheets connector to read the watchlist and append rows.
+  Dropbox connector for the folder of the Finance Tool, or the Google Sheets connector when that isn't there.
 - **A local model (later)**: a helper on your own computer that runs a local model (for example
-  through Ollama) follows the same instructions and appends rows with `Written by` = `Local model`.
+  through Ollama) follows the same instructions and writes the same file with `Written by` = `Local model`.
   Nothing else changes: the app, the tab and the chart stay the same, and older rows stay.
 - **You**: type rows in yourself at any time.

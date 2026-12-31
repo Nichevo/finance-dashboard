@@ -5,6 +5,7 @@ import { looksBack } from './entry';
 import { readyForGoogle, waiting } from './googleSync';
 import { valueDate } from './holdings';
 import { isWorthForGoogle } from './holdingsToGoogle';
+import { leadsOf } from './leads';
 import { fullName } from './planColumns';
 import { isForGoogle } from './planToGoogle';
 import { isPriced } from './priced';
@@ -65,7 +66,9 @@ export function sessionsIn(book: Book, month: string, differ = 0): [Session, Ses
   const ticked = new Set(book.ticked?.[month] ?? []);
   const step = (id: StepId, isDone: boolean, more: Partial<Step> = {}): Step => ({ id, done: isDone ? 'tool' : ticked.has(id) ? 'you' : null, ...more });
   const isDone = (s: Step) => s.done !== null;
-  const { google } = book;
+  // Once the tool is on its own, nothing goes to Google any more.
+  const leads = leadsOf(book);
+  const google = leads === 'alone' ? undefined : book.google;
   const loaded = google ? localDay(google.loaded) : '';
 
   const statements = step('statements', !tablesBefore(book, about).length);
@@ -80,7 +83,7 @@ export function sessionsIn(book: Book, month: string, differ = 0): [Session, Ses
     // A copy from before the last statements were added can't have their rows.
     const newest = book.statements.reduce((d, s) => (s.added > d ? s.added : d), '');
     start.push(rows);
-    if (google.plan) start.push(step('totals', google.plan.over >= about));
+    if (google.plan && leads === 'google') start.push(step('totals', google.plan.over >= about));
     start.push(step('compare', isDone(rows) && loaded >= `${month}-01` && google.loaded > newest && !differ, { n: differ }));
   }
 

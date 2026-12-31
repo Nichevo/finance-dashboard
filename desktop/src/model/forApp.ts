@@ -6,6 +6,9 @@
 import { CONFIG_TAB, type AppConfig } from '../../../src/config/appConfig';
 import { parseRange, quoteTab } from '../../../src/data/a1';
 import { buildLedger, type Ledger } from '../../../src/data/ledger';
+import { readHoldings } from '../../../src/model/invest';
+import { readTable, readTopCompanies } from '../../../src/model/portfolio';
+import { researchCompanies, type ResearchCompany } from '../../../src/model/watchlist';
 import { fingerprint, loadSheet, type SheetData } from '../../../src/data/load';
 import { sliceGrid, type SheetSource } from '../../../src/data/source';
 import type { CopyOf, SheetCopy, ToolCopy } from '../../../src/data/toolCopy';
@@ -317,6 +320,13 @@ export function onTrackIn(book: Book, part: AppPart, now: Date): OnTrack | null 
 export function planToKeep(book: Book, part: AppPart, now: Date, on: string): KeptPlan | null {
   const has = planFor(book, part, now);
   return has && keepPlan(has.ledger, has.plan, on);
+}
+
+/** The companies that the app shows, with what the tool has now. */
+export function companiesFor(book: Book, { sheet }: AppPart, now: Date): ResearchCompany[] {
+  const config = configOf(sheet.configGrid);
+  const of = { ...sheet.datasets, ...otherTabs(book, config, sheetTime(now), { only: ['topcos', 'watchlist', 'holdings'] }) };
+  return researchCompanies(readTopCompanies(readTable(of.topcos)), of.watchlist, readHoldings(of.holdings), config);
 }
 
 /** What the app gets. */

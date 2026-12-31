@@ -8,6 +8,7 @@ import { TABLE_NAMES } from '../model/statements';
 import { matcherFor } from '../model/suggest';
 import { catKey } from '../model/text';
 import { addUp } from '../model/totals';
+import { leadsOf } from '../model/leads';
 import { rowsOf } from '../model/work';
 import { categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
@@ -76,10 +77,17 @@ export function Dialog({ title, onClose, children, wide }: { title: ReactNode; o
   );
 }
 
-/** A category that turns into a box to choose another one when it is clicked. */
-function EditableCategory({ row, guesses, names, onChoose }: { row: Txn; guesses: () => string[]; names: CategoryName[]; onChoose: (id: string, category: string) => void }) {
+/** What the marks on cells that Google doesn't have yet mean. It goes away with them once the tool is on its own. */
+export const NotYet = () => (
+  <span className="not-yet">
+    <span className="swatch changed" /> not in Google yet
+  </span>
+);
+
+/** A category that turns into a box to choose another one when it is clicked. While Google leads, one that is there is changed there. */
+function EditableCategory({ row, isFixed, guesses, names, onChoose }: { row: Txn; isFixed: boolean; guesses: () => string[]; names: CategoryName[]; onChoose: (id: string, category: string) => void }) {
   const [editing, setEditing] = useState(false);
-  if (row.sheetRow) {
+  if (row.sheetRow && isFixed) {
     return (
       <span className="fixed" title={`This row is in your Google sheet (row ${row.sheetRow}). Change it there, then load a fresh copy.`}>
         {categoryLabel(row.category)}
@@ -150,7 +158,7 @@ export function RowTable({ book, rows, names, onChoose, last, lastFor, years, on
               </td>
               <td>
                 <span className="with-split">
-                  <EditableCategory row={r} names={names} onChoose={onChoose} guesses={() => matcherFor(book).suggest(r).guesses.filter((g) => g !== r.category)} />
+                  <EditableCategory row={r} isFixed={leadsOf(book) === 'google'} names={names} onChoose={onChoose} guesses={() => matcherFor(book).suggest(r).guesses.filter((g) => g !== r.category)} />
                   {!r.sheetRow && (
                     <button className="link small" onClick={() => setSplitting(r)} title="Split it over more than one category" aria-label={`Split ${r.who}, ${dayLabel(r.date)}`}>
                       Split

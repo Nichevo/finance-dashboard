@@ -6,7 +6,7 @@ import { emptyBook, type Book } from './book';
 import { budgetAt, figuresOf } from './figures';
 import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle } from './googleSync';
-import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut } from './graphs';
+import { besidePlan, leftOver, planByAge, planIn, runningTotal, runsOut, sharesOf } from './graphs';
 import { enter } from './planEdit';
 import { beforeChanges } from './before';
 import { calcOf } from './tabCalc';
@@ -48,6 +48,33 @@ describe('the running total of a year', () => {
     expect([run('groceries', '2027')!.over, run('groceries', '2025')!.months.length]).toEqual([0, 3]);
     expect(run('groceries', '2031')).toBeNull();
     expect(runningTotal(emptyBook(), figuresOf(emptyBook()), 'groceries', '2026')).toBeNull();
+  });
+});
+
+describe('percentages of income', () => {
+  it('have each month by itself beside the six months up to it', () => {
+    const its = sharesOf(book, f)!;
+    expect(its.lines.map((l) => [l.name, l.over])).toEqual([['All spending', 1], ['All spending', 6], ['Savings', 1], ['Savings', 6]]);
+    // The sheet starts in October 2025, and it goes on for a year after the last month that is over.
+    expect([its.months[0], its.months[its.over], its.months.at(-1)]).toEqual(['2025-10', '2026-11', '2027-11']);
+    expect(its.lines[0].values[its.over]).toBeCloseTo(f.at('2026-11', '= all spending')! / f.at('2026-11', '= all income')!, 9);
+    expect(its.lines[1].values.slice(0, 6).map(Number.isFinite)).toEqual([false, false, false, false, false, true]);
+    expect(its.isCut).toBe(false);
+  });
+
+  it('are about what someone is in, and go by what was chosen', () => {
+    expect(sharesOf(book, f, '= savings')!.lines.map((l) => l.key)).toEqual(['= savings', '= savings']);
+    const mine: Book = { ...book, measures: [{ of: 'fuel', as: 'share', months: 12 }] };
+    expect(sharesOf(mine, f)!.lines.map((l) => [l.key, l.over])).toEqual([['fuel', 1], ['fuel', 12]]);
+    expect([sharesOf({ ...book, measures: [] }, f), sharesOf(emptyBook(), figuresOf(emptyBook()))]).toEqual([null, null]);
+  });
+
+  it('leave out a month without income, and say so when one is far out', () => {
+    const paid = (n: number): Book => ({ ...book, typed: { ...book.typed, '2026-11': { ...book.typed['2026-11'], '= all income': n } } });
+    const none = paid(0);
+    const some = paid(10);
+    expect(sharesOf(none, figuresOf(none))!.lines[0].values[13]).toBeNaN();
+    expect(sharesOf(some, figuresOf(some))!.isCut).toBe(true);
   });
 });
 

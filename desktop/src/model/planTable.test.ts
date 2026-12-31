@@ -18,7 +18,7 @@ describe('the columns', () => {
   it('stand in blocks: what is about the whole plan first, then income, every group and the rest', () => {
     expect(names(blocks())).toEqual([
       'Totals | Left over | All income | All spending',
-      'Percentages and averages | All spending, % of income, 6 months | Savings, % of income, 6 months | All spending, 12-month average',
+      'Percentages and averages | All spending, % of income, that month | All spending, % of income, 6 months | Savings, % of income, that month | Savings, % of income, 6 months | All spending, 12-month average',
       'Expense types | Must-haves | Nice-to-haves | Nice-to-haves, going out',
       'Income | Salary',
       'Home | Home | Loan costs | Loan | Loan interest | Power | Rates | Flatmate share',
@@ -35,7 +35,7 @@ describe('the columns', () => {
   it('fold away to their total, a group in a group as well', () => {
     const some = blocks(book, new Set([TOTALS, MEASURES, '= nice-to-haves', '= loan costs', '= food']));
     expect(names(some).slice(0, 6)).toEqual([
-      'Totals | Left over', 'Percentages and averages | All spending, % of income, 6 months', 'Expense types | Must-haves | Nice-to-haves',
+      'Totals | Left over', 'Percentages and averages | All spending, % of income, that month', 'Expense types | Must-haves | Nice-to-haves',
       'Income | Salary', 'Home | Home | Loan costs | Power | Rates | Flatmate share', 'Food | Food',
     ]);
     expect(some[4].columns[1]).toMatchObject({ total: true, open: false, depth: 1 });
@@ -161,7 +161,7 @@ describe('the rows', () => {
   });
 
   it('have percentages and averages of their own', () => {
-    const [share, , average] = blocks()[1].columns;
+    const [share, , , , average] = blocks()[1].columns;
     const spent = f.sum(lastTwelve(f), '= all spending');
     expect(sumAt(f, lastTwelve(f), share)).toBeCloseTo(spent / f.sum(lastTwelve(f), '= all income'), 6);
     expect([sumAt(f, lastTwelve(f), average), cellAt(book, f, { is: 'month', when: '2026-11', ahead: false }, average)]).toEqual([expect.closeTo(spent / 12, 6), expect.closeTo(spent / 12, 6)]);

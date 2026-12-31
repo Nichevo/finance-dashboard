@@ -27,6 +27,7 @@ import { hiding, whyHidden } from './PlanDialog';
 import type { Session, State } from './session';
 import { HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, readOver, showing, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
+import { NotYet } from './parts';
 
 interface View extends TableView {
   /** The blocks that are folded to the plan's own figure. */
@@ -382,7 +383,7 @@ export function Breakdowns({ state, session, toGoogle, first, toPlanning }: Prop
         <span className="worked-out">123</span> worked out
         {isMarked && (
           <>
-            <span className="swatch changed" /> not in Google yet
+            <NotYet />
           </>
         )}
         <SizeButtons size={view.size} onSize={(size) => setView({ size })} />

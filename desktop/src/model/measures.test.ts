@@ -18,10 +18,10 @@ const SPENT: Measure = { of: '= all spending', as: 'share', months: 6 };
 describe('percentages and averages', () => {
   it('are about spending and what is put away, until you choose others', () => {
     expect([incomeTotal(book.plan)!.name, spendingTotal(book.plan)!.name]).toEqual(['All income', 'All spending']);
-    expect(measuresOf(book)).toEqual([SPENT, { of: '= savings', as: 'share', months: 6 }, { of: '= all spending', as: 'average', months: 12 }]);
+    expect(measuresOf(book)).toEqual([{ ...SPENT, months: 1 }, SPENT, { of: '= savings', as: 'share', months: 1 }, { of: '= savings', as: 'share', months: 6 }, { of: '= all spending', as: 'average', months: 12 }]);
     // A total for what is put away goes before the groups that it adds up.
     const invested = { ...book, plan: [...book.plan, { key: '= invested', name: 'Invested', income: false, holds: 'total' as const, adds: ['index fund'] }] };
-    expect(measuresOf(invested).map((m) => m.of)).toEqual(['= all spending', '= invested', '= all spending']);
+    expect(measuresOf(invested).map((m) => m.of)).toEqual(['= all spending', '= all spending', '= invested', '= invested', '= all spending']);
     expect(measuresOf(emptyBook())).toEqual([]);
   });
 
@@ -58,7 +58,7 @@ describe('percentages and averages', () => {
 
   it('have a name that says what they are', () => {
     expect([measureName(SPENT, 'All spending'), measureName({ ...SPENT, months: 1 }, 'All spending'), measureName({ of: 'fuel', as: 'average', months: 12 }, 'Fuel')]).toEqual([
-      'All spending, % of income, 6 months', 'All spending, % of income', 'Fuel, 12-month average',
+      'All spending, % of income, 6 months', 'All spending, % of income, that month', 'Fuel, 12-month average',
     ]);
   });
 });

@@ -3904,3 +3904,115 @@ dialog:has(.split),
   align-items: center;
   gap: 10px;
 }
+
+/* The key figures of a month, above the list of what there is to do. */
+.summary {
+  margin-bottom: 14px;
+}
+.summary > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.summary > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 18px;
+  margin: 10px 0 14px;
+}
+.summary > ul > li {
+  display: flex;
+  flex-direction: column;
+}
+.summary > ul > li > strong {
+  text-align: left;
+  font-size: 22px;
+  line-height: 1.3;
+}
+.summary .wide {
+  overflow-x: auto;
+}
+.summary :is(th, td) {
+  padding: 4px 8px;
+  border-top: 1px solid var(--grid);
+  white-space: nowrap;
+}
+.summary thead :is(th, td) {
+  border-top: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.summary thead .number,
+.summary td.number {
+  text-align: right;
+}
+.summary .first {
+  padding-left: 18px;
+}
+.summary tbody tr:not(.part) :is(th, td:not(.muted)) {
+  font-weight: 600;
+}
+.summary tbody th:first-child {
+  padding-left: 0;
+}
+.summary tbody .part th:first-child {
+  padding-left: 16px;
+}
+.summary tbody th button {
+  color: inherit;
+  font-weight: inherit;
+}
+.summary .good {
+  color: var(--good);
+}
+.summary .bad {
+  color: var(--bad);
+}
+.summary > p {
+  margin-top: 8px;
+}
+@media (max-width: 1160px) {
+  .summary > ul {
+    grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+    gap: 12px;
+  }
+  .summary :is(th, td) {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+  .summary .first {
+    padding-left: 10px;
+  }
+}
+
+/* ---- which one leads ---- */
+.leads label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+}
+.leads input {
+  flex: none;
+  margin-top: 4px;
+}
+.leads small {
+  display: block;
+  color: var(--muted);
+}
+/* What asks before Google's version comes in. */
+.google .card > .notice,
+.google .card > .actions:last-child {
+  margin-top: 12px;
+}
+/* Without Google, nothing has to go there. */
+.alone .cell.changed::after,
+.alone .tab-cell.changed::after,
+.alone .variable.changed::after,
+.alone .swatch.changed,
+.alone .not-yet {
+  display: none;
+}

@@ -27,7 +27,7 @@ import { calledIn, whyNot } from './formulaWords';
 import { Beside, PlanningGraphs, useGraphs } from './Graphs';
 import { Grid, type Cell, type GridHandle, type GridText, type Heading } from './Grid';
 import { MeasuresDialog } from './MeasuresDialog';
-import { RowsDialog } from './parts';
+import { NotYet, RowsDialog } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
 import { PlanTriesBand, usePlanTries } from './PlanTries';
 import { COLUMNS, keptIn, useFolds, useView, withColumn, type View } from './planView';
@@ -432,7 +432,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         onBreakdown={isBrokenDown ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
         onColumn={() => shapeColumn(at.column)}
       />
-      <Beside onHide={graphs.hide} graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} />}>
+      <Beside onHide={graphs.hide} graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} share={at.column.measure?.as === 'share' ? at.column.measure.of : undefined} />}>
         <Grid
           ref={grid}
           label="Planning"
@@ -474,7 +474,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         )}
         {isMarked && (
           <>
-            <span className="swatch changed" /> not in Google yet
+            <NotYet />
           </>
         )}
         <SizeButtons size={view.size} onSize={(size) => setView({ size })} />

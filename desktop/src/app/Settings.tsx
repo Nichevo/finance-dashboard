@@ -3,12 +3,13 @@ import { AppCopyCard } from './AppCopyCard';
 import { BackupsButton } from './Backups';
 import { dayLabel } from '../model/dates';
 import { plural, when } from './format';
+import { LeadCard } from './GoogleApart';
 import { Mark } from './parts';
 import type { Session, State } from './session';
 import { VersionCard } from './VersionCard';
 
 /** Where everything is kept, and which folders are searched for statements. */
-export function Settings({ state, session, toAppSettings }: { state: State; session: Session; toAppSettings: () => void }) {
+export function Settings({ state, session, toAppSettings, toGoogle }: { state: State; session: Session; toGoogle: () => void; toAppSettings: () => void }) {
   const { copy, spare } = state;
   const settings = state.settings!;
   const add = async () => {
@@ -89,6 +90,7 @@ export function Settings({ state, session, toAppSettings }: { state: State; sess
           )}
         </div>
       </section>
+      <LeadCard book={state.book} session={session} toGoogle={toGoogle} />
       <AppCopyCard state={state} session={session} toSettings={toAppSettings} />
       <section className="card">
         <h2>Statement folders</h2>

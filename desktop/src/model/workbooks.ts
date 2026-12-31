@@ -4,6 +4,7 @@
  * a book works on theirs too: `inside` gives a book that has nothing but them.
  */
 import { emptyBook, type Book } from './book';
+import { tabsApart, tabsStill, type TabApart } from './leads';
 import { compareTabs, sheetTime, type TabComparison } from './tabCalc';
 import type { TabClash } from './tabEdit';
 import { bringOver } from './tabList';
@@ -69,6 +70,17 @@ export interface WorkbookCheck {
   file: string;
   tabs: TabComparison;
   clashes: TabClash[];
+  /** What is otherwise in Google, when the copy was only looked at. */
+  apart?: TabApart[];
+}
+
+/** Looks at a copy of a workbook that is here already. Only what Google has by now is remembered. */
+export function lookAtWorkbook(book: Book, key: string, wb: Workbook, file: { name: string; modified: number }): { book: Book; check: WorkbookCheck } {
+  const mine = workbookIn(book, key)!;
+  const { book: merged, check } = takeWorkbook(book, key, wb, file);
+  const theirs = workbookIn(merged, key)!;
+  const its = { ...mine, file: theirs.file, made: theirs.made, tabs: tabsStill(mine, theirs), gone: theirs.gone };
+  return { book: { ...book, workbooks: book.workbooks.map((w) => (w === mine ? its : w)) }, check: { ...check, clashes: [], apart: tabsApart(mine, theirs) } };
 }
 
 /** Every tab of a workbook, as it is in Google. */

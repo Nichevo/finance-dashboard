@@ -29,11 +29,13 @@ import { split, type Part } from '../model/split';
 import { choose, diskName, newsIn, takeIn, type News } from '../model/work';
 import { calcOf, compareTabs, sheetTime, type TabComparison } from '../model/tabCalc';
 import { openWorkbook, type Workbook } from '../model/xlsx';
-import { workbookOf } from '../model/forApp';
+import { companiesFor, workbookOf } from '../model/forApp';
+import { afterLooking, apartIn, isOnlyCompared, withLeads, type Apart, type Leads } from '../model/leads';
+import { beyondReach, countNotes, listForWriter, newIn, notesFrom, noteTabs, putNotes, readNotes, settleNotes, type Notes } from '../model/notes';
 import { askedIn } from '../model/googlePrices';
 import { growIn } from '../model/priceTables';
 import { followShares } from '../model/linkedShares';
-import { changeInside, inside, takeWorkbook, titlesOf, type WorkbookCheck } from '../model/workbooks';
+import { changeInside, inside, lookAtWorkbook, takeWorkbook, workbookIn, titlesOf, type WorkbookCheck } from '../model/workbooks';
 import { AkahuRows, akahuUnknown, type AkahuState } from './akahu';
 import { noNewVersions, NewVersions, type VersionState } from './newVersions';
 import { AppCopy, noAppCopy, withSettings, type AppCopyState, type AppState } from './appCopy';
@@ -57,6 +59,9 @@ export interface SheetCheck {
   comparison: Comparison;
   /** The formulas in the other tabs. */
   tabs: TabComparison;
+  /** What is otherwise in Google, when the copy was only looked at, and the notes about companies that are only there. */
+  apart?: Apart;
+  notes?: Notes;
 }
 
 export interface Toast {
@@ -101,7 +106,11 @@ export interface State {
   app: AppState;
   /** Everything in the files from your phones, also what the tool has dealt with, and why some of it can't be read. */
   phone: { entries: PhoneEntry[]; why: string | null };
+  /** New notes about companies, by the file that they came in, and why some can't be read. */
+  notes: { files: { name: string; notes: Notes }[]; why: string | null };
   check: SheetCheck | null;
+  /** The copies that were only looked at since the tool opened, by the workbook that each is of. The sheet itself has ''. */
+  looked: Record<string, FileInfo>;
   /** The same for the other workbooks, by their key. */
   checks: Record<string, WorkbookCheck>;
   /** Prices of shares and exchange rates, or why there are none. Both are empty until MarketMonitor saves some. */
@@ -147,11 +156,17 @@ function readSheet(book: Book, wb: Workbook, file: FileInfo, now: Date): { book:
   return { book: next, check: { file: file.name, ...merged, added, doubles: copy.doubles, comparison: compareWithGoogle(asGoogle, copy), tabs } };
 }
 
+/** Only looks at a copy of the sheet, and says what is different in it. */
+function lookAtSheet(book: Book, wb: Workbook, file: FileInfo, now: Date): { book: Book; check: SheetCheck } {
+  const { book: merged, check } = readSheet(book, wb, file, now);
+  return { book: afterLooking(book, merged), check: { ...check, clashes: [], tabClashes: [], apart: apartIn(book, { ...check, book: merged }, noteTabs(book)), notes: notesFrom(book, merged) } };
+}
+
 export class Session {
   private state: State = {
     phase: 'starting', why: null, settings: null, book: emptyBook(), news: null, trouble: [], looking: false, busy: null,
     past: [], save: { is: 'saved', at: null }, copy: { name: `${COPY}.xlsx`, more: [], at: null, why: null },
-    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, phone: { entries: [], why: null }, check: null, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, akahu: akahuUnknown(), versions: noNewVersions(), toast: null,
+    unsaved: null, shrunk: null, spare: { busy: false, kept: null, why: null }, app: { ...noAppCopy(), part: null, workbooks: [] }, phone: { entries: [], why: null }, notes: { files: [], why: null }, check: null, looked: {}, checks: {}, prices: null, noPrices: null, sync: { busy: false, at: null }, akahu: akahuUnknown(), versions: noNewVersions(), toast: null,
   };
   private listeners = new Set<() => void>();
   /** The stamp of the version of the file that this one came from. */
@@ -232,6 +247,7 @@ export class Session {
     await this.appCopy.open(folder);
     await this.look();
     await this.readPhones();
+    await this.readNews();
     await this.price();
     // What the last one missed, if the place for it was off then.
     void this.keepSpare();
@@ -503,13 +519,13 @@ export class Session {
    * The shares in a copy of a sheet that has a line for each of them. Null when you didn't choose one, or it couldn't be
    * read. `isKept` means that the tool has all of that workbook now, and goes by it.
    */
-  async sharesFrom(): Promise<{ file: string; found: FoundShare[]; isKept: boolean } | null> {
+  async sharesFrom(): Promise<{ file: string; found: FoundShare[]; isKept: boolean; isLooked: boolean } | null> {
     try {
       const file = await this.computer.chooseFile('Choose a copy of the sheet with your shares', 'spreadsheet');
       if (!file) return null;
       const wb = openWorkbook(await this.computer.read(file.path));
       const isKept = await this.takeOther(wb, file);
-      return { file: file.name, found: findShares(wb), isKept };
+      return { file: file.name, found: findShares(wb), isKept, isLooked: Object.values(this.state.looked).includes(file) };
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
       return null;
@@ -519,13 +535,20 @@ export class Session {
   // ---- the other workbooks ----
 
   /** Takes in a copy of another workbook that the app reads. False when it isn't one of those. */
-  private async takeOther(wb: Workbook, file: FileInfo): Promise<boolean> {
+  private async takeOther(wb: Workbook, file: FileInfo, anyway = false): Promise<boolean> {
     const key = workbookOf(this.state.app.part, wb);
     if (key === undefined) return false;
+    if (!anyway && isOnlyCompared(this.state.book) && workbookIn(this.state.book, key)) {
+      const { book, check } = lookAtWorkbook(this.state.book, key, wb, file);
+      this.change(book, `looking at ${file.name}`);
+      this.set({ checks: { ...this.state.checks, [key]: check }, looked: { ...this.state.looked, [key]: file } });
+      return true;
+    }
     const { book, check } = takeWorkbook(this.state.book, key, wb, file);
     await this.appCopy.look(wb, file, key);
     this.change(this.follow(book), `loading ${file.name}`);
-    this.set({ checks: { ...this.state.checks, [key]: check } });
+    const { [key]: _, ...looked } = this.state.looked;
+    this.set({ checks: { ...this.state.checks, [key]: check }, looked });
     await this.price();
     return true;
   }
@@ -553,22 +576,37 @@ export class Session {
 
   // ---- the Google sheet ----
 
-  /** Loads a fresh copy of the finance sheet, or of another workbook that the app reads. */
-  async loadSheet(file: FileInfo) {
+  /**
+   * Loads a fresh copy of the finance sheet, or of another workbook that the app reads. While the tool leads, it is only
+   * looked at, and nothing here is replaced. `anyway` is for somebody who asked for Google's version after that.
+   */
+  async loadSheet(file: FileInfo, anyway = false) {
     this.set({ busy: `Reading ${file.name}…` });
     try {
       const wb = openWorkbook(await this.computer.read(file.path));
-      if (await this.takeOther(wb, file)) return;
+      if (await this.takeOther(wb, file, anyway)) return;
+      if (!anyway && isOnlyCompared(this.state.book)) {
+        const { book, check } = lookAtSheet(this.state.book, wb, file, this.now());
+        this.change(book, `looking at ${file.name}`);
+        return this.set({ check, looked: { ...this.state.looked, '': file } });
+      }
       const { book, check } = readSheet(this.state.book, wb, file, this.now());
       await this.appCopy.look(wb, file);
       this.change(book, `loading ${file.name}`);
-      this.set({ check });
+      const { '': _, ...looked } = this.state.looked;
+      this.set({ check, looked });
       await this.price();
     } catch (e) {
       this.tell(messageOf(e), { bad: true });
     } finally {
       this.set({ busy: null });
     }
+  }
+
+  /** Says who has the last word from now on: the tool or Google. No figure changes by it. */
+  lead(to: Leads) {
+    const said = { tool: 'The tool leads now. A copy of Google is only compared with it.', google: 'Google leads now. A fresh copy of it replaces what is here.', alone: 'The tool is on its own now. Nothing asks for Google any more.' };
+    this.plan((b) => withLeads(b, to), 'choosing who leads', said[to]);
   }
 
   /** Puts text on the clipboard. False when that didn't work. */
@@ -608,8 +646,9 @@ export class Session {
     this.set({ book: wentBack(last.book, this.state.book), past: this.state.past.slice(0, -1), news: null });
     this.tell(`Undid ${last.label}.`);
     this.saveSoon();
-    // Taking back "add rows" makes those files new again.
+    // Taking back "add rows" makes those files new again, and so it is with notes.
     await this.look();
+    if (this.state.phase === 'ready') await this.readNews();
   }
 
   private saveSoon() {
@@ -660,6 +699,7 @@ export class Session {
     if (phase === 'ready' && save.is === 'saved' && settings!.rows !== book.rows.length) await this.keepSettings((is) => ({ ...is, rows: book.rows.length })).catch(() => undefined);
     if (this.copied !== this.stamp) await this.makeCopy();
     await this.makeAppCopy();
+    await this.listCompanies();
     await Promise.race([this.keepSpare(), new Promise((done) => setTimeout(done, SPARE_WAIT))]);
     if (this.state.phase === 'ready' && this.state.save.is === 'saved' && !this.notSynced().length) this.set({ sync: { ...this.state.sync, at: this.now().getTime() } });
   }
@@ -689,8 +729,8 @@ export class Session {
    * spare backup may well be late, because the place for it isn't always on.
    */
   notSynced = (): string[] => {
-    const { copy, app, phone, trouble, noPrices, shrunk } = this.state;
-    return [shrunk && 'Your master file has far fewer rows than before, so the copies of it wait for you.', copy.why, app.why, phone.why, ...trouble, noPrices].filter((why) => why !== null);
+    const { copy, app, phone, notes, trouble, noPrices, shrunk } = this.state;
+    return [shrunk && 'Your master file has far fewer rows than before, so the copies of it wait for you.', copy.why, app.why, phone.why, notes.why, ...trouble, noPrices].filter((why) => why !== null);
   };
 
   /** Fetches the newest version of the tool, saves everything, and lets the installer take over. */
@@ -869,6 +909,7 @@ export class Session {
       const wb = openWorkbook(await this.computer.read(file.path));
       if (wb.names.includes(CONFIG_TAB)) return await this.loadSheet(file);
       if (!(await this.takeOther(wb, file))) return this.tell(`The app reads nothing in ${file.name}.`, { bad: true });
+      if (Object.values(this.state.looked).includes(file)) return this.tell(`Compared ${file.name}, and changed nothing. The Google screen says what is different.`);
       await this.finish();
       this.tell(`${file.name} is in the tool now, with all of its tabs.`);
     } catch (e) {
@@ -897,6 +938,58 @@ export class Session {
       this.set({ phone: { entries, why } });
     } catch (e) {
       this.set({ phone: { ...this.state.phone, why: messageOf(e) } });
+    }
+  }
+
+  // ---- notes about companies ----
+
+  /** Reads the files with new notes. They go in when you say so. */
+  private async readNews() {
+    const { settings, book } = this.state;
+    try {
+      const done = new Set(book.notesFrom);
+      let why: string | null = null;
+      const files = (await this.computer.noteFiles(settings!.folder)).filter((f) => !done.has(f.name)).flatMap(({ name, text }) => {
+        try {
+          return [{ name, notes: readNotes(text) }];
+        } catch (e) {
+          why = `${name} can’t be read: ${messageOf(e)}`;
+          return [];
+        }
+      });
+      // What is here already isn't news.
+      const fresh = files.map((f) => ({ ...f, notes: newIn(this.state.book, noteTabs(this.state.book), f.notes) })).filter((f) => countNotes(f.notes));
+      this.set({ notes: { files: fresh, why } });
+    } catch (e) {
+      this.set({ notes: { files: [], why: `The new notes about companies can’t be read: ${messageOf(e)}` } });
+    }
+  }
+
+  /** Puts notes in, or leaves them out, and remembers which files that was. */
+  takeNotes(notes: Notes | null, files: string[] = []) {
+    try {
+      const fresh = notes && newIn(this.state.book, noteTabs(this.state.book), notes);
+      const n = fresh ? countNotes(fresh) : 0;
+      const next = (b: Book) => (files.length ? settleNotes(fresh ? putNotes(b, fresh) : b, files) : fresh ? putNotes(b, fresh) : b);
+      const [far] = beyondReach(next(this.state.book));
+      this.set({ notes: { ...this.state.notes, files: this.state.notes.files.filter((f) => !files.includes(f.name)) } });
+      if (notes && !files.length && this.state.check) this.set({ check: { ...this.state.check, notes: { notes: [], figures: [] } } });
+      this.plan(next, n ? 'putting in notes about companies' : 'leaving out notes about companies', !n ? 'Left the notes out.' : `Put in ${count(n, 'note')}.${far ? ` The app only reads ${far.tab} down to row ${far.to}. Change that in the app’s settings to see them all.` : ''}`);
+    } catch (e) {
+      this.tell(messageOf(e), { bad: true });
+    }
+  }
+
+  /** What the last list for the writer was made from. */
+  private listed = '';
+  private async listCompanies() {
+    const { phase, settings, save, book, app } = this.state;
+    if (phase !== 'ready' || save.is !== 'saved' || !app.part || this.listed === this.stamp || !noteTabs(book).every((name) => book.tabs.some((t) => t.name === name))) return;
+    try {
+      await this.computer.writeCompanies(settings!.folder, listForWriter(book, companiesFor(book, app.part, this.now())));
+      this.listed = this.stamp;
+    } catch (e) {
+      this.set({ notes: { ...this.state.notes, why: messageOf(e) } });
     }
   }
 
@@ -986,6 +1079,7 @@ export class Session {
     }
     if (!this.state.news) await this.look();
     await this.readPhones();
+    await this.readNews();
     await this.price();
     if (this.state.spare.why) void this.keepSpare();
   }
