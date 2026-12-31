@@ -7,6 +7,7 @@ import { AssetsPage, MethodPage, PartnerPage, ReferencePage, UpcomingPage } from
 import { SettingsPanel } from './SettingsPanel';
 import { SyncPanel } from './SyncPanel';
 import { ToolPanel } from './ToolPanel';
+import { VersionPanel } from './VersionPanel';
 import { isConnected } from '../sync/dropbox';
 import { TaxPage } from './Tax';
 import { readTax } from '../model/tax';
@@ -82,6 +83,7 @@ export function More({ settings, onChange, onForget, onClearOffline, offlineNote
           <button className="ghost danger" onClick={onClearOffline}>Clear offline data</button>
         </div>
       </section>
+      <VersionPanel />
     </div>
   );
 }

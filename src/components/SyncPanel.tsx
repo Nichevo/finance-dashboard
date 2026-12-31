@@ -14,7 +14,7 @@ export function SyncPanel({ onSync, connected, setConnected }: { onSync: () => P
       <section className="card">
         <h2>Sync between devices</h2>
         <p className="muted small">
-          Not set up on this site. To keep saved scenarios, ticks and what-if settings the same on every device, create a Dropbox app
+          This version of the app was published without a Dropbox key. If you added the key after that, publish the site again, then look for a new version at the bottom of this page. To keep saved scenarios, ticks and what-if settings the same on every device, create a Dropbox app
           with App folder access and add its app key as <code>VITE_DROPBOX_APP_KEY</code> (see the setup notes).
         </p>
       </section>

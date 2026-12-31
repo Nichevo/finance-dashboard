@@ -10,6 +10,7 @@ import { registerSW } from 'virtual:pwa-register';
 const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 let ready = false;
+let registration: ServiceWorkerRegistration | null = null;
 let apply: ((reload?: boolean) => Promise<void>) | null = null;
 const listeners = new Set<() => void>();
 
@@ -23,6 +24,7 @@ export function startUpdates(): void {
     },
     onRegisteredSW(_url, reg) {
       if (!reg) return;
+      registration = reg;
       // Look for a new version when the app comes back to the screen, at most hourly.
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible' || Date.now() - lastCheck < CHECK_EVERY_MS) return;
@@ -31,6 +33,18 @@ export function startUpdates(): void {
       });
     },
   });
+}
+
+/** Looks for a new version now. True when there is one, which then waits for a tap on Update. */
+export async function lookForUpdate(): Promise<boolean> {
+  if (ready) return true;
+  if (!registration) throw new Error('This browser doesn\'t keep the app, so reloading the page gets the newest version.');
+  try {
+    await registration.update();
+  } catch {
+    throw new Error('Couldn\'t look for a new version. Check your connection, and sign in again if the site asks for it.');
+  }
+  return ready || !!registration.installing || !!registration.waiting;
 }
 
 /** Reloads into the new version. */

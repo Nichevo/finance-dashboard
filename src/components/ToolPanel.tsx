@@ -46,7 +46,7 @@ export function ToolPanel({ settings, onChange, connected, onRead }: Props) {
       </p>
       {showing && <p className="small">Now showing the figures from your Finance Tool.</p>}
       {!appKey() ? (
-        <p className="muted small">It needs Dropbox, which isn't set up on this site yet (see the setup notes).</p>
+        <p className="muted small">It needs Dropbox, which isn't set up in this version of the app yet. See Sync between devices above.</p>
       ) : (
         <>
           {!connected && <p className="small">First connect Dropbox, under Sync between devices.</p>}

@@ -5,7 +5,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig({
   // Changes with every build, so an offline copy saved by an older version of
   // the app has its settings tab parsed again with the current rules.
-  define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
+  // The other two say which version this is, under More. Cloudflare Pages gives the commit.
+  define: {
+    __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+    __BUILT_AT__: JSON.stringify(new Date().toISOString()),
+    __COMMIT__: JSON.stringify((process.env.CF_PAGES_COMMIT_SHA ?? '').slice(0, 7)),
+  },
   plugins: [
     react(),
     VitePWA({
