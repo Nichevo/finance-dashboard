@@ -20,7 +20,7 @@ import { disconnect, isConnected, readFile, syncNow } from './sync/dropbox';
 import { clearTyped } from './sync/entries';
 import { forgetKey, readKey } from './sync/toolKey';
 import { dropToken, getAccessToken, hasValidToken, isPopupDismissed, signOut } from './google/auth';
-import { applyUpdate, useUpdateReady } from './appUpdate';
+import { applyUpdate, logIn, useLoggedOut, useUpdateReady } from './appUpdate';
 import { ageText, planRefresh } from './data/freshness';
 import { googleSource } from './google/sheets';
 import { sampleHoldings } from './sample/sampleHoldings';
@@ -65,6 +65,7 @@ export default function App() {
   const dataRef = useRef<SheetData | null>(null);
   dataRef.current = data;
   const updateReady = useUpdateReady();
+  const loggedOut = useLoggedOut();
   // Re-render every minute so "saved 5 min ago" stays true.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -224,6 +225,9 @@ export default function App() {
       <main className={`main${hidden ? ' private' : ''}`} id="main">
         <div className="statusbar">
           {usingSample && <span className="banner">Made-up sample data. Connect your sheet in More.</span>}
+          {loggedOut && (
+            <span className="banner update">Your login to this site has run out, so new versions don't arrive. <button className="small" onClick={logIn}>Log in again</button></span>
+          )}
           {updateReady && (
             <span className="banner update">A new version of the app is ready. <button className="small" onClick={applyUpdate}>Update</button></span>
           )}

@@ -38,6 +38,9 @@ export default defineConfig({
         // Only the app shell is cached. Google API responses (your data) are
         // never put in the service-worker cache.
         navigateFallback: '/index.html',
+        // These have to reach the site. Otherwise somebody whose Cloudflare Access login ran out could never log in again,
+        // because the copy of the app on the device answers every address.
+        navigateFallbackDenylist: [/^\/cdn-cgi\//, /^\/login$/],
         runtimeCaching: [],
       },
     }),
