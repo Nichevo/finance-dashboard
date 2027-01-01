@@ -49,6 +49,11 @@ About 20 minutes in total. Nothing in these steps is committed to the repo.
 
 Open the app → **Settings** → paste your sheet's link → **Use my sheet** → sign in with Google.
 
+**No new version on a phone?** The app on a device opens without the Access login, and once that login runs out, new versions can't come in.
+The app then says so at the top, with **Log in again**. A version from before January 2027 can't do that: in Chrome, choose ⋮ → **Settings** →
+**Site settings** → **All sites** → the app's address → **Delete data**, then open the address and log in. That also removes what is only kept on that
+device, such as saved scenarios. A longer session under Access → the application → **Session Duration** makes it rarer.
+
 ## 5. Optional: sync between devices with Dropbox (about 5 minutes)
 
 Saved scenarios, Status ticks and what-if settings are kept on each device. To keep them the same
