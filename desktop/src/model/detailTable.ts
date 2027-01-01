@@ -3,6 +3,7 @@
  * block for each column of the plan that has more to say. Its own figure comes first.
  */
 import type { Book, Detail, PlanColumn } from './book';
+import { asColumn, type Borrowed } from './borrowed';
 import { addMonths } from './dates';
 import { lookedAt, looksAround, looksBack, type Entry } from './entry';
 import type { Figures } from './figures';
@@ -11,7 +12,7 @@ import type { CellEntry } from './planEdit';
 import type { Hidden } from './planHide';
 import { COLOURS, KEPT, type Block, type TableColumn, type TableRow } from './planTable';
 
-/** Without a `detail` it is the figure that the block is about. */
+/** Without a `detail` it is the figure that the block is about, or a column of another table. */
 export type DetailColumn = TableColumn & { detail?: Detail };
 
 export interface DetailBlock extends Block {
@@ -32,15 +33,17 @@ interface Options {
   all?: boolean;
   /** Columns that come first, in a block of their own, in this order. */
   kept?: string[];
+  /** The ones of those that come from another table. */
+  borrowed?: Borrowed[];
 }
 
 /** The blocks in the order that the plan has their columns in. */
-export function detailBlocks(book: Book, { folded, hidden, all, kept = [] }: Options): DetailBlock[] {
+export function detailBlocks(book: Book, { folded, hidden, all, kept = [], borrowed = [] }: Options): DetailBlock[] {
   const { plan } = book;
   const [details, incomes] = [detailsOf(plan), moneyIn(plan)];
   const main = new Map(mainOf(plan).map((c) => [c.key, c]));
   const blocks: DetailBlock[] = kept.length ? [{ key: KEPT, name: 'Fixed', folds: false, open: true, colour: 'grey', columns: [] }] : [];
-  const taken = new Map<string, DetailColumn>();
+  const taken = new Map<string, DetailColumn>(borrowed.map((b) => [b.key, asColumn(b)]));
   let groups = 0;
   const add = (key: string, name: string, its: PlanColumn[], head?: PlanColumn) => {
     const some = its.filter((c) => all || !hidden.has(c.key));
@@ -70,14 +73,16 @@ export function detailBlocks(book: Book, { folded, hidden, all, kept = [] }: Opt
 export const detailColour = (blocks: DetailBlock[], i: number) => blocks[i].colour;
 
 /** What some months have together: everything added up, the average of those with a figure, or the last of them. */
-export function detailOver(f: Figures, months: string[], c: Pick<DetailColumn, 'key' | 'detail'>): number | undefined {
+export function detailOver(f: Figures, months: string[], c: Pick<DetailColumn, 'key' | 'detail' | 'from'>): number | undefined {
+  if (c.from) return c.from.over(months);
   const some = months.flatMap((m) => f.at(m, c.key) ?? []);
   if (!some.length) return undefined;
   const sum = some.reduce((a, b) => a + b, 0);
   return c.detail?.year === 'average' ? sum / some.length : c.detail?.year === 'last' ? some[some.length - 1] : sum;
 }
 
-export function detailAt(f: Figures, row: TableRow, c: Pick<DetailColumn, 'key' | 'detail'>): number | undefined {
+export function detailAt(f: Figures, row: TableRow, c: Pick<DetailColumn, 'key' | 'detail' | 'from'>): number | undefined {
+  if (c.from) return c.from.at(row);
   if (row.is === 'month') return f.at(row.when, c.key);
   return row.is === 'year' ? detailOver(f, f.months.filter((m) => m.startsWith(row.when)), c) : undefined;
 }

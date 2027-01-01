@@ -285,9 +285,9 @@ export function App({ session }: { session: Session }) {
           {screen === 'statements' && (
             <Statements state={state} session={session} month={month ?? (workingMonth(state.book) || session.today().slice(0, 7))} setMonth={setMonth} toGoogle={() => go('google')} />
           )}
-          {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toBreakdowns={(at) => go('breakdowns', at)} />}
-          {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toPlanning={(at) => go('planning', at)} />}
-          {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} toWorkbook={(key) => go(`workbook ${key}`)} />}
+          {screen === 'planning' && <Planning state={state} session={session} toGoogle={() => go('google')} first={place} toTable={go} />}
+          {screen === 'breakdowns' && <Breakdowns state={state} session={session} toGoogle={() => go('google')} first={place} toTable={go} />}
+          {screen === 'holdings' && <Holdings state={state} session={session} toGoogle={() => go('google')} toWorkbook={(key) => go(`workbook ${key}`)} first={place} toTable={go} />}
           {screen === 'bills' && <Bills state={state} session={session} />}
           {workbook && <WorkbookScreen key={workbook.key} state={state} session={session} id={workbook.key} title={titles.get(workbook.key)!} />}
           {own && <OwnTab key={own.tab} state={state} session={session} own={own} onOpen={(tab) => go(tab ? screenOf(tab) : 'tabs')} />}

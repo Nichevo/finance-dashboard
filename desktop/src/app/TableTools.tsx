@@ -10,7 +10,7 @@ export function Choice<T extends string>({ label, all, value, onChoose }: { labe
   return (
     <span className="zoom" role="group" aria-label={label}>
       {(Object.keys(all) as T[]).map((k) => (
-        <button key={k} aria-pressed={value === k} onClick={() => onChoose(k)}>
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChoose(k)}>
           {all[k]}
         </button>
       ))}
@@ -154,7 +154,7 @@ interface HeadToolsProps {
   onShow?: (isShown: boolean) => void;
   hideHint?: string;
   /** Whether it stays beside the months, and what changes that. Missing where columns can't. */
-  keeping?: { isKept: boolean; onKeep: (isKept: boolean) => void };
+  keeping?: { isKept: boolean; onKeep: (isKept: boolean) => void; letGoHint?: string };
   /** Missing when there is nothing to change. */
   onChange?: () => void;
   changeHint: string;
@@ -165,7 +165,7 @@ export function HeadTools({ name, isHidden, onShow, hideHint = 'Hide it', keepin
   return (
     <span className="tools">
       {keeping && (
-        <button tabIndex={-1} aria-label={`${keeping.isKept ? 'Let go of' : 'Keep in view'} ${name}`} title={keeping.isKept ? 'Put it back in its own place' : 'Keep it in view, beside the months'} onClick={(e) => (e.stopPropagation(), keeping.onKeep(!keeping.isKept))}>
+        <button tabIndex={-1} aria-label={`${keeping.isKept ? 'Let go of' : 'Keep in view'} ${name}`} title={keeping.isKept ? (keeping.letGoHint ?? 'Put it back in its own place') : 'Keep it in view, beside the months'} onClick={(e) => (e.stopPropagation(), keeping.onKeep(!keeping.isKept))}>
           <Pin off={keeping.isKept} />
         </button>
       )}

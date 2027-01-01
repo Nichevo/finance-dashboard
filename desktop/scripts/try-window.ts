@@ -203,6 +203,26 @@ try {
   await screens.getByRole('button', { name: 'Planning' }).click();
   console.log('ok  so do pinned columns of the holdings and the breakdowns');
 
+  // A column of another table stands next to what is left over, and has a way to its own table.
+  await page.locator('button.adds').click();
+  await page.getByRole('button', { name: /^Column from another table/ }).click();
+  const others = page.getByRole('dialog', { name: 'Columns from other tables' });
+  await others.getByLabel('Find a column').fill('house loan');
+  await others.getByRole('checkbox', { name: 'House loan', exact: true }).check();
+  await others.getByRole('button', { name: 'Save' }).click();
+  const borrowed = 'House loan, from Holdings. It can be changed there.';
+  const beside = await startOf(borrowed);
+  await page.locator('.sheet').evaluate((el) => (el.scrollLeft = 900));
+  if ((await startOf(borrowed)) !== beside || beside < (await startOf('Left over'))) throw new Error('A column of Holdings should stay next to what is left over.');
+  await picture(page, '3 planning, a column of Holdings');
+  await (await cellOf(page, 'Jan 2027', borrowed)).click();
+  await page.getByRole('button', { name: 'Go to it in Holdings' }).click();
+  await page.getByRole('heading', { name: 'Holdings', exact: true }).waitFor();
+  await screens.getByRole('button', { name: 'Planning' }).click();
+  await page.locator(`[role=columnheader][title="${borrowed}"]`).hover();
+  await page.getByRole('button', { name: 'Let go of House loan' }).click();
+  console.log('ok  a column of the holdings stands beside the plan');
+
   // Columns that hide by themselves, one that is hidden by hand, and both back in sight.
   const heading = (name: string) => page.locator(`[role=columnheader][title^="${name}"]`);
   if (await heading('Gym').count()) throw new Error('A column that nothing went on for a year is still there.');
