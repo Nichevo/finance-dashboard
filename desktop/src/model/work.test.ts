@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAT_FOOD, googleCopy, statementFolder, wiseZip } from '../sample/files';
 import { TODAY } from '../sample/loaded';
 import { fakeRows } from '../sample/world';
+import { behind } from './behind';
 import { emptyBook, makeTxn, spent, type Book } from './book';
 import { monthRange } from './dates';
 import { figuresOf } from './figures';
@@ -9,7 +10,7 @@ import { readGoogleCopy } from './googleCopy';
 import { mergeGoogle, waiting } from './googleSync';
 import { readFile } from './statements';
 import { addUp } from './totals';
-import { choose, diskName, monthSpan, monthSummary, newsIn, rowsOf, takeIn } from './work';
+import { choose, diskName, monthSpan, monthSummary, newsIn, takeIn } from './work';
 import { openWorkbook } from './xlsx';
 
 const all = fakeRows();
@@ -105,7 +106,7 @@ describe('a month at a glance', () => {
   it('counts what the planning tab adds to the rows, also when there are none', () => {
     const november = monthSummary(settled, '2026-11').lines;
     expect(november.find((l) => l.name === 'Pets')).toMatchObject({ actual: CAT_FOOD, rows: 0 });
-    const rows = rowsOf(settled, 'Groceries', '2026-11').reduce((n, r) => n + spent(r), 0);
+    const rows = behind(settled, figuresOf(settled), 'groceries', ['2026-11']).parts[0].rows.reduce((n, r) => n + spent(r), 0);
     expect(november.find((l) => l.name === 'Groceries')!.actual).toBeCloseTo(rows - CAT_FOOD, 6);
   });
 
@@ -115,7 +116,7 @@ describe('a month at a glance', () => {
   });
 
   it('shows the rows behind a figure, biggest first', () => {
-    const rows = rowsOf(settled, 'groceries', '2026-12');
+    const rows = behind(settled, figuresOf(settled), 'groceries', ['2026-12']).parts[0].rows;
     expect(rows).toHaveLength(s.lines.find((l) => l.name === 'Groceries')!.rows);
     expect(Number(rows[0].raw[6])).toBeGreaterThanOrEqual(Number(rows[1].raw[6]));
   });

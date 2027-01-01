@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { behind } from '../model/behind';
 import type { Book, PlanColumn } from '../model/book';
 import { monthLabel, monthOf } from '../model/dates';
 import { looksBack, readEntry, writeEntry, type Entry } from '../model/entry';
@@ -27,10 +28,12 @@ import { calledIn, whyNot } from './formulaWords';
 import { Beside, PlanningGraphs, useGraphs } from './Graphs';
 import { Grid, type Cell, type GridHandle, type GridText, type Heading } from './Grid';
 import { MeasuresDialog } from './MeasuresDialog';
-import { NotYet, RowsDialog } from './parts';
+import { MenuAt, type MenuHandle } from './Menu';
+import { NotYet } from './parts';
 import { countNews, hiding, PlanDialog, whyHidden, type Subject } from './PlanDialog';
 import { PlanTriesBand, usePlanTries } from './PlanTries';
 import { COLUMNS, keptIn, useFolds, useView, withColumn, type View } from './planView';
+import { monthsBehind, RowsDialog } from './RowsDialog';
 import type { Session, State } from './session';
 import { Choice, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
 import { breakable, showing, useYears, widthFor, widthOfText } from './tableView';
@@ -61,8 +64,9 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const graphs = useGraphs();
   const grid = useRef<GridHandle>(null);
   const bar = useRef<EntryBoxHandle>(null);
+  const menu = useRef<MenuHandle>(null);
   const copied = useRef<Copied<Entry> | null>(null);
-  const [open, setOpen] = useState<{ category: string; month: string } | null>(null);
+  const [open, setOpen] = useState<{ column: TableColumn; when: string } | null>(null);
   const [shaping, setShaping] = useState<Shaping | null>(null);
   const names = useMemo(() => allNames(book), [book]);
   /** What formulas call the columns. */
@@ -315,7 +319,35 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
     const r = rows[at.row];
     const c = columns[at.col];
     if (r.is === 'year') years.turn(r.when);
-    else if (r.is === 'month' && !r.ahead && !c.measure && !byKey.get(c.key)?.holds) setOpen({ category: c.name, month: r.when });
+    else if (r.is === 'month' && !r.ahead && !c.measure && !byKey.get(c.key)?.holds) setOpen({ column: c, when: r.when });
+  };
+  /** Whether what this figure is about has columns on Breakdowns. */
+  const isBrokenDown = (r: TableRow, c: TableColumn) => (r.is === 'month' || r.is === 'year') && plan.some((p) => p.detail && p.under === c.key && !hidden.has(p.key));
+  /** What a right click on a cell offers. What there is to see of a figure is in a window of its own. */
+  const onMenu = (at: Cell, x: number, y: number) => {
+    const [r, c] = [rows[at.row], columns[at.col]];
+    if (!r || !c || c.words || r.is === 'now') return;
+    const isFigure = (r.is === 'month' || r.is === 'year') && !c.measure;
+    const b = isFigure ? behind(book, figures, c.key, monthsBehind(figures, r.when)) : null;
+    const hasSome = !!b && b.parts.length + b.own.length > 0;
+    const isAhead = timeOf(figures, r) === 'ahead';
+    const hint = b?.rows
+      ? `${plural(b.rows, 'row')}${isAhead ? ' so far' : ''}`
+      : hasSome
+        ? 'None, but it shows where the figure is from'
+        : c.measure
+          ? 'Worked out from other columns'
+          : !isFigure
+            ? 'A budget has none'
+            : isAhead
+              ? 'A forecast has none yet'
+              : 'There are none';
+    menu.current!.openAt(x, y, [
+      [
+        { name: 'Show the rows from your statements', hint, go: hasSome ? () => setOpen({ column: c, when: r.when }) : undefined },
+        ...(isBrokenDown(r, c) ? [{ name: 'See what’s behind it', hint: 'On Breakdowns', go: () => toBreakdowns({ when: r.when, key: c.key }) }] : []),
+      ],
+    ]);
   };
 
   // ---- shaping the plan ----
@@ -356,7 +388,6 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   ];
 
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
-  const isBrokenDown = (at.row.is === 'month' || at.row.is === 'year') && plan.some((c) => c.detail && c.under === at.column.key && !hidden.has(c.key));
   const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' ? [] : (cellAt(book, figures, r, c) ?? [])));
   const later = rows.slice(chosen.at.row + 1).filter((r) => r.is === 'month' && r.ahead);
   /** The chosen cell stays in view when other columns come beside it. */
@@ -429,7 +460,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
         onDone={() => grid.current?.focus()}
         onAll={(e) => put(later.map((r) => ({ when: r.when, key: at.column.key, entry: e })), 'filling')}
         onRows={() => onOpen(chosen.at)}
-        onBreakdown={isBrokenDown ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
+        onBreakdown={isBrokenDown(at.row, at.column) ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
         onColumn={() => shapeColumn(at.column)}
       />
       <Beside onHide={graphs.hide} graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} share={at.column.measure?.as === 'share' ? at.column.measure.of : undefined} />}>
@@ -460,6 +491,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           canDrag={(h) => (h.col < fixed ? h.band === undefined && fixed > 1 : canDrag(plan, blocks, h.col, h.band !== undefined))}
           dropPlace={dropPlace}
           onHeading={heading}
+          onMenu={onMenu}
         />
       </Beside>
       {tries.isOpen && <PlanTriesBand tries={tries} plan={state.book} figures={ownFigures} />}
@@ -478,8 +510,9 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           </>
         )}
         <SizeButtons size={view.size} onSize={(size) => setView({ size })} />
+        <MenuAt ref={menu} id="planning-cell" />
       </footer>
-      {open && <RowsDialog book={book} category={open.category} month={open.month} names={names} onChoose={(id, c) => session.choose(id, c)} onSplit={(id, parts) => session.split(id, parts)} onClose={() => setOpen(null)} />}
+      {open && <RowsDialog book={book} column={open.column} when={open.when} inTable names={names} onChoose={(id, c) => session.choose(id, c)} onSplit={(id, parts) => session.split(id, parts)} onClose={() => (setOpen(null), grid.current?.focus())} />}
       {shaping?.is === 'column' && <PlanDialog book={book} figures={figures} hidden={hidden} subject={shaping.subject} onDo={change} onClose={closeShaping} />}
       {shaping?.is === 'types' && <TypesDialog book={book} figures={figures} hidden={hidden} isNew={shaping.isNew} onDo={(changes, label, toast) => session.shape(changes, label, toast)} onClose={closeShaping} />}
       {shaping?.is === 'measures' && <MeasuresDialog book={book} figures={figures} hidden={hidden} isNew={shaping.isNew} onDo={(how, label, toast) => session.plan(how, label, toast)} onClose={closeShaping} />}

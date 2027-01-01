@@ -1,18 +1,14 @@
 /** Small pieces that more than one screen uses. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Book, Txn } from '../model/book';
-import { dateLabel, dayLabel, monthLabel } from '../model/dates';
-import { besidesAt, figuresOf, soFar } from '../model/figures';
+import { dateLabel, dayLabel } from '../model/dates';
 import { isPart, wholeAmount, type Part } from '../model/split';
 import { TABLE_NAMES } from '../model/statements';
 import { matcherFor } from '../model/suggest';
-import { catKey } from '../model/text';
-import { addUp } from '../model/totals';
 import { leadsOf } from '../model/leads';
-import { rowsOf } from '../model/work';
 import { categoryLabel, type CategoryName } from './categories';
 import { CategoryInput } from './CategoryInput';
-import { foreign, money, plural, rowMoney } from './format';
+import { foreign, money, rowMoney } from './format';
 import { SplitDialog } from './SplitDialog';
 
 export function Amount({ row }: { row: Txn }) {
@@ -182,43 +178,4 @@ export function placeOf(r: Txn): string {
   if (r.sheetRow) return `${table} row ${r.sheetRow}`;
   if (r.category === undefined) return `${table}, needs a category`;
   return `${table}, ${r.by === 'you' ? 'your choice' : 'filled in for you'}`;
-}
-
-/** What else there is to a figure, when it isn't the bank rows alone. */
-function FromPlanning({ book, category, month, rows }: { book: Book; category: string; month: string; rows: Txn[] }) {
-  const k = catKey(category);
-  const typed = book.typed[month]?.[k];
-  const figures = useMemo(() => figuresOf(book), [book]);
-  const extra = besidesAt(book, figures, month, k);
-  if (typed !== undefined) {
-    return (
-      <p>
-        <strong>{money(typed)}</strong> is typed in for this month{rows.length ? ', and that is what counts instead of these rows' : ''}.
-      </p>
-    );
-  }
-  const column = book.plan.find((c) => c.key === k);
-  if (!extra || !column) return null;
-  return (
-    <p>
-      The formula in your Google sheet {extra < 0 ? 'takes off' : 'adds'} {money(Math.abs(extra))}, so the total is <strong>{money(soFar(book, figures, addUp(rows), column, month))}</strong>.
-    </p>
-  );
-}
-
-/** The rows behind one figure. */
-export function RowsDialog({ book, category, month, names, onChoose, onSplit, onClose }: { book: Book; category: string; month: string; names: CategoryName[]; onChoose: (id: string, category: string) => void; onSplit: (id: string, parts: Part[]) => void; onClose: () => void }) {
-  const rows = rowsOf(book, category, month);
-  const sum = rows.reduce((n, r) => n + (r.kind === 'card' ? r.amount : r.kind === 'account' ? -r.amount : -(r.nzd ?? 0)), 0);
-  return (
-    <Dialog title={`${category}, ${monthLabel(month)}`} onClose={onClose} wide>
-      <p className="muted">{rows.length ? `${plural(rows.length, 'row')}, ${sum < 0 ? `${money(-sum)} in` : `${money(sum)} out`}` : 'No rows this month.'}</p>
-      <FromPlanning book={book} category={category} month={month} rows={rows} />
-      {rows.length > 0 && (
-        <div className="scroll">
-          <RowTable book={book} rows={rows} names={names} onChoose={onChoose} onSplit={onSplit} last="Where" lastFor={placeOf} />
-        </div>
-      )}
-    </Dialog>
-  );
 }

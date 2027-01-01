@@ -1539,6 +1539,11 @@ select {
   border: 0;
   text-align: left;
 }
+/* It is made below the table, where the words are small and grey. */
+#planning-cell {
+  color: var(--text);
+  font-size: 14px;
+}
 /* Below the table, so it opens above its button. It is as long as a sheet has columns that are out of sight. */
 #tab-hidden {
   color: var(--text);
@@ -3014,6 +3019,39 @@ dialog::backdrop {
   min-height: 200px;
   margin: 0 -20px -20px;
   overflow: auto;
+}
+/* A category of a total, with its rows under it. */
+.behind {
+  border-top: 1px solid var(--grid);
+}
+.behind summary {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 18px;
+  background: var(--card);
+  cursor: pointer;
+}
+.behind summary::before {
+  content: '▸';
+  color: var(--muted);
+}
+.behind[open] > summary::before {
+  content: '▾';
+}
+.behind summary:hover {
+  background: var(--accent-soft);
+}
+.behind summary strong {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.behind > p {
+  margin: 0;
+  padding: 0 18px 8px;
 }
 .toast {
   position: fixed;
