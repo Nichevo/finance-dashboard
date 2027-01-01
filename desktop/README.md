@@ -134,6 +134,9 @@ are over are orange and have what the bank rows come to. The ones after them are
   by one, and the rows with year totals and budgets can be hidden.
 - Each year has a budget row to type into. When the rows are years, a year's total can be typed as well, and is
   spread over the months of it that are still ahead.
+- Right-click a figure, or press the menu key, for **Show the rows from your statements**: the bank rows that it is made of, for a month or
+  for a year. A total has them by category. What is typed in, or added by the formula in the sheet, is said as well. Categories
+  can be changed there.
 - A column hides by itself when nothing goes on in it any more: no figures for twelve months, no forecasts and
   no budget. Right-click a heading to hide or show one yourself, or tick **Hidden columns** to see them all.
 - What is left over stays in view beside the months, however far you scroll. The pin on any other heading keeps that column there as
@@ -540,8 +543,8 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
     (`book.ts`) and the bank rows added up (`totals.ts`)
   - planning: rules and formulas (`linear.ts`, `formula.ts`, `entry.ts`) with the names in them (`names.ts`), every
     figure (`figures.ts`), typing (`planEdit.ts`), another year (`planYears.ts`), new categories and groups and moving
-    them (`shape.ts`), expense types (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`), and
-    what the table shows (`planTable.ts`, `planDrop.ts`)
+    them (`shape.ts`), expense types (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`),
+    what the table shows (`planTable.ts`, `planDrop.ts`), and what is behind a figure (`behind.ts`)
   - breakdowns: columns of the plan that no total counts. What the table shows (`detailTable.ts`) and typing
     (`detailEntry.ts`)
   - holdings: every value and forecast (`holdingValues.ts`), what was paid in (`holdings.ts`), returns (`returns.ts`), typing

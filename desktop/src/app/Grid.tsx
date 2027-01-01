@@ -139,6 +139,8 @@ interface Props {
   dropPlace: (from: Heading, col: number, right: boolean) => DropPlace | null;
   /** A right click or double click on a heading. */
   onHeading: (h: Heading) => void;
+  /** A right click on a cell, or the menu key while it is chosen: what can be done with it, at this place in the window. */
+  onMenu?: (c: Cell, x: number, y: number) => void;
 }
 
 interface RowProps {
@@ -203,7 +205,7 @@ interface Edit {
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
 
-export function Grid({ ref, label, size, headWidth, bands, groups, columns, fixed: wanted = 0, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading }: Props) {
+export function Grid({ ref, label, size, headWidth, bands, groups, columns, fixed: wanted = 0, rows, after, foot, openFoot, cell, footCell, selection, onSelect, entry, onType, refer, onPoint, onClear, copy, onPaste, onFill, onOpen, canDrag, dropPlace, onHeading, onMenu }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -337,7 +339,7 @@ export function Grid({ ref, label, size, headWidth, bands, groups, columns, fixe
     return { col, right: x > lefts[col] + columns[col].width / 2 };
   };
   /** The cell under the pointer, in the part of the table that it was pressed in. */
-  const cellUnder = (e: PointerEvent, isLow: boolean): Cell => {
+  const cellUnder = (e: MouseEvent, isLow: boolean): Cell => {
     const row = Math.floor((e.clientY - (isLow ? bottom : body).current!.getBoundingClientRect().top) / high);
     return { row: isLow ? rows.length + clamp(row, foot.length - 1) : clamp(row, last.row), col: columnUnder(e.clientX).col };
   };
@@ -374,6 +376,18 @@ export function Grid({ ref, label, size, headWidth, bands, groups, columns, fixe
     else if (c.row !== selection.to.row || c.col !== selection.to.col) select(c, true);
   };
   const onDouble = (e: MouseEvent) => !pointed.current && !(e.target as HTMLElement).closest('.row-head, .line-head, input') && start(at);
+  const onRight = (e: MouseEvent) => {
+    const target = e.target as HTMLElement;
+    // The menu key lands on the table itself.
+    const isKey = target === box.current;
+    if (!onMenu || (!isKey && (!body.current!.contains(target) || target.closest('input, button, .line-head, .row-head')))) return;
+    e.preventDefault();
+    if (isKey && inFoot) return;
+    const c = isKey ? at : cellUnder(e, false);
+    if (!isKey) select(c);
+    const r = isKey && document.getElementById(`${id}-${c.row}-${c.col}`)?.getBoundingClientRect();
+    onMenu(c, r ? r.left : e.clientX, r ? r.bottom : e.clientY);
+  };
   const onUp = () => {
     if (drag.current === 'fill' && fill) onFill(selection, fill.top, fill.bottom);
     drag.current = null;
@@ -521,6 +535,7 @@ export function Grid({ ref, label, size, headWidth, bands, groups, columns, fixe
       tabIndex={0}
       style={{ '--columns': template, '--size': size, '--row': `${high}px`, '--edge': `${edge}px` } as CSSProperties}
       onScroll={look}
+      onContextMenu={onRight}
       onKeyDown={onKey}
       onCopy={(e) => clip(e)}
       onCut={(e) => clip(e, () => onClear(selection))}

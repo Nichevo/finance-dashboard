@@ -1,10 +1,9 @@
 /** A month's work: taking in new statement files, and settling the rows the tool isn't sure of. */
-import { addStatement, bankColumns, rowMonth, spent, type Book, type Txn } from './book';
+import { addStatement, bankColumns, rowMonth, type Book, type Txn } from './book';
 import { KINDS, type Kind, type Statement } from './statements';
 import { figuresOf, soFar, withForecasts } from './figures';
 import { fillIn, matcherFor } from './suggest';
 import { addUp, rowCount, unplanned, type Totals } from './totals';
-import { catKey } from './text';
 
 /** What a batch of statement files holds for one table. */
 export interface TableNews {
@@ -116,10 +115,6 @@ export function monthSummary(book: Book, month: string, totals: Totals = addUp(b
   };
   return { lines, others: unplanned(book, [month]), spending: sum(false), income: sum(true) };
 }
-
-/** A category's rows in a month, biggest first. */
-export const rowsOf = (book: Book, category: string, month: string) =>
-  book.rows.filter((r) => r.category && catKey(r.category) === catKey(category) && rowMonth(r) === month).sort((a, b) => Math.abs(spent(b)) - Math.abs(spent(a)));
 
 /** The first and last month with a figure. */
 export function monthSpan(book: Book): { first: string; last: string; lastWithRows: string } | null {

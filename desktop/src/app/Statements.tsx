@@ -14,7 +14,8 @@ import { CategoryInput } from './CategoryInput';
 import { Different } from './Different';
 import { dayRange, money, plural } from './format';
 import { MonthPanel } from './MonthPanel';
-import { Amount, Dialog, Mark, Payee, placeOf, RowsDialog, RowTable } from './parts';
+import { Amount, Dialog, Mark, Payee, placeOf, RowTable } from './parts';
+import { RowsDialog } from './RowsDialog';
 import { NotFinal } from './NotFinal';
 import type { Session, State } from './session';
 import { SplitDialog } from './SplitDialog';
@@ -350,7 +351,7 @@ export function Statements({ state, session, month, setMonth, toGoogle }: { stat
       </div>
 
       {pasting && <PasteDialog onAdd={(t) => session.addText(t)} onClose={() => setPasting(false)} />}
-      {open && <RowsDialog book={book} category={open} month={month} names={names} onChoose={choose} onSplit={splitUp} onClose={() => setOpen(null)} />}
+      {open && <RowsDialog book={book} column={{ key: catKey(open), name: open }} when={month} names={names} onChoose={choose} onSplit={splitUp} onClose={() => setOpen(null)} />}
     </div>
   );
 }

@@ -167,6 +167,15 @@ try {
   await until('a category that was dragged to another group is saved', () => bookInFile().plan.find((c) => c.key === 'lunches')?.under === '= car');
   await picture(page, '3 planning');
 
+  // A right click on a figure shows the bank rows that it is made of, also for a whole group.
+  await (await cellOf(page, 'Nov', 'Food, total')).click({ button: 'right' });
+  await page.getByRole('button', { name: /^Show the rows from your statements/ }).click();
+  const behind = page.getByRole('dialog', { name: /^Food, November/ });
+  await behind.locator('details').filter({ hasText: 'Groceries' }).waitFor();
+  await picture(page, '3 what is behind a figure');
+  await page.keyboard.press('Escape');
+  await behind.waitFor({ state: 'detached' });
+
   // What is left over stays beside the months, and so does another column with a click on its pin.
   const startOf = async (name: string) => Math.round((await (await cellOf(page, 'Jan 2027', name)).boundingBox())!.x);
   const leftOver = await startOf('Left over');
