@@ -3,6 +3,7 @@
  * A block is a total with its parts behind it, and folds away to the total alone.
  */
 import type { Book, PlanColumn } from './book';
+import { asColumn, type Borrowed } from './borrowed';
 import { addMonths, monthRange } from './dates';
 import { budgetAt, type Figures } from './figures';
 import { measureAt, measureName, measureOver, measuresOf, type Measure } from './measures';
@@ -36,6 +37,8 @@ export interface TableColumn {
   colour?: string;
   /** Set when it isn't in the plan, but worked out from a column that is. `income` is the key of the total of all income. */
   measure?: Measure & { income?: string };
+  /** Set when it is a column of another table, which is kept in view here as well. */
+  from?: Borrowed;
 }
 
 export interface Block {
@@ -98,10 +101,12 @@ export interface TableOptions {
   all?: boolean;
   /** Columns that come first, in a block of their own, in this order. */
   kept?: string[];
+  /** The ones of those that come from another table. */
+  borrowed?: Borrowed[];
 }
 
 /** The columns in view, block by block. */
-export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new Map(), all, kept = [] }: TableOptions): Block[] {
+export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new Map(), all, kept = [], borrowed = [] }: TableOptions): Block[] {
   const plan = mainOf(book.plan);
   const heads = headsOf(plan);
   const income = moneyIn(plan);
@@ -122,7 +127,7 @@ export function blocksOf(book: Book, f: Figures, { folded, months, hidden = new 
 
   const blocks: Block[] = kept.length ? [{ key: KEPT, name: 'Fixed', folds: false, open: true, columns: [] }] : [];
   const isKept = new Set(kept);
-  const taken = new Map<string, TableColumn>();
+  const taken = new Map<string, TableColumn>(borrowed.map((b) => [b.key, asColumn(b)]));
   let groups = 0;
   const add = (key: string, name: string, columns: PlanColumn[], folds: boolean) => {
     const block: Block = { key, name, folds, open: !folds || !folded.has(key), columns: [] };
@@ -239,11 +244,12 @@ export const yearsOf = (f: Pick<Figures, 'months'>) => [...new Set(f.months.map(
 export const lastTwelve = (f: Figures) => (f.over ? monthRange(addMonths(f.over, -11), f.over) : []);
 export const nextTwelve = (f: Figures) => (f.over ? monthRange(addMonths(f.over, 1), addMonths(f.over, 12)) : []);
 
-type Cell = Pick<TableColumn, 'key' | 'income' | 'measure'>;
+type Cell = Pick<TableColumn, 'key' | 'income' | 'measure' | 'from'>;
 
 /** The figure in a cell. Undefined when it is empty. */
 export function cellAt(book: Book, f: Figures, row: TableRow, c: Cell): number | undefined {
   if (row.is === 'now') return undefined;
+  if (c.from) return c.from.at(row);
   if (c.measure) return measureAt(book, f, row, c.measure, c.measure.income);
   if (row.is === 'month') return f.at(row.when, c.key);
   const year = () => f.sum(f.months.filter((m) => m.startsWith(row.when)), c.key);
@@ -253,4 +259,4 @@ export function cellAt(book: Book, f: Figures, row: TableRow, c: Cell): number |
 }
 
 /** The figure for some months together. */
-export const sumAt = (f: Figures, months: string[], c: Cell): number | undefined => (c.measure ? measureOver(c.measure, f, months, c.measure.income) : f.sum(months, c.key));
+export const sumAt = (f: Figures, months: string[], c: Cell): number | undefined => (c.from ? c.from.over(months) : c.measure ? measureOver(c.measure, f, months, c.measure.income) : f.sum(months, c.key));

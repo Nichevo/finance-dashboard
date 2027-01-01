@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { Book } from '../model/book';
+import { borrowedIn, type Table } from '../model/borrowed';
 import { addMonths, dateLabel, monthOf, monthShort } from '../model/dates';
 import { writeEntry, type Entry } from '../model/entry';
 import { figuresOf } from '../model/figures';
@@ -13,8 +14,10 @@ import { catKey } from '../model/text';
 import { readWorth } from '../model/worthEntry';
 import { yearAfter } from './addYear';
 import { Bar, sumText } from './Bar';
+import { BorrowDialog, borrowedTitle, BorrowedBar, borrowing, FromTable, roomFor } from './Borrowed';
+import { borrowedCell, borrowedCopy } from './borrowedWords';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
-import { useChosen } from './chosen';
+import { useChosen, type Place } from './chosen';
 import { dropFixed, FIXED_HINT, pinFor } from './fixed';
 import { list, money, plural } from './format';
 import { Beside, HistoryGraph, OnTrackGraph, ReturnGraph, useGraphs, useOnTrack } from './Graphs';
@@ -24,7 +27,7 @@ import { BOTTOM, figureOf, figureText, holdingSays, isBottom, THIN, timeText, ty
 import type { Session, State } from './session';
 import { SharesDialog } from './SharesDialog';
 import { Choices, HeadTools, shortMonth, SizeButtons, TableTools, YearHead, yearTick } from './TableTools';
-import { breakable, readOver, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
+import { breakable, readOver, showing, USUAL, useSaved, useYears, widthFor, widthOfText, type TableView } from './tableView';
 import { NotYet } from './parts';
 
 const SHOW: Record<Show, string> = { worth: 'Value', paid: 'Paid in', gain: 'Gain', rate: 'Return' };
@@ -50,11 +53,29 @@ const figureName = (c: HoldingColumn) => (c.is !== 'one' && c.is !== 'total' ? '
 const HEAD = 158;
 const FOOT = (Object.keys(BOTTOM) as Summary[]).map((is) => ({ is, when: is === 'expected' ? GROWTH : '' }));
 
-export function Holdings({ state, session, toGoogle, toWorkbook }: { state: State; session: Session; toGoogle: () => void; toWorkbook: (key: string) => void }) {
+interface Props {
+  state: State;
+  session: Session;
+  toGoogle: () => void;
+  toWorkbook: (key: string) => void;
+  /** The cell to open on, when you come from another table. Its key is a column's own id. */
+  first?: Place;
+  /** Goes to a cell of another table. */
+  toTable: (table: Table, at: Place) => void;
+}
+
+/** The view with this cell in it as well. */
+function withPlace(view: View, { when, key }: Place, book: Book, over: string): View {
+  const [show, its] = [key.slice(0, key.indexOf(' ')) as Show, keyIn(key)];
+  const block = book.holdings.find((h) => h.key === its)?.is;
+  return { ...showing(view, when, over), show: SHOWS.filter((s) => s === show || view.show.includes(s)), folded: view.folded.filter((k) => k !== block) };
+}
+
+export function Holdings({ state, session, toGoogle, toWorkbook, first, toTable }: Props) {
   const { book } = state;
   const figures = useMemo(() => figuresOf(book), [book]);
   const w = useMemo(() => worthsOf(book, figures), [book, figures]);
-  const [view, setView] = useSaved('holdings view', readView);
+  const [view, setView] = useSaved('holdings view', readView, first && ((v) => withPlace(v, first, book, w.last)));
   const graphs = useGraphs();
   const track = useOnTrack(book, state.app.part, session.clock, graphs.isOn);
   const grid = useRef<GridHandle>(null);
@@ -62,6 +83,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
   /** The one whose window is open, or null for a new one. */
   const [setting, setSetting] = useState<{ holding: Holding | null } | null>(null);
   const [hasShares, setHasShares] = useState(false);
+  const [isBorrowing, setBorrowing] = useState(false);
   const today = session.today();
   const thisMonth = monthOf(today);
 
@@ -73,7 +95,9 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
   const rows = useMemo(() => rowsFrom(book, time, { from, folded: foldedYears, totals, budgets: false }), [book, time, from, foldedYears, totals]);
   const all = useMemo((): Row[] => [...rows, ...FOOT], [rows]);
   const hidden = useMemo(() => hiddenHoldings(book, w), [book, w]);
-  const blocks = useMemo(() => holdingBlocks(book, w, { shows: view.show, folded: new Set(view.folded), months: w.months.filter((m) => m >= from), hidden, all: view.hidden, kept: view.kept }), [book, w, view.show, view.folded, view.hidden, view.kept, from, hidden]);
+  /** The fixed columns that come from another table. */
+  const borrowed = useMemo(() => borrowedIn(view.kept, book, figures), [view.kept, book, figures]);
+  const blocks = useMemo(() => holdingBlocks(book, w, { shows: view.show, folded: new Set(view.folded), months: w.months.filter((m) => m >= from), hidden, all: view.hidden, kept: view.kept, borrowed }), [book, w, view.show, view.folded, view.hidden, view.kept, from, hidden, borrowed]);
   const fixed = blocks[0]?.key === KEPT ? blocks[0].columns.length : 0;
   const columns = useMemo(() => blocks.flatMap((b) => b.columns), [blocks]);
   /** Then the names stand over the figures, in a line of their own. */
@@ -92,7 +116,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
         const own = b.columns.filter((x) => x.key === c.key);
         const also = c.also && b.open ? `+${c.also.length} hidden` : '';
         const says = [c.hidden && whyAway(w, c.key, c.hidden), c.also && `It also counts ${list(c.also)}, which ${c.also.length > 1 ? 'are' : 'is'} hidden.`].filter(Boolean);
-        const title = `${c.name}${says.length ? `. ${says.join(' ')}` : ''}`;
+        const title = c.from ? borrowedTitle(c.from) : `${c.name}${says.length ? `. ${says.join(' ')}` : ''}`;
         const head = (
           <>
             {c.folds && (
@@ -103,22 +127,23 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
             <span>
               {breakable(c.heading)}
               {also && <small> {also}</small>}
+              {c.from && <FromTable of={c.from} />}
             </span>
             <HeadTools
               name={c.name}
               isHidden={!!c.hidden}
               keeping={pinFor(view.kept, c.key, (kept) => setView({ kept }))}
               onShow={c.is === 'one' ? (isShown) => showColumn(c, isShown) : undefined}
-              onChange={c.is === 'one' ? () => setSetting({ holding: c.of[0] }) : undefined}
-              changeHint="Change what it is, or what goes into it"
+              onChange={c.from ? () => setBorrowing(true) : c.is === 'one' ? () => setSetting({ holding: c.of[0] }) : undefined}
+              changeHint={c.from ? 'Choose columns from other tables' : 'Change what it is, or what goes into it'}
             />
           </>
         );
         const isFirst = c === b.columns[0];
-        const look = ['cell', c.colour ?? holdingColour(b), c.is === 'one' ? '' : c.is === 'total' ? 'total' : 'subtotal', c.hidden ? 'away' : ''].filter(Boolean).join(' ');
-        const bold = c.is !== 'one';
-        const least = Math.max(b.columns.length === own.length && !b.folds ? widthOfText(b.name, true) + 20 : 0, widthOfText(also, false) + 14, isWide ? widthFor(c.heading, { bold, lines: 2, folds: !!c.folds }, []) : 0);
-        const widths = own.map((x) => widthFor(isWide ? figureName(x) : c.heading, { bold, folds: !isWide && !!c.folds }, texts.map((line) => line[columns.indexOf(x)].text)));
+        const look = ['cell', c.colour ?? holdingColour(b), c.is === 'one' || (c.from && !c.from.total) ? '' : c.is === 'total' || c.from ? 'total' : 'subtotal', c.hidden ? 'away' : ''].filter(Boolean).join(' ');
+        const bold = c.from ? c.from.total : c.is !== 'one';
+        const least = Math.max(roomFor(c.from).least, b.columns.length === own.length && !b.folds ? widthOfText(b.name, true) + 20 : 0, widthOfText(also, false) + 14, isWide ? widthFor(c.heading, { bold, lines: c.from ? 1 : 2, folds: !!c.folds }, []) : 0);
+        const widths = own.map((x) => widthFor(isWide ? figureName(x) : c.heading, { bold, folds: !isWide && !!c.folds, lines: isWide ? undefined : roomFor(c.from).lines }, texts.map((line) => line[columns.indexOf(x)].text)));
         const more = Math.max(0, least - widths.reduce((n, width) => n + width, 0)) / own.length;
         own.forEach((x, i) =>
           gridColumns.push({
@@ -185,6 +210,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
     rows: all,
     start: { row: now < 0 ? Math.max(0, rows.length - 1) : now, col: Math.max(0, columns.findIndex((c, i) => i >= fixed && c.is === 'one')) },
     again: [from, view.rows, view.size],
+    first,
     // Another figure of the same, or else the total for its kind when it folded away.
     headOf: (id) => {
       const key = keyIn(id);
@@ -293,6 +319,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
       return e ?? (n === undefined ? null : as === 'money' ? Math.round(n * 100) / 100 : n);
     },
     textOf: (r, c) => {
+      if (c.from) return isBottom(r) ? '' : borrowedCopy(c.from, c.from.at(r));
       const { n, as } = figureOf(w, r, c);
       return n === undefined ? '' : as === 'percent' ? writeGrowth(Math.round(n * 1000) / 1000) : String(as === 'rate' ? n : Math.round(n * 100) / 100);
     },
@@ -309,7 +336,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
   const at = { row: all[chosen.at.row], column: columns[chosen.at.col] };
   /** The month that the graphs are at. */
   const inMonth = isBottom(at.row) || at.row.is === 'now' ? w.last : spanOf(w, at.row)[1];
-  const said = holdingSays(book, w, figures, at.row, at.column);
+  const said = at.column.from ? { figure: '', says: '', more: '' } : holdingSays(book, w, figures, at.row, at.column);
   const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => {
     const { n, as } = figureOf(w, r, c);
     return n === undefined || as !== 'money' ? [] : [{ n, show: c.show }];
@@ -332,6 +359,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
   const more = yearAfter({ book, figures, session, byYear, hint: 'In Planning as well, going on like the year before it', goTo: (row) => goTo({ row }, 'well') });
   const adds = [
     { is: 'holding', name: 'Investment, loan or account…', hint: 'Anything that you own or owe', add: () => setSetting({ holding: null }) },
+    borrowing('holdings', () => setBorrowing(true)),
     more.inMenu,
   ];
 
@@ -343,34 +371,38 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
           <Choices label="Figures" all={SHOW} chosen={view.show} onChoose={(show) => changeView({ show })} />
         </TableTools>
       </header>
-      <Bar
-        key={`${at.row.is} ${at.row.when} ${at.column.id}`}
-        name={at.column.name}
-        onColumn={at.column.is === 'one' ? () => setSetting({ holding: at.column.of[0] }) : undefined}
-        where={`${isWide && figureName(at.column) && !isBottom(at.row) ? `${figureName(at.column)}, ` : ''}${timeText(book, w, at.row)}`}
-        text={entry(chosen.at)}
-        onType={(text) => onType(chosen.at, text)}
-        onDone={() => grid.current?.focus()}
-        figure={said.figure}
-        says={said.says}
-        more={isSummed ? sumText(picked.map((p) => p.n), money) : said.more}
-      >
-        {(send) =>
-          isExpected ? (
-            <span className="ways">
-              <button onClick={() => send('')}>Back to its forecast</button>
-            </span>
-          ) : (
-            byPrices && (
+      {at.column.from ? (
+        <BorrowedBar book={book} figures={figures} row={at.row} column={at.column.from} sum={isSummed ? sumText(picked.map((p) => p.n), money) : undefined} onColumn={() => setBorrowing(true)} go={toTable} />
+      ) : (
+        <Bar
+          key={`${at.row.is} ${at.row.when} ${at.column.id}`}
+          name={at.column.name}
+          onColumn={at.column.is === 'one' ? () => setSetting({ holding: at.column.of[0] }) : undefined}
+          where={`${isWide && figureName(at.column) && !isBottom(at.row) ? `${figureName(at.column)}, ` : ''}${timeText(book, w, at.row)}`}
+          text={entry(chosen.at)}
+          onType={(text) => onType(chosen.at, text)}
+          onDone={() => grid.current?.focus()}
+          figure={said.figure}
+          says={said.says}
+          more={isSummed ? sumText(picked.map((p) => p.n), money) : said.more}
+        >
+          {(send) =>
+            isExpected ? (
               <span className="ways">
-                <button title="What it comes to with the prices of that day" onClick={() => session.usePrices(at.row.when, byPrices.h.key, `using the price of ${byPrices.h.name}`)}>
-                  Use the prices: {figureText({ n: byPrices.n, as: byPrices.h.is === 'rate' ? 'rate' : 'money' }, true)}
-                </button>
+                <button onClick={() => send('')}>Back to its forecast</button>
               </span>
+            ) : (
+              byPrices && (
+                <span className="ways">
+                  <button title="What it comes to with the prices of that day" onClick={() => session.usePrices(at.row.when, byPrices.h.key, `using the price of ${byPrices.h.name}`)}>
+                    Use the prices: {figureText({ n: byPrices.n, as: byPrices.h.is === 'rate' ? 'rate' : 'money' }, true)}
+                  </button>
+                </span>
+              )
             )
-          )
-        }
-      </Bar>
+          }
+        </Bar>
+      )}
       <Beside
         onHide={graphs.hide}
         graphs={
@@ -406,7 +438,7 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
           onOpen={(c) => all[c.row].is === 'year' && all[c.row].when && years.turn(all[c.row].when)}
           canDrag={(h) => h.band === undefined && (h.col < fixed ? columns.slice(0, fixed).some((c) => c.key !== columns[h.col].key) : fixed > 0)}
           dropPlace={(h, col, right) => (col < fixed ? dropFixed(columns, fixed, h.col, col, right, view.kept, (kept) => setView({ kept })) : null)}
-          onHeading={(h) => h.band === undefined && columns[h.col].is === 'one' && setSetting({ holding: columns[h.col].of[0] })}
+          onHeading={(h) => h.band === undefined && (columns[h.col].from ? setBorrowing(true) : columns[h.col].is === 'one' && setSetting({ holding: columns[h.col].of[0] }))}
         />
       </Beside>
       <footer className="key small muted">
@@ -427,11 +459,13 @@ export function Holdings({ state, session, toGoogle, toWorkbook }: { state: Stat
       </footer>
       {dialog}
       {sharesDialog}
+      {isBorrowing && <BorrowDialog book={book} figures={figures} into="holdings" kept={view.kept} onKeep={(kept) => setView({ kept })} onClose={() => (setBorrowing(false), grid.current?.focus())} />}
     </div>
   );
 }
 
 function textOf(book: Book, w: Worths, r: Row, c: HoldingColumn): GridText {
+  if (c.from) return isBottom(r) ? { text: '' } : borrowedCell(c.from, c.from.at(r));
   const its = figureOf(w, r, c);
   const isMonth = r.is === 'month';
   const isAhead = r.is === 'month' && r.ahead;

@@ -1,4 +1,5 @@
 /** The columns of a big table that stay in view beside the months. Each screen keeps their keys in its view, as `kept`. */
+import { isBorrowed } from '../model/borrowed';
 import type { DropPlace } from './Grid';
 
 /** The kept columns with this one in front of another of them, or behind them all. */
@@ -12,6 +13,7 @@ export function withKept(kept: string[], key: string, before?: string): string[]
 /** What the pin in a heading shows and does. */
 export const pinFor = (kept: string[], key: string, onKeep: (kept: string[]) => void) => ({
   isKept: kept.includes(key),
+  ...(isBorrowed(key) ? { letGoHint: 'Take it out of this table' } : {}),
   onKeep: (isKept: boolean) => onKeep(isKept ? withKept(kept, key) : kept.filter((k) => k !== key)),
 });
 

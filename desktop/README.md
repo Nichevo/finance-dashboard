@@ -142,6 +142,11 @@ are over are orange and have what the bank rows come to. The ones after them are
 - What is left over stays in view beside the months, however far you scroll. The pin on any other heading keeps that column there as
   well, and so does dragging the heading there. Drag them to change their order, and click the pin again to put one back in its own place.
   In a window that is too small for all of them they still come first, but scroll along.
+- **+ Add → Column from another table** puts columns of **Holdings** and **Breakdowns** beside the months as well, such as what a loan comes to
+  at the end of the month, next to what is left over. Holdings and Breakdowns can have columns of the other two in the same way. They are the
+  same figures, with the name of their table under the heading, and are changed there: the line above the table has a link to the cell. In the
+  row of a year they have what their own table has there, so for what something is worth that is the end of the year. While you try something
+  out in Planning, they go along with it. Which ones there are is kept on this PC.
 - Expense types, such as needs and wants, add up categories from every group. The ✎ beside them opens the
   list of categories, to tick what each type counts.
 - Percentages of income and averages stand beside the totals: for each month by itself, and over the six months up to it. You choose what
@@ -545,6 +550,7 @@ An app that shows the figures of this tool has **Type something in** on Home: a 
     figure (`figures.ts`), typing (`planEdit.ts`), another year (`planYears.ts`), new categories and groups and moving
     them (`shape.ts`), expense types (`planTypes.ts`), percentages (`measures.ts`), hidden columns (`planHide.ts`),
     what the table shows (`planTable.ts`, `planDrop.ts`), and what is behind a figure (`behind.ts`)
+  - columns that one table shows from another (`borrowed.ts`)
   - breakdowns: columns of the plan that no total counts. What the table shows (`detailTable.ts`) and typing
     (`detailEntry.ts`)
   - holdings: every value and forecast (`holdingValues.ts`), what was paid in (`holdings.ts`), returns (`returns.ts`), typing

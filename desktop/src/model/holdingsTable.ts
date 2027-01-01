@@ -3,6 +3,7 @@
  * what everything is worth, what was paid in, what it gained and what it returned: one of these, or more side by side.
  */
 import type { Book } from './book';
+import { asHolding, type Borrowed } from './borrowed';
 import { addMonths } from './dates';
 import { valueDate, type Holding, type Sums, type Worths } from './holdings';
 import type { Hidden, Why } from './planHide';
@@ -24,8 +25,8 @@ export interface HoldingColumn {
   leads: boolean;
   /** What it says over the column. */
   heading: string;
-  /** One of them, or something about all that are in its block: what they are worth, or one more figure about that. */
-  is: 'one' | 'total' | 'added' | 'growth' | 'return';
+  /** One of them, something about all that are in its block (what they are worth, or one more figure about that), or a column of another table. */
+  is: 'one' | 'total' | 'added' | 'growth' | 'return' | 'other';
   /** What it is about. */
   of: Holding[];
   sums: Sums;
@@ -39,6 +40,8 @@ export interface HoldingColumn {
   colour?: string;
   /** Set on a total that is kept in view: the block that still folds away behind it. */
   folds?: { key: string; open: boolean };
+  /** Set when it is a column of another table, which is kept in view here as well. */
+  from?: Borrowed;
 }
 
 export const columnId = (key: string, show: Show) => `${show} ${key}`;
@@ -79,10 +82,12 @@ export interface HoldingOptions {
   all?: boolean;
   /** What comes first, by key, in a block of its own and in this order. */
   kept?: string[];
+  /** The ones of those that come from another table. */
+  borrowed?: Borrowed[];
 }
 
 /** The columns in view, block by block. */
-export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, months, hidden = new Map(), all, kept = [] }: HoldingOptions): HoldingBlock[] {
+export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, months, hidden = new Map(), all, kept = [], borrowed = [] }: HoldingOptions): HoldingBlock[] {
   const { holdings } = book;
   const shows = SHOWS.filter((s) => some.includes(s));
   const isShown = (h: Holding) => all || !hidden.has(h.key);
@@ -94,7 +99,7 @@ export function holdingBlocks(book: Book, w: Worths, { shows: some, folded, mont
     return own.map((show, i) => column({ key: h.key, name: h.name, heading: h.name, show, is: 'one', of: [h], sums, ...(earns ? { earns } : {}), ...(why ? { hidden: why } : {}) }, !i));
   };
   const blocks: HoldingBlock[] = [];
-  const taken: HoldingColumn[] = [];
+  const taken: HoldingColumn[] = borrowed.map(asHolding);
   let apartSoFar = 0;
   const add = (key: string, name: string, columns: HoldingColumn[], folds = false) => {
     if (!columns.length) return;
@@ -170,6 +175,8 @@ const returnOf = (its: Earned | undefined): HoldingFigure => ({ n: rateOf(its), 
 
 export function holdingAt(w: Worths, row: TableRow, c: HoldingColumn): HoldingFigure {
   if (row.is === 'now') return { as: 'money' };
+  // Only dollars are added up, so anything else counts as a rate here.
+  if (c.from) return { n: c.from.at(row), as: c.from.as === 'money' || c.from.as === 'percent' ? c.from.as : 'rate' };
   const [from, to] = spanOf(w, row);
   if (c.is === 'added') return { n: c.sums.added(from, to), as: 'money' };
   if (c.is === 'growth') return { n: c.sums.growth(from, to), as: 'money' };

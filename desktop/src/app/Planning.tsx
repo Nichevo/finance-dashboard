@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { behind } from '../model/behind';
+import { borrowedIn, TABLES, type Table } from '../model/borrowed';
 import type { Book, PlanColumn } from '../model/book';
 import { monthLabel, monthOf } from '../model/dates';
 import { looksBack, readEntry, writeEntry, type Entry } from '../model/entry';
@@ -17,13 +18,16 @@ import { planWith, shape, type Change } from '../model/shape';
 import { catKey } from '../model/text';
 import { addUp, rowCount, total, unplanned } from '../model/totals';
 import { yearAfter } from './addYear';
+import { sumText } from './Bar';
 import { cellsIn, DONE, editing, type Cells, type Copied, type Did } from './blockEdit';
 import { allNames } from './categories';
+import { BorrowDialog, borrowedTitle, BorrowedBar, borrowing, FromTable, roomFor } from './Borrowed';
+import { borrowedCell, borrowedCopy, borrowedText } from './borrowedWords';
 import { CellBar } from './CellBar';
 import { useChosen, type Place } from './chosen';
 import type { EntryBoxHandle } from './EntryBox';
 import { dropFixed, FIXED_HINT, pinFor } from './fixed';
-import { list, percent, plural, whole } from './format';
+import { list, money, percent, plural, whole } from './format';
 import { calledIn, whyNot } from './formulaWords';
 import { Beside, PlanningGraphs, useGraphs } from './Graphs';
 import { Grid, type Cell, type GridHandle, type GridText, type Heading } from './Grid';
@@ -41,7 +45,7 @@ import { TypesDialog } from './TypesDialog';
 
 const HEAD = 112;
 /** The window that is open to change the plan in. */
-type Shaping = { is: 'column'; subject: Subject } | { is: 'types' | 'measures'; isNew?: boolean };
+type Shaping = { is: 'column'; subject: Subject } | { is: 'types' | 'measures'; isNew?: boolean } | { is: 'borrowed' };
 
 interface Props {
   state: State;
@@ -49,10 +53,11 @@ interface Props {
   toGoogle: () => void;
   /** The cell to open on, when you come from what is behind it. */
   first?: Place;
-  toBreakdowns: (at: Place) => void;
+  /** Goes to a cell of another table. */
+  toTable: (table: Table, at: Place) => void;
 }
 
-export function Planning({ state, session, toGoogle, first, toBreakdowns }: Props) {
+export function Planning({ state, session, toGoogle, first, toTable }: Props) {
   const tries = usePlanTries(session, state.book);
   /** The plan, with what is being tried out. */
   const { book } = tries;
@@ -82,7 +87,9 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const months = useMemo(() => figures.months.filter((m) => m >= from), [figures, from]);
   /** The columns that stay beside the months. */
   const kept = useMemo(() => keptIn(plan, { kept: view.kept }), [plan, view.kept]);
-  const blocks = useMemo(() => blocksOf(book, figures, { folded, months, hidden, all: view.hidden, kept }), [book, figures, folded, months, hidden, view.hidden, kept]);
+  /** The ones of those that come from another table. */
+  const borrowed = useMemo(() => borrowedIn(kept, book, figures), [kept, book, figures]);
+  const blocks = useMemo(() => blocksOf(book, figures, { folded, months, hidden, all: view.hidden, kept, borrowed }), [book, figures, folded, months, hidden, view.hidden, kept, borrowed]);
   const fixed = blocks[0]?.key === KEPT ? blocks[0].columns.length : 0;
   const heads = useMemo(() => headsOf(plan), [plan]);
   const types = useMemo(() => new Set(typesOf(plan).map((c) => c.key)), [plan]);
@@ -106,7 +113,8 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const showColumn = (c: { key: string; name: string }, isShown: boolean) => session.plan((b) => withShown(b, figuresOf(b), c.key, isShown), ...hiding(c.name, isShown));
   /** Opens the window that this column, or everything in this block, is changed in. */
   const shapeColumn = (c: TableColumn) => {
-    if (c.measure) setShaping({ is: 'measures' });
+    if (c.from) setShaping({ is: 'borrowed' });
+    else if (c.measure) setShaping({ is: 'measures' });
     else if (types.has(c.key)) setShaping({ is: 'types' });
     else setShaping({ is: 'column', subject: { key: c.key, name: byKey.get(c.key)?.name ?? c.name } });
   };
@@ -126,10 +134,10 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           ].filter(Boolean);
           return {
             key: `${b.key}|${c.key}`,
-            width: Math.ceil(Math.max(alone, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.total, words: c.words, folds: c.open !== undefined && !isHead }, figs)) * view.size),
+            width: Math.ceil(Math.max(alone, roomFor(c.from).least, widthOfText(also, false) + 14, widthFor(c.heading, { bold: c.total, words: c.words, folds: c.open !== undefined && !isHead, lines: roomFor(c.from).lines }, figs)) * view.size),
             words: c.words,
             className: ['cell', c.colour ?? colourOf(blocks, n), c.total ? (c.depth ? 'subtotal' : 'total') : '', c.words ? 'words' : '', c.hidden ? 'away' : '', i ? '' : 'first'].filter(Boolean).join(' '),
-            title: `${isHead ? `${b.name}, total` : c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
+            title: c.from ? borrowedTitle(c.from) : `${isHead ? `${b.name}, total` : c.name}${says.length ? `. ${says.join(' ')}` : ''}`,
             head: (
               <>
                 {c.open !== undefined && !isHead && (
@@ -140,15 +148,16 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
                 <span className={c.uncounted && !c.words ? 'uncounted' : undefined}>
                   {breakable(c.heading)}
                   {also && <small> {also}</small>}
+                  {c.from && <FromTable of={c.from} />}
                 </span>
                 <HeadTools
                   name={c.name}
                   isHidden={!!c.hidden}
-                  onShow={c.measure ? undefined : (isShown) => showColumn(c, isShown)}
+                  onShow={c.measure || c.from ? undefined : (isShown) => showColumn(c, isShown)}
                   keeping={pinFor(kept, c.key, (kept) => setView({ kept }))}
                   hideHint={isHead || (b.key === KEPT && heads.has(c.key) && !c.depth) ? 'Hide the whole group' : undefined}
                   onChange={() => shapeColumn(c)}
-                  changeHint={c.measure ? 'Choose the percentages and averages' : b.key === TYPES ? 'Choose what counts in it' : 'Change its name or its group'}
+                  changeHint={c.from ? 'Choose columns from other tables' : c.measure ? 'Choose the percentages and averages' : b.key === TYPES ? 'Choose what counts in it' : 'Change its name or its group'}
                 />
               </>
             ),
@@ -290,18 +299,23 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   /** What a cell is called in a formula that is typed into another one. Only a year's own row has all of it. */
   const refer = (from: Cell, to: Cell): string | null => {
     const [r, there] = [rows[from.row], rows[to.row]];
+    const other = columns[to.col].from;
+    // A year of another table isn't always everything in it added up, so only its months go into a formula.
+    if (other) return other.formula && r.is === 'month' && there.is === 'month' ? calledIn({ when: r.when, key: columns[from.col].key }, { when: there.when, key: other.formula }, called) : null;
     return there.is === (r.is === 'month' ? 'month' : 'year') ? calledIn({ when: r.when, key: columns[from.col].key }, { when: there.when, key: columns[to.col].key }, called) : null;
   };
   const contentOf = (r: TableRow, c: TableColumn): Entry | null => {
     const column = canType(r, c);
     if (column?.holds === 'words') return book.words[r.when]?.[c.key] ?? null;
     const v = cellAt(book, figures, r, c);
+    if (c.from && c.from.as !== 'money') return v ?? null;
     const parts = c.measure?.as === 'share' ? 1000 : 100;
     return (column && entryAt(book, column, r.when, figures.over)) ?? (v === undefined ? null : Math.round(v * parts) / parts);
   };
   const copyOf = (r: TableRow, c: TableColumn): string => {
     if (c.words) return (book.words[r.when]?.[c.key] ?? '').replace(/\s+/g, ' ');
     const v = cellAt(book, figures, r, c);
+    if (c.from) return borrowedCopy(c.from, v);
     if (c.measure) return v === undefined ? '' : c.measure.as === 'share' ? `${Math.round(v * 1000) / 10}%` : String(Math.round(v * 100) / 100);
     return String(Math.round((v ?? 0) * 100) / 100);
   };
@@ -319,7 +333,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
     const r = rows[at.row];
     const c = columns[at.col];
     if (r.is === 'year') years.turn(r.when);
-    else if (r.is === 'month' && !r.ahead && !c.measure && !byKey.get(c.key)?.holds) setOpen({ column: c, when: r.when });
+    else if (r.is === 'month' && !r.ahead && !c.measure && !c.from && !byKey.get(c.key)?.holds) setOpen({ column: c, when: r.when });
   };
   /** Whether what this figure is about has columns on Breakdowns. */
   const isBrokenDown = (r: TableRow, c: TableColumn) => (r.is === 'month' || r.is === 'year') && plan.some((p) => p.detail && p.under === c.key && !hidden.has(p.key));
@@ -327,6 +341,11 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
   const onMenu = (at: Cell, x: number, y: number) => {
     const [r, c] = [rows[at.row], columns[at.col]];
     if (!r || !c || c.words || r.is === 'now') return;
+    const other = c.from;
+    if (other) {
+      if (r.is === 'month' || r.is === 'year') menu.current!.openAt(x, y, [[{ name: `Go to it in ${TABLES[other.from]}`, hint: 'Where it can be changed', go: () => toTable(other.from, { when: r.when, key: other.own }) }]]);
+      return;
+    }
     const isFigure = (r.is === 'month' || r.is === 'year') && !c.measure;
     const b = isFigure ? behind(book, figures, c.key, monthsBehind(figures, r.when)) : null;
     const hasSome = !!b && b.parts.length + b.own.length > 0;
@@ -345,7 +364,7 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
     menu.current!.openAt(x, y, [
       [
         { name: 'Show the rows from your statements', hint, go: hasSome ? () => setOpen({ column: c, when: r.when }) : undefined },
-        ...(isBrokenDown(r, c) ? [{ name: 'See what’s behind it', hint: 'On Breakdowns', go: () => toBreakdowns({ when: r.when, key: c.key }) }] : []),
+        ...(isBrokenDown(r, c) ? [{ name: 'See what’s behind it', hint: 'On Breakdowns', go: () => toTable('breakdowns', { when: r.when, key: c.key }) }] : []),
       ],
     ]);
   };
@@ -384,11 +403,12 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           { is: 'measure', name: 'Percentage or average…', hint: 'Of any total, group or category', add: () => setShaping({ is: 'measures', isNew: true }) },
         ]
       : []),
+    borrowing('planning', () => setShaping({ is: 'borrowed' })),
     more.inMenu,
   ];
 
   const at = { row: rows[chosen.at.row], column: columns[chosen.at.col] };
-  const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' ? [] : (cellAt(book, figures, r, c) ?? [])));
+  const picked = cellsIn(cells, chosen).flatMap(({ r, c }) => (c.words || c.measure?.as === 'share' || (c.from && c.from.as !== 'money') ? [] : (cellAt(book, figures, r, c) ?? [])));
   const later = rows.slice(chosen.at.row + 1).filter((r) => r.is === 'month' && r.ahead);
   /** The chosen cell stays in view when other columns come beside it. */
   const changeView = (v: Partial<View>) => {
@@ -443,26 +463,30 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
           </button>
         </p>
       )}
-      <CellBar
-        key={`${at.row.is} ${at.row.when} ${at.column.key}`}
-        box={bar}
-        book={book}
-        figures={figures}
-        bankRows={at.row.is === 'month' ? rowCount(bank, at.column, at.row.when) : 0}
-        bankSum={at.row.is === 'month' && byKey.has(at.column.key) ? total(bank, byKey.get(at.column.key)!, at.row.when) : 0}
-        row={at.row}
-        column={at.column}
-        plan={byKey.get(at.column.key)}
-        text={entry(chosen.at, true)}
-        picked={picked}
-        later={later.length}
-        onType={(text) => onType(chosen.at, text)}
-        onDone={() => grid.current?.focus()}
-        onAll={(e) => put(later.map((r) => ({ when: r.when, key: at.column.key, entry: e })), 'filling')}
-        onRows={() => onOpen(chosen.at)}
-        onBreakdown={isBrokenDown(at.row, at.column) ? () => toBreakdowns({ when: at.row.when, key: at.column.key }) : undefined}
-        onColumn={() => shapeColumn(at.column)}
-      />
+      {at.column.from ? (
+        <BorrowedBar book={book} figures={figures} row={at.row} column={at.column.from} sum={picked.length > 1 ? sumText(picked, money) : undefined} onColumn={() => shapeColumn(at.column)} go={toTable} />
+      ) : (
+        <CellBar
+          key={`${at.row.is} ${at.row.when} ${at.column.key}`}
+          box={bar}
+          book={book}
+          figures={figures}
+          bankRows={at.row.is === 'month' ? rowCount(bank, at.column, at.row.when) : 0}
+          bankSum={at.row.is === 'month' && byKey.has(at.column.key) ? total(bank, byKey.get(at.column.key)!, at.row.when) : 0}
+          row={at.row}
+          column={at.column}
+          plan={byKey.get(at.column.key)}
+          text={entry(chosen.at, true)}
+          picked={picked}
+          later={later.length}
+          onType={(text) => onType(chosen.at, text)}
+          onDone={() => grid.current?.focus()}
+          onAll={(e) => put(later.map((r) => ({ when: r.when, key: at.column.key, entry: e })), 'filling')}
+          onRows={() => onOpen(chosen.at)}
+          onBreakdown={isBrokenDown(at.row, at.column) ? () => toTable('breakdowns', { when: at.row.when, key: at.column.key }) : undefined}
+          onColumn={() => shapeColumn(at.column)}
+        />
+      )}
       <Beside onHide={graphs.hide} graphs={graphs.isOn && <PlanningGraphs book={book} figures={figures} column={at.column.key} when={at.row.when} share={at.column.measure?.as === 'share' ? at.column.measure.of : undefined} />}>
         <Grid
           ref={grid}
@@ -515,15 +539,17 @@ export function Planning({ state, session, toGoogle, first, toBreakdowns }: Prop
       {open && <RowsDialog book={book} column={open.column} when={open.when} inTable names={names} onChoose={(id, c) => session.choose(id, c)} onSplit={(id, parts) => session.split(id, parts)} onClose={() => (setOpen(null), grid.current?.focus())} />}
       {shaping?.is === 'column' && <PlanDialog book={book} figures={figures} hidden={hidden} subject={shaping.subject} onDo={change} onClose={closeShaping} />}
       {shaping?.is === 'types' && <TypesDialog book={book} figures={figures} hidden={hidden} isNew={shaping.isNew} onDo={(changes, label, toast) => session.shape(changes, label, toast)} onClose={closeShaping} />}
+      {shaping?.is === 'borrowed' && <BorrowDialog book={book} figures={figures} into="planning" kept={kept} onKeep={(kept) => setView({ kept })} onClose={closeShaping} />}
       {shaping?.is === 'measures' && <MeasuresDialog book={book} figures={figures} hidden={hidden} isNew={shaping.isNew} onDo={(how, label, toast) => session.plan(how, label, toast)} onClose={closeShaping} />}
     </div>
   );
 }
 
-const shown = (v: number, c: TableColumn) => (c.measure?.as === 'share' ? percent(v) : whole(v));
+const shown = (v: number, c: TableColumn) => (c.from ? borrowedText(c.from, v) : c.measure?.as === 'share' ? percent(v) : whole(v));
 
 /** A figure as the table shows it. Nothing at all stays blank, so that the figures stand out. */
 function tidy(v: number | undefined, c: TableColumn, isTyped: boolean): GridText {
+  if (c.from) return borrowedCell(c.from, v);
   const least = c.measure?.as === 'share' ? 0.0005 : 0.5;
   if (v === undefined || (Math.abs(v) < least / 100 && !isTyped)) return { text: '' };
   return { text: shown(v, c), className: c.total && v < -least ? 'minus' : undefined };
@@ -537,6 +563,7 @@ function textOf(book: Book, f: Figures, r: TableRow, c: TableColumn, column: Pla
     return { text, title: text || undefined, className: isTried ? 'tried' : isChanged ? 'changed' : undefined };
   }
   const v = cellAt(book, f, r, c);
+  if (c.from) return borrowedCell(c.from, v);
   if (r.is === 'left') return { text: v === undefined ? '' : whole(v), className: v === undefined || Math.abs(v) < 0.5 ? undefined : v < 0 ? 'minus' : 'plus' };
   const e = column && r.is !== 'year' ? entryAt(book, column, r.when, f.over) : null;
   const isTyped = e !== null && !looksBack(e) && !(c.total && r.is === 'month');

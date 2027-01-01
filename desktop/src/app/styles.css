@@ -2715,6 +2715,51 @@ select {
   align-self: flex-start;
 }
 
+.borrow-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+.borrow-form .borrow-find {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.borrow-form .borrow-find input {
+  flex: 1;
+  min-width: 160px;
+}
+.borrow-form .list {
+  height: 46vh;
+  overflow: auto;
+}
+.borrow-form h3 {
+  margin: 10px 0 2px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+.borrow-form li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 3px 0;
+}
+.borrow-form li > span {
+  flex: 1 0 150px;
+}
+.borrow-form li > strong {
+  min-width: 80px;
+  margin-left: auto;
+  text-align: right;
+}
+.borrow-form > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .types-form {
   display: flex;
   flex-direction: column;
